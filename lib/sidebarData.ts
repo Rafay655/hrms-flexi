@@ -1629,6 +1629,18 @@ export const modules: ModuleItem[] = [
     icon: "Target",
     Menu: [
       {
+        id: 40300,
+        icon: "BadgeCheck",
+        title: "Skills evidence",
+        pathname: "/perform-pro/skills",
+      },
+      {
+        id: 40400,
+        icon: "GraduationCap",
+        title: "Learning enrollment",
+        pathname: "/perform-pro/learning",
+      },
+      {
         id: 40100,
         icon: "Zap",
         title: "Performance Hub",

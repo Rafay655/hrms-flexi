@@ -1,6 +1,19 @@
-import { api } from "@/lib/api";
+import { api, type ApiSession, type SessionRequestConfig } from "@/lib/api";
 import type {
+  PerformProLearningCommand,
+  PerformProLearningDecision,
+  PerformProLearningEnrollment,
+  PerformProLearningNomination,
+  PerformProLearningReapplication,
+  PerformProLearningScope,
+  PerformProLearningWithdrawal,
+  PerformProLearningWorkspace,
   PerformProCommandResult,
+  PerformProSkillClaim,
+  PerformProSkillCommand,
+  PerformProSkillDecision,
+  PerformProSkillScope,
+  PerformProSkillWorkspace,
   PerformProBindTemplateInput,
   PerformProCalibrationSession,
   PerformProCalibrationSetupContext,
@@ -104,6 +117,37 @@ function commandIdentity(prefix: string) {
 }
 
 export const performProService = {
+  learningWorkspace: (session: ApiSession, scope?: PerformProLearningScope, signal?: AbortSignal): Promise<PerformProLearningWorkspace> =>
+    api.get<{ data: PerformProLearningWorkspace }>(`${BASE}/learning`, { session, params: { scope }, signal } as SessionRequestConfig).then(unwrap<PerformProLearningWorkspace>),
+  newLearningCommand: (): PerformProLearningCommand => commandIdentity("learning-enrollment"),
+  requestLearningEnrollment: (input: PerformProLearningNomination, command: PerformProLearningCommand, session: ApiSession): Promise<PerformProLearningEnrollment> =>
+    api.post<{ data: PerformProLearningEnrollment }>(`${BASE}/learning/enrollments`, { ...input, command_uuid: command.command_uuid, occurred_at: command.occurred_at }, { session, headers: { "Idempotency-Key": command.idempotencyKey } } as SessionRequestConfig).then(unwrap<PerformProLearningEnrollment>),
+  decideLearningEnrollment: (uuid: string, input: PerformProLearningDecision, command: PerformProLearningCommand, session: ApiSession): Promise<PerformProLearningEnrollment> =>
+    api.post<{ data: PerformProLearningEnrollment }>(`${BASE}/learning/enrollments/${uuid}/decide`, { ...input, command_uuid: command.command_uuid, occurred_at: command.occurred_at }, { session, headers: { "Idempotency-Key": command.idempotencyKey } } as SessionRequestConfig).then(unwrap<PerformProLearningEnrollment>),
+  withdrawLearningEnrollment: (uuid: string, input: PerformProLearningWithdrawal, command: PerformProLearningCommand, session: ApiSession): Promise<PerformProLearningEnrollment> =>
+    api.post<{ data: PerformProLearningEnrollment }>(`${BASE}/learning/enrollments/${uuid}/withdraw`, { ...input, command_uuid: command.command_uuid, occurred_at: command.occurred_at }, { session, headers: { "Idempotency-Key": command.idempotencyKey } } as SessionRequestConfig).then(unwrap<PerformProLearningEnrollment>),
+  reapplyLearningEnrollment: (uuid: string, input: PerformProLearningReapplication, command: PerformProLearningCommand, session: ApiSession): Promise<PerformProLearningEnrollment> =>
+    api.post<{ data: PerformProLearningEnrollment }>(`${BASE}/learning/enrollments/${uuid}/reapply`, { ...input, command_uuid: command.command_uuid, occurred_at: command.occurred_at }, { session, headers: { "Idempotency-Key": command.idempotencyKey } } as SessionRequestConfig).then(unwrap<PerformProLearningEnrollment>),
+  skillWorkspace: (session: ApiSession, scope?: PerformProSkillScope, signal?: AbortSignal): Promise<PerformProSkillWorkspace> => {
+    const config: SessionRequestConfig = { session, params: { scope }, signal };
+    return api.get<{ data: PerformProSkillWorkspace }>(`${BASE}/skills`, config)
+      .then(unwrap<PerformProSkillWorkspace>);
+  },
+
+  newSkillCommand: (): PerformProSkillCommand => commandIdentity("skill-evidence"),
+
+  claimSkillEvidence: async (input: PerformProSkillClaim, command: PerformProSkillCommand, session: ApiSession): Promise<void> => {
+    const { idempotencyKey, ...identity } = command;
+    const config: SessionRequestConfig = { session, headers: { "Idempotency-Key": idempotencyKey } };
+    await api.post(`${BASE}/skills/evidence`, { ...input, ...identity }, config);
+  },
+
+  verifySkillEvidence: async (evidenceUuid: string, input: PerformProSkillDecision, command: PerformProSkillCommand, session: ApiSession): Promise<void> => {
+    const { idempotencyKey, ...identity } = command;
+    const config: SessionRequestConfig = { session, headers: { "Idempotency-Key": idempotencyKey } };
+    await api.post(`${BASE}/skills/evidence/${evidenceUuid}/verify`, { ...input, ...identity }, config);
+  },
+
   oneToOneWorkspace: (): Promise<PerformProOneToOneWorkspace> =>
     api.get<{ data: PerformProOneToOneWorkspace }>(
       `${BASE}/one-to-ones`,

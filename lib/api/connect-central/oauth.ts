@@ -28,6 +28,10 @@ export type OAuthConfig = {
   scopes?: string[];
   allowed_email_domains?: string[];
   ldap_host?: string;
+  has_ldap_host?: boolean;
+  last_sync_at?: string | null;
+  last_synced_users?: number;
+  last_sync_status?: string | null;
   ldap_port?: number;
   ldap_bind_dn?: string;
   ldap_base_dn?: string;
@@ -146,21 +150,17 @@ export type LdapSyncStatus = {
   started_at:    string | null;
   completed_at:  string | null;
   synced_users:  number;
-  failed_users:  number;
+  failed_users:  number | null;
   error_message: string | null;
 };
 
 /** GET /api/v1/connect-central/oauth/{uuid}/sync-status — LDAP only */
 export async function syncStatusLdap(uuid: string): Promise<LdapSyncStatus> {
-  // CC-D3: the backend returns { status, last_run_at, users_synced, error } —
-  // map to the LdapSyncStatus shape the card reads (completed_at / synced_users /
-  // error_message). CC-D7: the backend has no distinct success state (it returns
-  // 'idle' when finished), so derive 'completed' when a run produced a timestamp
-  // with no error — that makes the card's success branch reachable.
+  // Preserve the worker's recorded state; a timestamp alone is not proof of completion.
   const { data } = await api.get<{
     success: boolean;
     data: {
-      status: "idle" | "running" | "failed";
+      status: "idle" | "running" | "completed" | "failed";
       last_run_at: string | null;
       users_synced: number;
       error: string | null;
@@ -169,12 +169,11 @@ export async function syncStatusLdap(uuid: string): Promise<LdapSyncStatus> {
 
   const d = data.data;
   return {
-    status:
-      d.status === "idle" && d.last_run_at && !d.error ? "completed" : d.status,
-    started_at: null,
-    completed_at: d.last_run_at,
+    status: d.status,
+    started_at: d.status === "running" ? d.last_run_at : null,
+    completed_at: d.status === "completed" || d.status === "failed" ? d.last_run_at : null,
     synced_users: d.users_synced ?? 0,
-    failed_users: 0,
+    failed_users: null,
     error_message: d.error,
   };
 }

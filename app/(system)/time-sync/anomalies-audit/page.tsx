@@ -71,7 +71,7 @@ const MOCK_ANOMALIES: AnomalyRecord[] = Array.from({ length: 50 }).map((_, i) =>
   severity: i % 7 === 0 ? 'HIGH' : i % 3 === 0 ? 'MEDIUM' : 'LOW'
 }));
 
-export const AnomaliesList: React.FC = () => {
+const AnomaliesList: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<AnomalyCategory | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAnomaly, setSelectedAnomaly] = useState<AnomalyRecord | null>(null);

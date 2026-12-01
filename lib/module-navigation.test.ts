@@ -5,6 +5,16 @@ import sidebar, { setActiveModuleId } from "@/store/sidebarSlice";
 
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 const letterForge = getModuleIdForPath("/letter-forge")!;
+it("opens the recovered skills workspace from the PerformPro module tile", () => {
+  expect(moduleDestination(4)).toEqual({ id: 4, path: "/perform-pro/skills" });
+  expect(moduleRoute("/perform-pro/skills")?.id).toBe(4);
+  expect(activeModuleLink("/perform-pro/skills", 4)).toBe("/perform-pro/skills");
+});
+it("keeps learning within PerformPro without changing the skills landing page", () => {
+  expect(moduleDestination(4).path).toBe("/perform-pro/skills");
+  expect(moduleRoute("/perform-pro/learning")?.id).toBe(4);
+  expect(activeModuleLink("/perform-pro/learning", 4)).toBe("/perform-pro/learning");
+});
 it("restores the saved module and its dashboard for login", () => {
   localStorage.setItem(MODULE_STORAGE_KEY, String(letterForge));
   expect(savedModuleDestination()).toEqual({ id: letterForge, path: "/letter-forge" });

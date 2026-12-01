@@ -129,26 +129,18 @@ function ProgressRow({ label, percent, color, note }: ProgressRowProps) {
 // ── Widget ────────────────────────────────────────────────────────────────────
 
 export default function SecurityHealthWidget() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["cc-security-overview"],
     queryFn: getSecurityOverview,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
 
-  const score = data?.health_score?.total ?? 92;
-  const mfaPct = data?.mfa_adoption_percent ?? 84;
-
-  // Derive password strength from MFA penalty (inverse proxy)
-  const mfaPenalty = data?.health_score?.mfa_penalty ?? 16;
-  const policyStrength = Math.max(0, Math.min(100, 100 - mfaPenalty * 1.5));
-
-  // Derive session risk from suspicious penalty (inverse)
-  const suspPenalty = data?.health_score?.suspicious_penalty ?? 3;
-  const sessionRiskPct = Math.max(0, 100 - suspPenalty * 10);
-
-  const sessionRiskLabel =
-    sessionRiskPct >= 80 ? "Low Risk" : sessionRiskPct >= 50 ? "Medium" : "High Risk";
+  const score = data?.health_score?.total ?? 0;
+  const mfaPct = data?.mfa_adoption_percent ?? 0;
+  const sessionRiskPct = data?.active_sessions ? Math.max(0, Math.round((1 - data.suspicious_sessions/data.active_sessions)*100)) : 100;
+  const sessionRiskLabel = data?.active_sessions ? `${data.suspicious_sessions} of ${data.active_sessions} sessions flagged by inactivity` : "No active sessions";
+  if (isError) return <div role="alert" className="rounded-xl border bg-white p-6 text-sm text-red-600">Security data could not be loaded. Refresh to retry.</div>;
 
   if (isLoading) {
     return (
@@ -174,7 +166,7 @@ export default function SecurityHealthWidget() {
       {/* Title */}
       <div>
         <p className="text-base font-semibold text-brand-900">Security Health</p>
-        <p className="text-xs text-muted-foreground mt-0.5">Overall posture score</p>
+        <p className="text-xs text-muted-foreground mt-0.5">Derived from account locks, MFA adoption and session inactivity</p>
       </div>
 
       {/* Gauge */}
@@ -189,11 +181,7 @@ export default function SecurityHealthWidget() {
           percent={mfaPct}
           color="#5c5490"
         />
-        <ProgressRow
-          label="Password Policy Strength"
-          percent={Math.round(policyStrength)}
-          color="#10B981"
-        />
+        <p className="text-xs text-muted-foreground">Password policy strength is not measured by this dashboard.</p>
         <ProgressRow
           label="Session Risk Level"
           percent={sessionRiskPct}

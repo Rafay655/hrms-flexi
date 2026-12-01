@@ -115,9 +115,8 @@ export function useDeviceToken() {
     if (!isAuthenticated || !user) return;
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
-    const messaging = getMessaging(app);
-
     try {
+      const messaging = getMessaging(app);
       const token = await getToken(messaging, {
         vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY,
       });
@@ -146,7 +145,13 @@ export function useDeviceToken() {
  useEffect(() => {
   if (!isAuthenticated) return;   // 👈 prevent listener on public pages
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
-  const messaging = getMessaging(app);
+  let messaging;
+  try {
+    messaging = getMessaging(app);
+  } catch (error) {
+    console.warn("Push notification initialization is unavailable:", error);
+    return;
+  }
   if (!messaging) return;
 
   const unsubscribe = (messaging as any).onTokenChanged?.(

@@ -40,9 +40,14 @@ export type UserSession = {
 
 export type CompanySessionFilters = {
   device_type?: DeviceType;
+  role?: string;
+  risk_level?: "low" | "medium" | "high";
+  search?: string;
   page?: number;
   per_page?: number;
 };
+
+export type CompanySessionsPage = { data: CompanySession[]; meta: { current_page: number; last_page: number; per_page: number; total: number } };
 
 export type BulkRevokePayload = {
   session_uuids: string[];
@@ -50,6 +55,7 @@ export type BulkRevokePayload = {
 
 export type BulkRevokeResult = {
   revoked_count: number;
+  errors?: string[];
 };
 
 // ── Own sessions ──────────────────────────────────────────────────────────────
@@ -91,6 +97,7 @@ export async function revokeAllMySessions(): Promise<void> {
 /** Shape returned by GET /connect-central/company-sessions (CompanySessionResource). */
 export type CompanySession = {
   uuid: string;
+  can_revoke: boolean;
   user: { id: number; name: string; email: string; initials: string; role: string };
   device_type: DeviceType;
   ip_address: string;
@@ -104,7 +111,7 @@ export type CompanySession = {
 /** GET /api/v1/connect-central/company-sessions — company-wide active sessions */
 export async function getCompanySessions(
   filters: CompanySessionFilters = {}
-): Promise<CompanySession[]> {
+): Promise<CompanySessionsPage> {
   // CompanySessionController::index() returns
   // success(CompanySessionResource::collection($paginator)). Because ApiResponse wraps
   // the value as-is, a paginated resource collection nests under data.data as
@@ -114,8 +121,13 @@ export async function getCompanySessions(
   const { data } = await api.get("/connect-central/company-sessions", {
     params: filters,
   });
-  const payload = data.data ?? {};
-  return Array.isArray(payload) ? payload : payload.data ?? [];
+  const payload = data.data;
+  const rows = Array.isArray(payload) ? payload : payload?.data;
+  const meta = data.meta ?? payload?.meta;
+  if (!Array.isArray(rows) || !meta || !Number.isInteger(meta.total) || !Number.isInteger(meta.last_page)) {
+    throw new Error("Session pagination could not be read. Please retry.");
+  }
+  return { data: rows, meta };
 }
 
 /** POST /api/v1/connect-central/company-sessions/revoke — bulk revoke */

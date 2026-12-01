@@ -8,6 +8,8 @@ import { ShieldCheck, AlertTriangle, Loader2, KeyRound } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAppDispatch } from "@/store/hooks";
 import { setAuth } from "@/store/authSlice";
+import { resolveMfaAuth } from "@/lib/connect-central/mfa-session";
+import { parseApiError } from "@/lib/api-error";
 import { verify2FACode, useRecoveryCode } from "@/lib/api/connect-central/auth";
 import type { VerifyTotpPayload } from "@/lib/api/connect-central/auth";
 
@@ -45,7 +47,8 @@ export default function TwoFactorVerifyModal({ open, token, onComplete }: Props)
   }, [open]);
 
   const handleSuccess = (data: VerifyTotpPayload) => {
-    dispatch(setAuth({ token: data.token, user: data.user }));
+    try { dispatch(setAuth(resolveMfaAuth(data))); }
+    catch (error) { handleFailure(error instanceof Error ? error.message : "Please sign in again."); return; }
     onComplete();
   };
 
@@ -58,13 +61,13 @@ export default function TwoFactorVerifyModal({ open, token, onComplete }: Props)
   const { mutate: verifyOtp, isPending: verifyingOtp } = useMutation({
     mutationFn: (code: string) => verify2FACode(code),
     onSuccess: handleSuccess,
-    onError: () => handleFailure("Invalid code. Please try again."),
+    onError: (error) => handleFailure(parseApiError(error).message),
   });
 
   const { mutate: verifyRecovery, isPending: verifyingRecovery } = useMutation({
     mutationFn: (code: string) => useRecoveryCode(code),
     onSuccess: handleSuccess,
-    onError: () => handleFailure("Invalid or already-used recovery code."),
+    onError: (error) => handleFailure(parseApiError(error).message),
   });
 
   const verifying = verifyingOtp || verifyingRecovery;

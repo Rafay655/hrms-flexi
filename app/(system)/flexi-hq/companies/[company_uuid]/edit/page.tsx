@@ -4,7 +4,7 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { Loader2, Building2 } from "lucide-react";
 
-import CompanyStepper from "../../new/page";
+import CompanyStepper from "../../new/company-stepper";
 import { companyService } from "@/services/company.service";
 import type { Company } from "@/types/company";
 

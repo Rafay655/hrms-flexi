@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/input-otp";
 import { toast } from "sonner";
 import {
+  type MfaProof,
   get2FAStatus,
   getRecoveryCodes,
   regenerateRecoveryCodes,
@@ -653,9 +654,39 @@ function RecoveryCodeChip({ value, isPlain }: { value: string; isPlain: boolean 
 
 // ── Recovery Codes Section ─────────────────────────────────────────────────────
 
+function MfaProofFields({ proof, onChange, disabled }: {
+  proof: MfaProof;
+  onChange: (proof: MfaProof) => void;
+  disabled: boolean;
+}) {
+  const recovery = proof.recovery_code !== undefined;
+  return (
+    <div className="space-y-3">
+      <Input type="password" autoComplete="current-password" aria-label="Current password"
+        placeholder="Current password" value={proof.password} disabled={disabled}
+        maxLength={1024} onChange={(event) => onChange({ ...proof, password: event.target.value })} />
+      <Input aria-label={recovery ? "Recovery code" : "Authenticator code"}
+        placeholder={recovery ? "Recovery code" : "Authenticator code"} autoComplete="one-time-code"
+        inputMode={recovery ? "text" : "numeric"} maxLength={recovery ? 128 : 6}
+        value={(recovery ? proof.recovery_code : proof.code) ?? ""} disabled={disabled}
+        onChange={(event) => onChange(recovery
+          ? { password: proof.password, recovery_code: event.target.value }
+          : { password: proof.password, code: event.target.value.replace(/\D/g, "") })} />
+      <button type="button" className="text-sm underline" disabled={disabled}
+        onClick={() => onChange(recovery ? { password: proof.password, code: "" } : { password: proof.password, recovery_code: "" })}>
+        {recovery ? "Use authenticator code" : "Use recovery code"}
+      </button>
+    </div>
+  );
+}
+
+function isValidMfaProof(proof: MfaProof) {
+  return proof.password.length > 0 && (/^\d{6}$/.test(proof.code ?? "") || Boolean(proof.recovery_code?.trim()));
+}
+
 type RecoveryCodesSectionProps = {
   payload: RecoveryCodesPayload;
-  onRegenerate: (password: string) => void;
+  onRegenerate: (proof: MfaProof) => Promise<unknown>;
   isRegenerating: boolean;
 };
 
@@ -666,7 +697,7 @@ function RecoveryCodesSection({
 }: RecoveryCodesSectionProps) {
   const [copied, setCopied] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [regenPassword, setRegenPassword] = useState("");
+  const [regenProof, setRegenProof] = useState<MfaProof>({ password: "", code: "" });
 
   const hasPlain = (payload.plain_codes?.length ?? 0) > 0;
   const codes = hasPlain ? (payload.plain_codes ?? []) : payload.masks;
@@ -803,7 +834,11 @@ function RecoveryCodesSection({
         </div>
       </div>
 
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      <AlertDialog open={confirmOpen} onOpenChange={(open) => {
+        if (isRegenerating) return;
+        if (!open) setRegenProof({ password: "", code: "" });
+        setConfirmOpen(open);
+      }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <div className="flex items-center gap-3 mb-1">
@@ -820,20 +855,24 @@ function RecoveryCodesSection({
           </AlertDialogHeader>
 
           <div className="px-1 pb-1">
-            <Input
-              type="password"
-              placeholder="Current password"
-              value={regenPassword}
-              onChange={(e) => setRegenPassword(e.target.value)}
-              className="h-11"
-            />
+            <MfaProofFields proof={regenProof} onChange={setRegenProof} disabled={isRegenerating} />
           </div>
 
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setRegenPassword("")}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={isRegenerating}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => { setConfirmOpen(false); onRegenerate(regenPassword); setRegenPassword(""); }}
-              disabled={regenPassword.length === 0}
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!isValidMfaProof(regenProof) || isRegenerating) return;
+                try {
+                  await onRegenerate(regenProof);
+                  setRegenProof({ password: "", code: "" });
+                  setConfirmOpen(false);
+                } catch {
+                  // The mutation reports the error while the dialog stays open.
+                }
+              }}
+              disabled={!isValidMfaProof(regenProof) || isRegenerating}
               className="bg-amber-600 text-white hover:bg-amber-700"
             >
               Yes, Regenerate
@@ -850,19 +889,18 @@ function RecoveryCodesSection({
 type Disable2FADialogProps = {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  onConfirm: (code: string) => Promise<void>;
+  onConfirm: (proof: MfaProof) => Promise<void>;
   loading: boolean;
 };
 
 function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FADialogProps) {
-  const [code, setCode] = useState("");
+  const [proof, setProof] = useState<MfaProof>({ password: "", code: "" });
   const [failure, setFailure] = useState<string | null>(null);
-  const codeIsValid = /^\d{6}$/.test(code);
 
   const handleOpenChange = (v: boolean) => {
     if (loading) return;
     if (!v) {
-      setCode("");
+      setProof({ password: "", code: "" });
       setFailure(null);
     }
     onOpenChange(v);
@@ -870,15 +908,15 @@ function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FA
 
   const handleConfirm = async (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!codeIsValid || loading) return;
+    if (!isValidMfaProof(proof) || loading) return;
 
     setFailure(null);
     try {
-      await onConfirm(code);
-      setCode("");
+      await onConfirm(proof);
+      setProof({ password: "", code: "" });
     } catch (error) {
       const parsed = parseApiError(error);
-      setFailure(parsed.fieldErrors.code?.[0] ?? parsed.message);
+      setFailure(parsed.fieldErrors.password?.[0] ?? parsed.fieldErrors.code?.[0] ?? parsed.fieldErrors.recovery_code?.[0] ?? parsed.message);
     }
   };
 
@@ -893,26 +931,12 @@ function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FA
             <AlertDialogTitle>Disable Two-Factor Authentication</AlertDialogTitle>
           </div>
           <AlertDialogDescription>
-            Enter the current six-digit code from Google Authenticator to turn off 2FA for your account.
+            Enter your current password and an authenticator or recovery code to turn off 2FA.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
         <div className="px-1 pb-2">
-          <Input
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            aria-label="Authenticator code"
-            disabled={loading}
-            value={code}
-            onChange={(e) => {
-              setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
-              setFailure(null);
-            }}
-            className="h-11"
-            autoFocus
-          />
+          <MfaProofFields proof={proof} disabled={loading} onChange={(value) => { setProof(value); setFailure(null); }} />
           {failure && <p role="alert" className="mt-2 text-sm text-red-700">{failure}</p>}
         </div>
 
@@ -920,7 +944,7 @@ function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FA
           <AlertDialogCancel disabled={loading}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={handleConfirm}
-            disabled={!codeIsValid || loading}
+            disabled={!isValidMfaProof(proof) || loading}
             className="bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500"
           >
             {loading ? (
@@ -970,8 +994,8 @@ export default function AuthenticationPage() {
 
   // ── Mutations ──────────────────────────────────────────────────────────────
 
-  const { mutate: regen, isPending: regenerating } = useMutation({
-    mutationFn: (password: string) => regenerateRecoveryCodes(password),
+  const { mutateAsync: regen, isPending: regenerating } = useMutation({
+    mutationFn: regenerateRecoveryCodes,
     onSuccess: (data) => {
       qc.setQueryData(["cc-recovery-codes"], data);
       toast.success("Recovery codes regenerated. Save them immediately!");
@@ -1071,7 +1095,7 @@ export default function AuthenticationPage() {
                 ) : codesPayload ? (
                   <RecoveryCodesSection
                     payload={codesPayload}
-                    onRegenerate={(password) => regen(password)}
+                    onRegenerate={regen}
                     isRegenerating={regenerating}
                   />
                 ) : null}
