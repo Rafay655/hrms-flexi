@@ -78,9 +78,10 @@ export async function confirm2FA(code: string): Promise<Confirm2FAResponse> {
   return data.data;
 }
 
-/** Disable optional 2FA with the current six-digit authenticator code. */
-export async function disable2FA(code: string): Promise<void> {
-  await api.delete("/connect-central/2fa/disable", { data: { code } });
+export type MfaProof = { password: string; code?: string; recovery_code?: string };
+
+export async function disable2FA(proof: MfaProof): Promise<void> {
+  await api.delete("/connect-central/2fa/disable", { data: proof });
 }
 
 /** GET /api/v1/connect-central/2fa/recovery-codes
@@ -97,14 +98,14 @@ export async function getRecoveryCodes(): Promise<RecoveryCodesPayload> {
 }
 
 /** POST /api/v1/connect-central/2fa/recovery-codes/regenerate — re-auth with the
- *  account password. Backend returns the fresh plain codes once as { codes, warning }. */
+ *  account password and a second factor. The backend returns the fresh plain codes once as { codes, warning }. */
 export async function regenerateRecoveryCodes(
-  password: string
+  proof: MfaProof
 ): Promise<RecoveryCodesPayload> {
   const { data } = await api.post<{
     success: boolean;
     data: { codes: string[]; warning?: string };
-  }>("/connect-central/2fa/recovery-codes/regenerate", { password });
+  }>("/connect-central/2fa/recovery-codes/regenerate", proof);
   const codes = data.data.codes ?? [];
   return { count: codes.length, masks: [], plain_codes: codes };
 }

@@ -19,6 +19,10 @@ const toApiPayload = (data: RosterTemplateFormData): RosterTemplateApiPayload =>
 });
 
 export const rosterTemplateService = {
+  apply: async (uuid: string, payload: { assignment_scope: 'employee'; scope_ids: string[]; date_from: string; date_to: string; status: string; notes?: string }) => {
+    const response = await api.post(`${BASE_PATH}/${uuid}/apply`, payload);
+    return response.data.data as { created: number; skipped: number; total: number };
+  },
   getAll: async (params?: {
     page?: number;
     per_page?: number;

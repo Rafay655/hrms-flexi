@@ -1033,4 +1033,6 @@ function escapeCsv(value: string | number): string {
 }
 
 
-export default EOSSettlementsList;
+export default function FinalSettlementPage() {
+  return <EOSSettlementsList />;
+}

@@ -2778,3 +2778,146 @@ export type PerformProAppendOneToOneContentInput = {
   entries: PerformProOneToOneEntryInput[];
   actions: PerformProOneToOneActionInput[];
 };
+export type PerformProSkillScope = "SELF" | "TEAM" | "COMPANY";
+export type PerformProLearningScope = PerformProSkillScope;
+export type PerformProLearningCommand = PerformProSkillCommand;
+export type PerformProLearningAvailability = "AVAILABLE" | "NOT_OPEN" | "CLOSED" | "FULL" | "UNSUPPORTED";
+export type PerformProLearningNomination = {
+  employee_uuid: string;
+  offering_uuid: string;
+  source: "EMPLOYEE" | "MANAGER";
+  reason: string;
+};
+export type PerformProLearningDecision = {
+  decision: "APPROVED" | "REJECTED";
+  expected_version: number;
+  reason: string;
+};
+export type PerformProLearningWithdrawal = { expected_version: number };
+export type PerformProLearningReapplication = { reason: string };
+export type PerformProLearningEnrollment = {
+  uuid: string;
+  employee: { uuid: string; name?: string; employee_code?: string };
+  offering: { uuid: string; name: string; code: string };
+  source: string;
+  reason: string;
+  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+  lock_version: number;
+  supported: boolean;
+  enrollment_availability?: PerformProLearningAvailability;
+  can_review?: boolean;
+  can_withdraw?: boolean;
+  can_reapply?: boolean;
+  predecessor_uuid?: string | null;
+  successor_uuid?: string | null;
+  paid_terms?: {
+    amount: string;
+    currency_code: string;
+    department_id: number;
+    budget_period_start: string;
+    budget_period_end: string;
+  } | null;
+  budget_reservation_uuid?: string | null;
+  withdrawal?: { uuid: string; withdrawn_by: number; resulting_version: number; occurred_at: string } | null;
+  requested_by: number;
+  decision: { uuid: string; decision: "APPROVED" | "REJECTED"; reason: string } | null;
+  legacy_decision: { decision: string; reason: string | null; occurred_at: string } | null;
+  assignment: { uuid: string; status: string } | null;
+};
+export type PerformProLearningWorkspace = {
+  scope: PerformProLearningScope;
+  capabilities: {
+    maximum_scope: PerformProLearningScope;
+    has_employee_identity: boolean;
+    self_employee_uuid: string | null;
+    can_enroll_own: boolean;
+    can_enroll_team: boolean;
+    can_approve: boolean;
+  };
+  offerings: {
+    uuid: string;
+    name: string;
+    description: string;
+    category: string;
+    status: string;
+    supported: boolean;
+    enrollment_availability?: PerformProLearningAvailability;
+    paid_pilot?: boolean;
+    cost?: number | string | null;
+    currency_code?: string | null;
+  }[];
+  employees: { uuid: string; name?: string; employee_code?: string }[];
+  enrollments: PerformProLearningEnrollment[];
+  approval_queue: PerformProLearningEnrollment[];
+  assignments: {
+    uuid: string;
+    employee: { uuid: string; name?: string; employee_code?: string };
+    offering: { uuid: string; name: string };
+    status: string;
+  }[];
+};
+export type PerformProSkillEvidenceSource =
+  | "CERTIFICATE" | "WORK_SAMPLE" | "ASSESSMENT" | "MANAGER_OBSERVATION" | "PROJECT";
+
+export type PerformProSkillCommand = {
+  command_uuid: string;
+  occurred_at: string;
+  idempotencyKey: string;
+};
+
+export type PerformProSkillClaim = {
+  employee_uuid: string;
+  skill_uuid: string;
+  source_type: PerformProSkillEvidenceSource;
+  title: string;
+  details: string;
+  claimed_level: number;
+  expected_profile_version?: number;
+};
+
+export type PerformProSkillDecision = {
+  decision: "VERIFIED" | "REJECTED";
+  reason: string;
+  verified_level?: number;
+  expected_profile_version: number;
+};
+
+export type PerformProSkillWorkspace = {
+  scope: PerformProSkillScope;
+  capabilities: {
+    maximum_scope: PerformProSkillScope;
+    has_employee_identity: boolean;
+    can_claim: boolean;
+    can_verify: boolean;
+  };
+  employees: { uuid: string; name: string }[];
+  catalog: { uuid: string; name: string; category: string; status: string }[];
+  profiles: {
+    uuid: string;
+    employee: { uuid: string; name: string };
+    skill: { uuid: string; name: string };
+    self_level: number;
+    verified_level: number | null;
+    status: "CLAIMED" | "VERIFIED" | "REJECTED";
+    lock_version: number;
+    evidence: {
+      uuid: string;
+      title: string;
+      claimed_level: number;
+      details: string;
+      verification: { decision: "VERIFIED" | "REJECTED"; verified_level: number | null; reason: string } | null;
+    }[];
+  }[];
+  verification_queue: {
+    uuid: string;
+    profile_uuid: string;
+    employee: { name: string };
+    skill: { name: string };
+    title: string;
+    details: string;
+    source_reference: string | null;
+    claimed_level: number;
+    is_latest_claim: boolean;
+    can_review: boolean;
+  }[];
+};

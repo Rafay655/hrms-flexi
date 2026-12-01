@@ -82,6 +82,11 @@ export async function updateSessionPolicy(
   return data.data;
 }
 
+export async function createSessionPolicy(payload: UpdateSessionPolicyPayload): Promise<SessionPolicy> {
+  const { data } = await api.post<{ data: SessionPolicy }>("/connect-central/session-policies", payload);
+  return data.data;
+}
+
 // ── Password Policy API ───────────────────────────────────────────────────────
 
 /** GET /api/v1/connect-central/password-policy */

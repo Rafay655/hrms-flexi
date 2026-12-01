@@ -19,6 +19,7 @@ import {
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAppDispatch } from "@/store/hooks";
 import { setAuth } from "@/store/authSlice";
+import { resolveMfaAuth } from "@/lib/connect-central/mfa-session";
 import {
   setup2FA,
   confirm2FA,
@@ -84,7 +85,8 @@ export default function TwoFactorSetupModal({ open, onComplete }: Props) {
     mutationFn: (code: string) => confirm2FA(code),
     onSuccess: (data: Confirm2FAResponse) => {
       // Refresh auth with the session-bound token/user returned on confirm.
-      dispatch(setAuth({ token: data.token, user: data.user }));
+      try { dispatch(setAuth(resolveMfaAuth(data))); }
+      catch (error) { submitInFlight.current = false; setOtpError(error instanceof Error ? error.message : "Please sign in again."); return; }
       setRecoveryCodes(data.recovery_codes ?? []);
       setStep("codes");
     },

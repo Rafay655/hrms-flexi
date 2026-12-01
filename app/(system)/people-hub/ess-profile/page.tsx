@@ -291,7 +291,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                   </div>
                 ))}
               </div>
-              
+
             </>
           )}
           {sections.map((section) => (

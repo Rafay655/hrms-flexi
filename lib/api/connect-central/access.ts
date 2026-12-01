@@ -63,12 +63,23 @@ export async function getPermissions(): Promise<CCPermission[]> {
 
 export async function updateRolePermissions(
   payload: UpdatePermissionsPayload
-): Promise<RoleDetail> {
-  const { data } = await api.put<{ success: boolean; data: RoleDetail }>(
+): Promise<ApiRole> {
+  const { data } = await api.put<{ success: boolean; data: { applied: number } }>(
     "/connect-central/access/permissions-sync",
     payload
   );
-  return data.data;
+  if (data.data?.applied !== payload.permissions.length) {
+    throw new Error("Permission update was not acknowledged. Refresh to confirm the result before retrying.");
+  }
+  // The write returns a change summary, not a role. Read persisted grants before
+  // clearing the draft; a failed read or concurrent change must stay unconfirmed.
+  const matrix = await getAccessMatrix();
+  const role = matrix.roles.find((item) => item.name === payload.role);
+  const expected = new Set(payload.permissions);
+  if (!role || !Array.isArray(role.permissions) || role.permissions.length !== expected.size || role.permissions.some((permission) => !expected.has(permission))) {
+    throw new Error("Saved permissions could not be confirmed. Refresh and review the role before retrying.");
+  }
+  return role;
 }
 
 export async function getUsers(): Promise<UserWithRoles[]> {
