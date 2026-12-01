@@ -146,12 +146,14 @@ function StatCardSkeleton() {
 // ── Exported island ───────────────────────────────────────────────────────────
 
 export default function StatCards() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["cc-security-overview"],
     queryFn: getSecurityOverview,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
+
+  if (isError) return <div role="alert" className="rounded-xl border bg-white p-6 text-sm text-red-600">Security data could not be loaded. Refresh to retry.</div>;
 
   if (isLoading) {
     return (
@@ -190,9 +192,9 @@ export default function StatCards() {
       accentBar: "#EF4444",
     },
     {
-      title: "Failed Login Attempts",
-      value: data?.failed_logins_24h ?? 0,
-      sub: "Across all accounts",
+      title: "Unresolved Failed Attempts",
+      value: data?.failed_logins_unresolved ?? 0,
+      sub: "Current account counters",
       icon: AlertTriangle,
       iconBg: "#FEF3C7",
       iconColor: "#F59E0B",

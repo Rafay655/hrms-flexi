@@ -771,8 +771,21 @@ export default function SettingsPage() {
     );
   }
 
+  const requiredFieldErrors = Object.values(
+    (settingsData as { meta?: { required_field_errors?: Record<string, string[]> } })
+      .meta?.required_field_errors ?? {}
+  ).flat();
+
   return (
     <div className="flex h-[85vh] max-h-[85vh] min-h-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white">
+      {requiredFieldErrors.length > 0 && (
+        <div role="alert" className="max-h-48 overflow-y-auto border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <p className="font-semibold">Required onboarding fields</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {requiredFieldErrors.map((message) => <li key={message}>{message}</li>)}
+          </ul>
+        </div>
+      )}
       <div className="grid min-h-0 flex-1 grid-cols-1 bg-slate-50 lg:grid-cols-[310px_1fr]">
         <aside className="flex min-h-0 flex-col border-r border-gray-200 bg-white">
           <div className="shrink-0 border-b p-4">

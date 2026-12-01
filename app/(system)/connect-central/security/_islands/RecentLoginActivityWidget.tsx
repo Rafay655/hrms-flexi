@@ -53,23 +53,6 @@ const STATUS_CONFIG: Record<LoginStatus, { label: string; icon: React.ElementTyp
   failed:  { label: "Failed",  icon: XCircle,       bg: "#FEE2E2", text: "#991B1B" },
 };
 
-// ── Mock device / location since SecurityEvent doesn't carry them ─────────────
-
-const MOCK_DEVICES = ["Desktop", "Mobile", "Desktop", "Tablet", "Desktop"];
-const MOCK_LOCATIONS = [
-  { city: "Lahore, Pakistan",     country: "PK" },
-  { city: "Karachi, Pakistan",    country: "PK" },
-  { city: "New York, USA",        country: "US" },
-  { city: "Dubai, UAE",           country: "AE" },
-  { city: "Toronto, Canada",      country: "CA" },
-];
-
-const DEVICE_ICONS: Record<string, React.ElementType> = {
-  Desktop: Monitor,
-  Mobile: Smartphone,
-  Tablet: Tablet,
-};
-
 // ── User avatar (initials) ────────────────────────────────────────────────────
 
 function Avatar({ name }: { name: string }) {
@@ -122,9 +105,10 @@ function relativeTime(iso: string): string {
 
 function ActivityRow({ event, index }: { event: SecurityEvent; index: number }) {
   const status = deriveStatus(event.event, event.description);
-  const deviceLabel = MOCK_DEVICES[index % MOCK_DEVICES.length];
-  const DeviceIcon = DEVICE_ICONS[deviceLabel] ?? Globe;
-  const location = MOCK_LOCATIONS[index % MOCK_LOCATIONS.length];
+  const agent = typeof event.properties?.user_agent === "string" ? event.properties.user_agent : "";
+  const deviceLabel = agent ? /ipad|tablet/i.test(agent) ? "Tablet" : /mobile|android/i.test(agent) ? "Mobile" : "Desktop" : "Not recorded";
+  const DeviceIcon = deviceLabel === "Mobile" ? Smartphone : deviceLabel === "Tablet" ? Tablet : deviceLabel === "Desktop" ? Monitor : Globe;
+  const city = typeof event.properties?.location_city === "string" ? event.properties.location_city : "Not recorded";
   const userName = event.causer?.name ?? "Unknown User";
   const userEmail = event.causer?.email ?? "";
 
@@ -162,8 +146,7 @@ function ActivityRow({ event, index }: { event: SecurityEvent; index: number }) 
       {/* Location */}
       <td className="py-3 pr-3 hidden lg:table-cell">
         <div className="flex items-center gap-1.5 text-xs text-brand-700">
-          <span aria-label={`Flag of ${location.country}`}>{toFlag(location.country)}</span>
-          <span className="truncate max-w-[110px]">{location.city}</span>
+          <span className="truncate max-w-[110px]">{city}</span>
         </div>
       </td>
 
@@ -202,7 +185,7 @@ function SkeletonRow() {
 // ── Widget ────────────────────────────────────────────────────────────────────
 
 export default function RecentLoginActivityWidget() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["cc-security-events", { per_page: 5 }],
     queryFn: () => getSecurityEvents({ per_page: 5 }),
     refetchInterval: 60_000,
@@ -210,6 +193,7 @@ export default function RecentLoginActivityWidget() {
   });
 
   const events = data?.data ?? [];
+  if (isError) return <div role="alert" className="rounded-xl border bg-white p-6 text-sm text-red-600">Security events could not be loaded. Refresh to retry.</div>;
 
   return (
     <div className="min-w-0 h-full bg-white rounded-xl p-6 shadow-sm border border-brand-200 flex flex-col gap-4">

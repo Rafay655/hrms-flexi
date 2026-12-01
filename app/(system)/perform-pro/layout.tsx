@@ -1,10 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
+import { hasSkillWorkspaceAccess } from "@/lib/performpro-skill-access";
+import { hasLearningWorkspaceAccess } from "@/lib/performpro-learning-access";
 import { useAppSelector } from "@/store/hooks";
 
 export default function PerformProLayout({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const permissions = useAppSelector((state) => state.auth.permissions);
   const loaded = permissions.length > 0;
   const hasAccess = permissions.some((permission) => permission.startsWith("performpro."));
@@ -23,5 +28,28 @@ export default function PerformProLayout({ children }: { children: ReactNode }) 
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {hasSkillWorkspaceAccess(permissions) && (
+        <nav aria-label="PerformPro skills" className="px-4 pt-3 sm:px-6">
+          <Link
+            href="/perform-pro/skills"
+            aria-current={pathname === "/perform-pro/skills" ? "page" : undefined}
+            className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-900 underline-offset-4 hover:underline focus-visible:outline-2"
+          >
+            Skills evidence
+          </Link>
+        </nav>
+      )}
+      {hasLearningWorkspaceAccess(permissions) && (
+        <nav aria-label="PerformPro learning" className="px-4 pt-3 sm:px-6">
+          <Link href="/perform-pro/learning" aria-current={pathname === "/perform-pro/learning" ? "page" : undefined}
+            className="inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium text-brand-900 underline-offset-4 hover:underline focus-visible:outline-2">
+            Learning enrollment
+          </Link>
+        </nav>
+      )}
+      {children}
+    </>
+  );
 }

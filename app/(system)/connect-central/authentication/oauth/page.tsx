@@ -98,7 +98,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { toast } from "sonner";
+import { toast } from "react-hot-toast";
 import type {
   OAuthConfig,
   OAuthProvider,
@@ -125,7 +125,7 @@ const CC_ACCENT = "#6366F1";
 
 type ProviderStatus = "connected" | "sync_warning" | "needs_review" | "not_configured";
 
-/** OAuthConfig extended with UI-only / derived fields present in mock data. */
+/** Provider fields consumed by the existing cards and panels. */
 type OAuthConfigEx = OAuthConfig & {
   status:          ProviderStatus;
   lastSync?:       string;
@@ -181,7 +181,8 @@ function toEx(c: OAuthConfig): OAuthConfigEx {
     redirect_uri:      c.redirect_uri ?? "",
     scopes:            c.scopes ?? [],
     status:            deriveStatus(c),
-    syncedUsers:       0,
+    syncedUsers:       c.last_synced_users ?? 0,
+    lastSync:          c.last_sync_at ?? undefined,
     syncUsers:         false,
     syncGroups:        false,
     jitProvisioning:   false,
@@ -199,6 +200,7 @@ function toUpdatePayload(c: Partial<OAuthConfigEx>): UpdateOAuthConfigPayload {
     "saml_idp_metadata_url", "is_active", "is_default",
   ] as const;
   for (const k of keys) {
+    if ((k === "is_active" || k === "is_default") && c[k] !== false) continue;
     if (c[k] !== undefined) (out as Record<string, unknown>)[k] = c[k];
   }
   return out;
@@ -437,27 +439,9 @@ function OAuthProviderCard({
 
 // ── ConnectionHealthPanel ─────────────────────────────────────────────────────
 
-const FAILED_SPARK = [0, 2, 1, 0, 3, 1, 0];
-
 function deriveHealthMetrics(cfg: OAuthConfigEx) {
-  const rates: Record<ProviderStatus, string> = {
-    connected:      "98.7%",
-    sync_warning:   "74.2%",
-    needs_review:   "38.5%",
-    not_configured: "—",
-  };
-  const uptimes: Record<ProviderStatus, string> = {
-    connected:      "99.9%",
-    sync_warning:   "91.4%",
-    needs_review:   "62.0%",
-    not_configured: "—",
-  };
-  return {
-    lastSync:    cfg.lastSync ?? "Never",
-    successRate: rates[cfg.status],
-    uptime:      uptimes[cfg.status],
-    failedThisWeek: cfg.status === "connected" ? 3 : cfg.status === "sync_warning" ? 14 : 31,
-  };
+  return { lastSync: cfg.lastSync ?? "Not recorded", successRate: "Not measured",
+    uptime: "Not measured", failedThisWeek: "Not recorded" };
 }
 
 function HealthMetricRow({
@@ -517,7 +501,7 @@ function ConnectionHealthPanel({ config }: { config: OAuthConfigEx }) {
           }}
         />
         <span className="text-xs font-medium" style={{ color: meta.color }}>
-          {config.status === "connected" ? "All systems operational" : "Degraded — action required"}
+          {config.status === "connected" ? "Provider enabled" : "Provider not enabled"}
         </span>
       </div>
 
@@ -536,8 +520,7 @@ function ConnectionHealthPanel({ config }: { config: OAuthConfigEx }) {
         <HealthMetricRow
           icon={AlertTriangle}
           iconColor="#D97706" iconBg="#FEF3C7"
-          label="Failed Attempts" value={`${m.failedThisWeek} this week`}
-          extra={<SparkBar data={FAILED_SPARK} />}
+          label="Failed Attempts" value={m.failedThisWeek}
         />
         <HealthMetricRow
           icon={ShieldCheck}
@@ -727,41 +710,19 @@ function ProviderDetailPanel({
           </div>
         )}
 
-        {/* Sync Rules */}
-        <div className="space-y-3 pt-1">
-          <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
-            Sync Rules
-          </p>
-
-          {[
-            { key: "syncUsers" as const,      label: "Sync users",              desc: "Automatically sync user accounts" },
-            { key: "syncGroups" as const,     label: "Sync groups",             desc: "Map provider groups to roles" },
-            { key: "jitProvisioning" as const, label: "Just-in-time provisioning", desc: "Create accounts on first login" },
-          ].map(({ key, label, desc }) => (
-            <div key={key} className="flex items-start justify-between gap-3">
-              <div className="flex-1">
-                <p className="text-sm text-gray-800 font-medium">{label}</p>
-                <p className="text-[11px] text-gray-400">{desc}</p>
-              </div>
-              <Switch
-                checked={local[key] ?? false}
-                onCheckedChange={(v) => patch(key, v)}
-                size="sm"
-              />
-            </div>
-          ))}
-        </div>
+        <p className="text-xs text-gray-500">Group mapping and just-in-time provisioning are not supported by this screen.</p>
 
         {/* Active status */}
         <div className="flex items-start justify-between gap-3 pt-1 border-t border-gray-100">
           <div>
             <p className="text-sm text-gray-800 font-medium">Provider Active</p>
             <p className="text-[11px] text-gray-400">
-              Allow users to sign in via this provider
+              To enable, test and activate the saved configuration from its provider card.
             </p>
           </div>
           <Switch
             checked={local.is_active}
+            disabled={!config.is_active}
             onCheckedChange={(v) => patch("is_active", v)}
             size="sm"
           />
@@ -898,7 +859,7 @@ function AddProviderModal({
     if (valid) {
       setTestPassed(true);
     } else {
-      setTestError("Connection failed — check your credentials and try again.");
+      setTestError("Complete the required fields before saving. Test the saved provider from its card.");
     }
     setTesting(false);
   };
@@ -1158,7 +1119,7 @@ function AddProviderModal({
                     style={{ backgroundColor: "#D1FAE5", color: "#065F46" }}
                   >
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    Connection successful — you can now save this provider.
+                    Required fields complete. Save, then test the saved provider.
                   </motion.div>
                 )}
                 {testError && (
@@ -1192,7 +1153,7 @@ function AddProviderModal({
             ) : (
               <PlayCircle className="h-4 w-4" />
             )}
-            {testing ? "Testing…" : "Test Connection"}
+            {testing ? "Checking…" : "Check Required Fields"}
           </Button>
 
           <Button
@@ -1215,8 +1176,8 @@ function AddProviderModal({
 type TestResult = {
   connection: "healthy" | "failed";
   latencyMs:  number;
-  usersFound: number;
-  tokenValid: boolean;
+  usersFound: null;
+  tokenValid: null;
 };
 
 function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
@@ -1228,15 +1189,14 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
     if (!selectedUuid) return;
     setRunning(true);
     setResult(null);
-    await new Promise((r) => setTimeout(r, 2000));
-    const cfg = providers.find((p) => p.uuid === selectedUuid);
-    const ok  = cfg?.status === "connected";
-    setResult({
-      connection: ok ? "healthy" : "failed",
-      latencyMs:  ok ? Math.round(60 + Math.random() * 80) : 0,
-      usersFound: cfg?.syncedUsers ?? 0,
-      tokenValid: ok,
-    });
+    const started = performance.now();
+    try {
+      const reply = await testOAuthConnection(selectedUuid);
+      setResult({ connection: reply.success ? "healthy" : "failed", latencyMs: Math.round(performance.now() - started), usersFound: null, tokenValid: null });
+    } catch (error) {
+      showApiError(error, {fallbackMessage:"Connection could not be tested."});
+      setResult({connection:"failed",latencyMs:Math.round(performance.now()-started),usersFound:null,tokenValid:null});
+    }
     setRunning(false);
   };
 
@@ -1294,26 +1254,26 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
                   value: result.connection === "healthy" ? "Healthy" : "Failed",
                 },
                 {
-                  label: "Latency",
+                  label: "Request duration",
                   ok:    result.latencyMs > 0,
                   value: result.latencyMs > 0 ? `${result.latencyMs}ms` : "—",
                 },
                 {
                   label: "Users accessible",
-                  ok:    result.usersFound > 0,
-                  value: result.usersFound > 0 ? `${result.usersFound} users` : "0 users",
+                  ok:    false,
+                  value: "Not checked",
                 },
                 {
                   label: "Token validity",
-                  ok:    result.tokenValid,
-                  value: result.tokenValid ? "Valid" : "Invalid",
+                  ok:    false,
+                  value: "Not checked",
                 },
               ].map(({ label, ok, value }) => (
                 <div key={label} className="flex items-center justify-between text-sm">
                   <span className="text-gray-600">{label}</span>
                   <span
                     className="flex items-center gap-1 font-medium"
-                    style={{ color: ok ? "#059669" : "#DC2626" }}
+                    style={{ color: value === "Not checked" ? "#6B7280" : ok ? "#059669" : "#DC2626" }}
                   >
                     {ok ? (
                       <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1367,7 +1327,7 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
   const queryClient = useQueryClient();
 
   // Poll sync status; refetch every 5 s while the job is running
-  const { data: syncStatus } = useQuery<LdapSyncStatus>({
+  const { data: syncStatus, isError: statusError, refetch: refetchStatus } = useQuery<LdapSyncStatus>({
     queryKey: ["ldap-sync-status", config.uuid],
     queryFn:  () => syncStatusLdap(config.uuid),
     refetchInterval: (query) =>
@@ -1384,6 +1344,7 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
       showApiError(apiFailure, { fallbackMessage: "Failed to queue LDAP sync — check LDAP connectivity." }),
   });
 
+  if (statusError) return <div role="alert" className="rounded-2xl border bg-white p-5 text-sm text-red-600">{config.display_name}: sync status could not be loaded. <button onClick={() => void refetchStatus()} className="underline">Retry</button></div>;
   const isRunning = syncStatus?.status === "running";
   const isBusy    = syncMutation.isPending || isRunning;
   const scfg      = syncStatus ? SYNC_STATUS_CFG[syncStatus.status] : SYNC_STATUS_CFG.idle;
@@ -1396,7 +1357,7 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-gray-900 truncate">{config.display_name}</p>
           <p className="text-[11px] text-gray-500 font-mono truncate">
-            {config.ldap_host ?? "No host configured"}
+            {config.ldap_host ?? (config.has_ldap_host ? "Directory host stored privately" : "No host configured")}
           </p>
         </div>
         {syncStatus && (
@@ -1453,7 +1414,7 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
             <span className="font-medium">polling every 5 s</span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-blue-100 overflow-hidden">
-            <div className="h-full w-3/4 rounded-full bg-blue-500 animate-pulse" />
+            <div role="progressbar" aria-label="Directory sync running" aria-valuetext="Percentage not available" className="h-full w-full rounded-full bg-blue-500 animate-pulse" />
           </div>
         </div>
       )}
@@ -1565,7 +1526,7 @@ export default function OAuthConfigPage() {
     try {
       const res = await testOAuthConnection(uuid);
       setTestState((s) => ({ ...s, [uuid]: { testing: false, passed: res.success } }));
-      if (res.success) toast.success(res.message || "Connection test passed!");
+      if (res.success) toast.success(res.message || "Required fields complete!");
       else toast.error(res.message || "Connection test failed.");
     } catch (apiFailure) {
       setTestState((s) => ({ ...s, [uuid]: { testing: false, passed: false } }));
