@@ -35,9 +35,9 @@ import {
   updatePasswordPolicy,
 } from "@/lib/api/connect-central/policies";
 import type { PasswordPolicy } from "@/lib/api/connect-central/policies";
-import { toast } from "sonner";
+import { toast } from "react-hot-toast";
 
-// ── Default / mock policy ─────────────────────────────────────────────────────
+// ── Initial editor values (never displayed before API load) ─────────────────────────────────────────────────────
 
 const DEFAULT_POLICY: PasswordPolicy = {
   min_length: 12,
@@ -52,7 +52,6 @@ const DEFAULT_POLICY: PasswordPolicy = {
   lockout_duration_minutes: 30,
   max_login_attempts_per_minute: 10,
   is_active: true,
-  updated_at: "2026-05-17T08:00:00Z",
 };
 
 // ── Strength calculation ──────────────────────────────────────────────────────
@@ -280,6 +279,7 @@ function NumField({
       </div>
       <Input
         type="number"
+        aria-label={label}
         min={min}
         max={max}
         step={step}
@@ -438,7 +438,7 @@ function PageSkeleton() {
 export default function PasswordPolicyPage() {
   const queryClient = useQueryClient();
 
-  const { data: apiPolicy, isLoading } = useQuery({
+  const { data: apiPolicy, isLoading, isError, refetch } = useQuery({
     queryKey: ["connect-central", "password-policy"],
     queryFn: getPasswordPolicy,
     retry: 1,
@@ -500,6 +500,7 @@ export default function PasswordPolicyPage() {
   const { label: strengthLabel } = getStrengthMeta(score);
 
   if (isLoading) return <PageSkeleton />;
+  if (isError || !initialized) return <div role="alert" className="p-6 text-sm text-red-600">Password policy could not be loaded. <button className="underline" onClick={() => void refetch()}>Retry</button></div>;
 
   const lastUpdated = form.updated_at
     ? new Date(form.updated_at).toLocaleString()

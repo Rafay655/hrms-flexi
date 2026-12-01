@@ -21,7 +21,9 @@ export type SecurityOverview = {
   total_users: number;
   active_oauth_configs: number;
   failed_logins_24h?: number; // cumulative unresolved failed-login counter
+  failed_logins_unresolved?: number;
   generated_at: string; // ISO timestamp of when this snapshot was cached
+  sessions_by_device: Partial<Record<"web" | "mobile" | "api" | "cli", number>>;
 };
 
 export type SecurityEvent = {

@@ -1,11 +1,23 @@
 // lib/api.ts
-import axios, { InternalAxiosRequestConfig } from "axios";
+import axios, { type AxiosRequestConfig, type InternalAxiosRequestConfig } from "axios";
 import { store } from "@/store/store";
 import { clearAuth } from "@/store/authSlice";
 import { parseApiError } from "@/lib/api-error";
 
+export type ApiSession = { token: string; companyId: string };
+
+export interface SessionRequestConfig extends AxiosRequestConfig {
+  session: ApiSession;
+}
+
 interface CustomAxiosRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
+  session?: ApiSession;
+}
+
+export function matchesBrowserSession({ token, companyId }: ApiSession): boolean {
+  return typeof window !== "undefined" && localStorage.getItem("accessToken") === token
+    && localStorage.getItem("companyId") === companyId;
 }
 
 export const api = axios.create({
@@ -31,6 +43,15 @@ api.interceptors.request.use(
     );
 
     if (isPublicEndpoint) {
+      return config;
+    }
+
+    if (config.session) {
+      if (!matchesBrowserSession(config.session)) {
+        throw new axios.CanceledError("The browser session has changed.");
+      }
+      config.headers.set("Authorization", `Bearer ${config.session.token}`);
+      config.headers.set("X-Company-ID", config.session.companyId);
       return config;
     }
 
@@ -68,7 +89,9 @@ api.interceptors.response.use(
     );
 
     const isLogin = url.includes("/auth/login");
-    if (status === 401 && !isLogin && !isSilent && typeof window !== "undefined") {
+    const session = (error?.config as CustomAxiosRequestConfig | undefined)?.session;
+    if (status === 401 && !isLogin && !isSilent && typeof window !== "undefined"
+      && (!session || matchesBrowserSession(session))) {
      
       store.dispatch(clearAuth());
 

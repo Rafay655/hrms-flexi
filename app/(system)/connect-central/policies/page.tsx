@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "react-hot-toast";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,9 +23,11 @@ import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import {
   getSessionPolicies,
   updateSessionPolicy,
+  createSessionPolicy,
   type SessionPolicy,
   type UpdateSessionPolicyPayload,
 } from "@/lib/api/connect-central/policies";
@@ -48,7 +50,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 function toPolicyRow(p: SessionPolicy): PolicyRow {
-  return { ...p, label: p.role ? (ROLE_LABELS[p.role] ?? p.role) : "Global Default" };
+  return { ...p, label: p.role ? (ROLE_LABELS[p.role] ?? p.role) : p.company_id ? "Company Default" : "System Default" };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -114,11 +116,12 @@ type DraftPolicy = {
   label: string;
   role: string | null | undefined;
   session_timeout_minutes: number;
-  absolute_timeout_minutes: number;
+  absolute_timeout_minutes: number | null;
   max_concurrent_sessions: number;
   require_mfa: boolean;
   enforce_single_device: boolean;
   enforce_ip_whitelist: boolean;
+  is_active: boolean;
   block_on_limit: boolean;
   allowed_devices: string[];
   blocked_devices: string[];
@@ -129,11 +132,12 @@ function toDraft(p: PolicyRow): DraftPolicy {
     label: p.label,
     role: p.role,
     session_timeout_minutes: p.session_timeout_minutes,
-    absolute_timeout_minutes: p.absolute_timeout_minutes ?? 480,
+    absolute_timeout_minutes: p.absolute_timeout_minutes ?? null,
     max_concurrent_sessions: p.max_concurrent_sessions,
     require_mfa: p.require_mfa,
     enforce_single_device: p.enforce_single_device,
     enforce_ip_whitelist: p.enforce_ip_whitelist,
+    is_active: p.is_active,
     block_on_limit: false,
     allowed_devices: ["Desktop"],
     blocked_devices: [],
@@ -144,7 +148,7 @@ function toDraft(p: PolicyRow): DraftPolicy {
 
 export default function SessionPoliciesPage() {
   const queryClient = useQueryClient();
-  const { data: apiPolicies, isLoading } = useQuery({
+  const { data: apiPolicies, isLoading, isError, refetch } = useQuery({
     queryKey: ["cc-session-policies"],
     queryFn: getSessionPolicies,
   });
@@ -157,12 +161,12 @@ export default function SessionPoliciesPage() {
 
   const activePolicies = policies.filter((p) => p.is_active).length;
   const rolesCovered = policies.filter((p) => p.role !== null).length;
-  const strictestTimeout = Math.min(...policies.map((p) => p.session_timeout_minutes));
+  const strictestTimeout = (policies.length ? Math.min(...policies.map((p) => p.session_timeout_minutes)) : 0);
   const singleDeviceRoles = policies.filter((p) => p.enforce_single_device).length;
 
   const mutation = useMutation({
     mutationFn: (vars: { uuid: string; payload: UpdateSessionPolicyPayload }) =>
-      updateSessionPolicy(vars.uuid, vars.payload),
+      vars.uuid === "new" ? createSessionPolicy(vars.payload) : updateSessionPolicy(vars.uuid, vars.payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cc-session-policies"] });
       toast.success("Session policy saved.");
@@ -175,17 +179,18 @@ export default function SessionPoliciesPage() {
   });
 
   function openEdit(policy: PolicyRow) {
-    setSelectedUuid(policy.uuid);
+    setSelectedUuid(policy.is_system_default ? "new" : policy.uuid);
     setDraft(toDraft(policy));
   }
 
   function closePanel() {
+    if (mutation.isPending) return;
     setSelectedUuid(null);
     setDraft(null);
   }
 
   function handleSave() {
-    if (!draft || !selectedUuid) return;
+    if (!draft || !selectedUuid || mutation.isPending) return;
     const payload: UpdateSessionPolicyPayload = {
       role: draft.role,
       session_timeout_minutes: draft.session_timeout_minutes,
@@ -194,7 +199,7 @@ export default function SessionPoliciesPage() {
       require_mfa: draft.require_mfa,
       enforce_single_device: draft.enforce_single_device,
       enforce_ip_whitelist: draft.enforce_ip_whitelist,
-      is_active: true,
+      is_active: draft.is_active,
     };
     mutation.mutate({ uuid: selectedUuid, payload });
   }
@@ -212,12 +217,15 @@ export default function SessionPoliciesPage() {
             Per-role session timeout, MFA, concurrency, and device rules
           </p>
         </div>
-        <Button size="sm" style={{ background: CC_ACCENT }} className="text-white gap-1.5">
+        <Button size="sm" style={{ background: CC_ACCENT }} className="text-white gap-1.5" onClick={() => {
+          setSelectedUuid("new"); setDraft({label:"New company policy", role:null, session_timeout_minutes:30, absolute_timeout_minutes:480, max_concurrent_sessions:3, require_mfa:true, enforce_single_device:false, enforce_ip_whitelist:false, is_active:true, block_on_limit:false, allowed_devices:[], blocked_devices:[]});
+        }}>
           <Plus className="h-3.5 w-3.5" />
           Add Policy
         </Button>
       </div>
 
+      {isError && <p role="alert" className="text-sm text-red-600">Policies could not be loaded. <button onClick={() => void refetch()} className="underline">Retry</button></p>}
       {/* Stat Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard icon={Shield} label="Active Policies" value={activePolicies} sub="currently enforced" />
@@ -237,7 +245,7 @@ export default function SessionPoliciesPage() {
       </div>
 
       {/* Table + Panel */}
-      <div className="flex gap-4 items-start">
+      <div className="flex flex-col lg:flex-row gap-4 items-start min-w-0">
         {/* Role Policy Matrix */}
         <div className="flex-1 overflow-hidden rounded-xl border bg-white shadow-sm">
           <div className="px-4 py-3 border-b">
@@ -361,20 +369,23 @@ export default function SessionPoliciesPage() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 40 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
-              className="w-[340px] shrink-0 rounded-xl border bg-white shadow-sm flex flex-col overflow-hidden"
+              className="w-full lg:w-[340px] shrink-0 rounded-xl border bg-white shadow-sm flex flex-col overflow-hidden"
             >
               {/* Panel header */}
               <div className="flex items-center justify-between px-4 py-3 border-b">
                 <div>
-                  <p className="text-sm font-semibold text-foreground">Edit Session Policy</p>
+                  <p className="text-sm font-semibold text-foreground">{selectedUuid === "new" ? "Create Company Policy" : "Edit Session Policy"}</p>
                   <p className="text-xs text-muted-foreground">{draft.label}</p>
                 </div>
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={closePanel}>
+                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={closePanel} disabled={mutation.isPending}>
                   <X className="h-4 w-4" />
                 </Button>
               </div>
 
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+                {selectedUuid === "new" && <label className="block text-xs text-muted-foreground">Role code (leave empty for company default)
+                  <Input value={draft.role ?? ""} maxLength={100} disabled={mutation.isPending} onChange={(event) => setDraft(d => d ? {...d, role:event.target.value.trim() || null} : d)} className="mt-1" />
+                </label>}
                 {/* Session Limits */}
                 <div className="space-y-4">
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
@@ -406,7 +417,7 @@ export default function SessionPoliciesPage() {
                         className="h-7 w-7 p-0"
                         onClick={() =>
                           setDraft((d) =>
-                            d ? { ...d, max_concurrent_sessions: Math.min(10, d.max_concurrent_sessions + 1) } : d
+                            d ? { ...d, max_concurrent_sessions: Math.min(20, d.max_concurrent_sessions + 1) } : d
                           )
                         }
                       >
@@ -424,17 +435,19 @@ export default function SessionPoliciesPage() {
                       </span>
                     </div>
                     <Slider
-                      min={5}
-                      max={120}
-                      step={5}
+                      aria-label="Idle timeout in minutes"
+                      disabled={mutation.isPending}
+                      min={1}
+                      max={1440}
+                      step={1}
                       value={[draft.session_timeout_minutes]}
                       onValueChange={([v]: [number]) =>
                         setDraft((d) => (d ? { ...d, session_timeout_minutes: v } : d))
                       }
                     />
                     <div className="flex justify-between text-[10px] text-muted-foreground">
-                      <span>5 min</span>
-                      <span>2h</span>
+                      <span>1 min</span>
+                      <span>24h</span>
                     </div>
                   </div>
 
@@ -446,17 +459,20 @@ export default function SessionPoliciesPage() {
                         {minutesToHuman(draft.absolute_timeout_minutes)}
                       </span>
                     </div>
+                    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={draft.absolute_timeout_minutes === null} disabled={mutation.isPending} onChange={event => setDraft(d => d ? {...d, absolute_timeout_minutes:event.target.checked ? null : 480} : d)} />No absolute timeout</label>
                     <Slider
+                      aria-label="Absolute timeout in minutes"
+                      disabled={mutation.isPending || draft.absolute_timeout_minutes === null}
                       min={1}
-                      max={24}
+                      max={1440}
                       step={1}
-                      value={[Math.round(draft.absolute_timeout_minutes / 60)]}
+                      value={[draft.absolute_timeout_minutes ?? 1440]}
                       onValueChange={([v]: [number]) =>
-                        setDraft((d) => (d ? { ...d, absolute_timeout_minutes: v * 60 } : d))
+                        setDraft((d) => (d ? { ...d, absolute_timeout_minutes: v } : d))
                       }
                     />
                     <div className="flex justify-between text-[10px] text-muted-foreground">
-                      <span>1h</span>
+                      <span>1 min</span>
                       <span>24h</span>
                     </div>
                   </div>
@@ -474,7 +490,8 @@ export default function SessionPoliciesPage() {
                     [
                       { key: "enforce_single_device", label: "Single Device", desc: "Allow only one active session" },
                       { key: "require_mfa", label: "Require 2FA", desc: "Enforce multi-factor authentication" },
-                      { key: "block_on_limit", label: "Block on Limit", desc: "Block new login when session limit reached" },
+                      { key: "is_active", label: "Policy active", desc: "Apply this policy when admitting sessions" },
+
                     ] as const
                   ).map(({ key, label, desc }) => (
                     <div key={key} className="flex items-center justify-between gap-3">
@@ -485,6 +502,7 @@ export default function SessionPoliciesPage() {
                       <Switch
                         size="sm"
                         checked={draft[key]}
+                        disabled={mutation.isPending}
                         onCheckedChange={(checked) =>
                           setDraft((d) => (d ? { ...d, [key]: checked } : d))
                         }
@@ -495,62 +513,7 @@ export default function SessionPoliciesPage() {
 
                 <Separator />
 
-                {/* Device Restrictions */}
-                <div className="space-y-3">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                    Device Restrictions
-                  </p>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Allowed Devices</Label>
-                    <div className="space-y-1">
-                      {["Desktop", "Mobile", "Tablet"].map((device) => (
-                        <label key={device} className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            className="rounded border-gray-300 text-indigo-600"
-                            checked={draft.allowed_devices.includes(device)}
-                            onChange={(e) => {
-                              setDraft((d) => {
-                                if (!d) return d;
-                                const next = e.target.checked
-                                  ? [...d.allowed_devices, device]
-                                  : d.allowed_devices.filter((x) => x !== device);
-                                return { ...d, allowed_devices: next };
-                              });
-                            }}
-                          />
-                          <span className="text-xs text-foreground">{device}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Blocked Environments</Label>
-                    <div className="space-y-1">
-                      {["Public Browser", "VPN Required"].map((env) => (
-                        <label key={env} className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            className="rounded border-gray-300 text-indigo-600"
-                            checked={draft.blocked_devices.includes(env)}
-                            onChange={(e) => {
-                              setDraft((d) => {
-                                if (!d) return d;
-                                const next = e.target.checked
-                                  ? [...d.blocked_devices, env]
-                                  : d.blocked_devices.filter((x) => x !== env);
-                                return { ...d, blocked_devices: next };
-                              });
-                            }}
-                          />
-                          <span className="text-xs text-foreground">{env}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                <p className="text-xs text-muted-foreground">Device-category restrictions are not supported. Concurrent-session limits are enforced by the server.</p>
 
                 {/* Risk callout */}
                 <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">

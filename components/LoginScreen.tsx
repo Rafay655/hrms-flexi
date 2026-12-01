@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import LoginSuccessModal from "@/components/modal/LoginSuccessModal";
 import TwoFactorSetupModal from "@/components/TwoFactorSetupModal";
 import TwoFactorVerifyModal from "@/components/TwoFactorVerifyModal";
+import GoogleSsoLogin from "@/components/GoogleSsoLogin";
 import ButtonSpinner from "@/components/ui/ButtonSpinner";
 
 import {
@@ -71,7 +72,7 @@ export default function LoginScreen() {
   const [require2FAVerifyOpen, setRequire2FAVerifyOpen] = useState(false);
 
   const [forgotStep, setForgotStep] = useState<ForgotStep>("none");
-  const [forgotEmail, setForgotEmail] = useState("support@hrpsp.net");
+  const [forgotEmail, setForgotEmail] = useState("");
   const [forgotOtp, setForgotOtp] = useState("");
   const [timer, setTimer] = useState(0);
 
@@ -80,7 +81,7 @@ export default function LoginScreen() {
 
   const [resetToken, setResetToken] = useState("");
 
-  const [otpEmail, setOtpEmail] = useState("support@hrpsp.net");
+  const [otpEmail, setOtpEmail] = useState("");
   const [loginOtp, setLoginOtp] = useState("");
   const [otpTimer, setOtpTimer] = useState(0);
 
@@ -89,8 +90,8 @@ export default function LoginScreen() {
     text: string;
   } | null>(null);
 
-  const demoEmail = "support@hrpsp.net";
-  const demoPass = "password";
+  const demoEmail = "";
+  const demoPass = "";
   const deviceName = "web";
 
   const btnText = useMemo(() => {
@@ -984,6 +985,8 @@ export default function LoginScreen() {
                             </p>
                           </form>
                         )}
+
+                        {mode === "password" && <GoogleSsoLogin onSuccess={(result) => handleAuthSuccess({ data: result })} />}
 
                         {mode === "otp" && (
                           <>
