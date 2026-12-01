@@ -42,7 +42,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
-import { toast } from "sonner";
+import { toast } from "react-hot-toast";
 import {
   getAccountLocks,
   unlockAccount,
@@ -126,13 +126,9 @@ function toLockEx(l: AccountLock): AccountLockEx {
   };
 }
 
-const MOCK_FAILED_ATTEMPTS_TODAY = 147;
 
-const LOCATIONS = [
-  { city: "Lahore", code: "PK" },
-  { city: "Karachi", code: "PK" },
-  { city: "Dubai", code: "AE" },
-];
+
+
 
 // ── KPI Card ──────────────────────────────────────────────────────────────────
 
@@ -232,13 +228,7 @@ function AccountLockDetailPanel({
   const status = deriveStatus(lock);
   const risk = deriveRisk(lock);
 
-  const recentAttempts = useMemo(() => {
-    const base = new Date(lock.locked_at).getTime();
-    return Array.from({ length: Math.min(lock.failed_attempts, 5) }, (_, i) => ({
-      time: new Date(base - i * 8 * 60_000).toISOString(),
-      ip: lock.ip_address,
-    }));
-  }, [lock]);
+  const recentAttempts: {time:string;ip:string}[] = [];
 
   return (
     <motion.div
@@ -247,7 +237,7 @@ function AccountLockDetailPanel({
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 16 }}
       transition={{ duration: 0.18 }}
-      className="w-[300px] shrink-0 rounded-xl border border-border bg-card shadow-sm flex flex-col overflow-hidden"
+      className="w-full lg:w-[300px] shrink-0 rounded-xl border border-border bg-card shadow-sm flex flex-col overflow-hidden"
     >
       {/* Panel header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
@@ -324,6 +314,7 @@ function AccountLockDetailPanel({
             Recent Attempts
           </p>
           <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">Individual attempt times are not recorded by this API.</p>
             {recentAttempts.map((a, i) => (
               <div
                 key={i}
@@ -343,18 +334,7 @@ function AccountLockDetailPanel({
             Recent Locations
           </p>
           <div className="space-y-1.5">
-            {LOCATIONS.map((loc) => (
-              <div
-                key={loc.city}
-                className="flex items-center gap-2 text-xs bg-muted/40 rounded px-2 py-1"
-              >
-                <span>{toFlag(loc.code)}</span>
-                <span>
-                  {loc.city}, {loc.code}
-                </span>
-              </div>
-            ))}
-          </div>
+            <p className="text-xs text-muted-foreground">Location data is not recorded for this lock.</p>          </div>
         </div>
       </div>
 
@@ -391,7 +371,7 @@ export default function AccountLocksPage() {
 
   // ── API queries ──────────────────────────────────────────────────────────────
 
-  const { data: apiLocks, isLoading } = useQuery({
+  const { data: apiLocks, isLoading, isError, refetch } = useQuery({
     queryKey: ["account-locks"],
     queryFn: getAccountLocks,
   });
@@ -572,6 +552,7 @@ export default function AccountLocksPage() {
 
   return (
     <div className="flex flex-col gap-5 h-full">
+      {isError && <p role="alert" className="text-sm text-red-600">Account locks could not be loaded. <button onClick={() => void refetch()} className="underline">Retry</button></p>}
       {/* ── Header ── */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -607,8 +588,8 @@ export default function AccountLocksPage() {
           bg="#FEE2E2"
         />
         <KpiCard
-          label="Failed Attempts Today"
-          value={MOCK_FAILED_ATTEMPTS_TODAY}
+          label="Attempts on Locked Accounts"
+          value={locks.reduce((sum, lock) => sum + lock.failed_attempts, 0)}
           icon={<ShieldAlert className="h-5 w-5" />}
           color="#D97706"
           bg="#FEF3C7"
@@ -630,7 +611,7 @@ export default function AccountLocksPage() {
       </div>
 
       {/* ── Two-column body ── */}
-      <div className="flex gap-4 flex-1 min-h-0">
+      <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-0">
         {/* ── Table column ── */}
         <div className="flex-1 min-w-0 flex flex-col gap-3">
           {/* Search */}
