@@ -105,17 +105,18 @@ function LivePulse({ timestamp }: { timestamp: string }) {
 // ── Banner ────────────────────────────────────────────────────────────────────
 
 export default function SecurityBanner() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["cc-security-overview"],
     queryFn: getSecurityOverview,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
 
+  if (isError) return <div role="alert" className="rounded-xl border bg-white p-6 text-sm text-red-600">Security overview could not be loaded. Refresh to retry.</div>;
   const kpis: KpiBubbleProps[] = [
     {
       icon: Users,
-      label: "Active Users",
+      label: "Total Users",
       value: data?.total_users ?? 0,
       color: "#f7c9b9",
       isLoading,
