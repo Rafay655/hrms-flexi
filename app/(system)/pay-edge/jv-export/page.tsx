@@ -228,7 +228,7 @@ function isValidCostCenter(value: string): boolean {
   return value.trim().length >= 3;
 }
 
-export function JVExport() {
+function JVExport() {
   const [runs, setRuns] = useState<JVRun[]>(INITIAL_RUNS);
   const [selectedRunId, setSelectedRunId] = useState<string>(INITIAL_RUNS[0].id);
   const [search, setSearch] = useState("");

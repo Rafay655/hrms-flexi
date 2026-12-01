@@ -31,6 +31,7 @@ import { setActiveModuleId } from "@/store/sidebarSlice";
 import { clearAuth } from "@/store/authSlice";
 import ModuleGridPanel from "@/components/ui/ModuleGrid";
 import { api } from "@/lib/api";
+import { showApiError } from "@/lib/error-toast";
 
 
 interface DashboardHeaderProps {
@@ -90,17 +91,21 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
-      return api.post("auth/logout");
+      return api.post("/auth/logout");
     },
 
     onSuccess: () => {
       dispatch(clearAuth());
-      router.replace("/login");
+      router.replace("/auth/login");
     },
 
-    onError: () => {
-      dispatch(clearAuth());
-      router.replace("/login");
+    onError: (error: any) => {
+      if (error?.response?.status === 401) {
+        dispatch(clearAuth());
+        router.replace("/auth/login");
+        return;
+      }
+      showApiError(error, { fallbackMessage: "Sign-out could not be confirmed. Please retry." });
     },
   });
 

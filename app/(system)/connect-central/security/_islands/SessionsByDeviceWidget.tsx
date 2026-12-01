@@ -69,22 +69,21 @@ function CustomTooltip({
 // ── Widget ────────────────────────────────────────────────────────────────────
 
 export default function SessionsByDeviceWidget() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["cc-security-overview"],
     queryFn: getSecurityOverview,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
 
-  const total = data?.active_sessions ?? 2317;
-
-  // Fixed realistic splits (Desktop 63%, Mobile 25%, Tablet 7%, Unknown 5%)
+  const total = data?.active_sessions ?? 0;
   const deviceData = [
-    { name: "Desktop", sessions: Math.round(total * 0.63) },
-    { name: "Mobile",  sessions: Math.round(total * 0.25) },
-    { name: "Tablet",  sessions: Math.round(total * 0.07) },
-    { name: "Unknown", sessions: Math.round(total * 0.05) },
+    {name:"Web", sessions:Number(data?.sessions_by_device?.web ?? 0)},
+    {name:"Mobile", sessions:Number(data?.sessions_by_device?.mobile ?? 0)},
+    {name:"API", sessions:Number(data?.sessions_by_device?.api ?? 0)},
+    {name:"CLI", sessions:Number(data?.sessions_by_device?.cli ?? 0)},
   ];
+  if (isError) return <div role="alert" className="rounded-xl border bg-white p-6 text-sm text-red-600">Security data could not be loaded. Refresh to retry.</div>;
 
   if (isLoading) {
     return (
@@ -150,7 +149,7 @@ export default function SessionsByDeviceWidget() {
       <div className="border-t pt-3 space-y-2">
         {deviceData.map((d, idx) => {
           const Icon = DEVICE_ICONS[d.name] ?? HelpCircle;
-          const pct = Math.round((d.sessions / total) * 100);
+          const pct = total ? Math.round((d.sessions / total) * 100) : 0;
           return (
             <div key={d.name} className="flex items-center gap-2 text-xs">
               <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: COLORS[idx] }} />

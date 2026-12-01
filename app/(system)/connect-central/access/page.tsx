@@ -1,6 +1,8 @@
 "use client";
 
 import { showApiError } from "@/lib/error-toast";
+import { reconcilePermissionDraft, savePermissionDrafts } from "@/lib/connect-central/access-state";
+import { parseApiError } from "@/lib/api-error";
 import React, {
   useState, useCallback, useMemo, useRef, useEffect,
 } from "react";
@@ -37,7 +39,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose,
 } from "@/components/ui/dialog";
-import { toast } from "sonner";
+import { toast } from "react-hot-toast";
 import {
   getAccessMatrix,
   updateRolePermissions,
@@ -228,7 +230,11 @@ function useAccessMatrix() {
   const [originalPerms, setOriginalPerms] = useState<Map<string, Set<string>>>(new Map());
   const [isSaving, setIsSaving]           = useState(false);
   const [lastSavedAt, setLastSavedAt]     = useState<Date | null>(null);
-  const syncedRef = useRef(false);
+  const currentRef = useRef(rolePerms);
+  const originalRef = useRef(originalPerms);
+  currentRef.current = rolePerms;
+  originalRef.current = originalPerms;
+  const [saveError, setSaveError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError, refetch } = useQuery<AccessMatrixResponse>({
@@ -238,11 +244,10 @@ function useAccessMatrix() {
   });
 
   useEffect(() => {
-    if (data && !syncedRef.current) {
-      syncedRef.current = true;
-      const map = buildPermMap(data.roles);
-      setRolePerms(new Map([...map].map(([k, v]) => [k, new Set(v)])));
-      setOriginalPerms(map);
+    if (data) {
+      const rebased = reconcilePermissionDraft(currentRef.current, originalRef.current, data.roles);
+      setRolePerms(rebased.current);
+      setOriginalPerms(rebased.baseline);
     }
   }, [data]);
 
@@ -315,38 +320,31 @@ function useAccessMatrix() {
   );
 
   const save = useCallback(async () => {
-    const roles = dirtyRoles;
-    if (roles.length === 0 || !data) return;
-
-    const snap = new Map([...originalPerms].map(([k, v]) => [k, new Set(v)]));
-
-    setOriginalPerms(prev => {
-      const next = new Map(prev);
-      for (const role of roles) next.set(role, new Set(rolePerms.get(role)));
-      return next;
-    });
-
-    setIsSaving(true);
+    if (isSaving || !dirtyRoles.length || !data) return;
+    setIsSaving(true); setSaveError(null);
     try {
-      await Promise.all(roles.map(async (role) => {
-        const permissions = [...(rolePerms.get(role) ?? new Set<string>())];
-        await doSave({ role, permissions });
-      }));
-      setLastSavedAt(new Date());
-      toast.success(
-        roles.length === 1
-          ? `Permissions saved for ${roles[0].replace(/_/g, " ")}.`
-          : `Permissions saved for ${roles.length} roles.`,
-      );
-    } catch (apiFailure) {
-      setOriginalPerms(snap);
-      showApiError(apiFailure, { fallbackMessage: "Failed to save permissions. Changes reverted." });
-    } finally {
-      setIsSaving(false);
-    }
-  }, [dirtyRoles, doSave, originalPerms, rolePerms, data]);
+      const result = await savePermissionDrafts(dirtyRoles.map((name) => ({ name, permissions: [...(rolePerms.get(name) ?? [])] })), doSave);
+      setOriginalPerms((previous) => {
+        const updated = new Map(previous);
+        result.saved.forEach((role) => updated.set(role.role, new Set(role.permissions)));
+        return updated;
+      });
+      setRolePerms((previous) => {
+        const updated = new Map(previous);
+        result.saved.forEach((role) => updated.set(role.role, new Set(role.permissions)));
+        return updated;
+      });
+      if (result.saved.length) {
+        setLastSavedAt(new Date());
+        toast.success(result.saved.length + " role" + (result.saved.length === 1 ? "" : "s") + " saved.");
+      }
+      if (result.failed.length) setSaveError("Could not confirm changes for: " + result.failed.map((item) => item.role).join(", ") + ". Saved roles are retained. Review the remaining changes before retrying.");
+      void queryClient.invalidateQueries({ queryKey: ["connect-central-access-matrix"] });
+    } finally { setIsSaving(false); }
+  }, [dirtyRoles, doSave, rolePerms, data, isSaving, queryClient]);
 
   const discard = useCallback(() => {
+    setSaveError(null);
     setRolePerms(prev => {
       const next = new Map(prev);
       for (const role of dirtyRoles) next.set(role, new Set(originalPerms.get(role)));
@@ -366,7 +364,7 @@ function useAccessMatrix() {
   return {
     data, isLoading, isError, refetch,
     isDirty, dirtyCount, dirtyRoles, changeSummary, lastSavedAt,
-    toggle, save, discard, isEnabled, isChanged, isSaving,
+    toggle, save, discard, isEnabled, isChanged, saveError, isSaving,
     createMutation, updateMutation, deleteMutation,
   };
 }
@@ -414,7 +412,7 @@ function ActionCell({
             </button>
           </TooltipTrigger>
           <TooltipContent side="top" className="text-[10px] max-w-[220px] font-mono">
-            {isLocked ? "System role — locked" : p.name}{dirty && " · unsaved"}
+            {isLocked ? "Role locked" : p.name}{dirty && " · unsaved"}
           </TooltipContent>
         </Tooltip>
       </div>
@@ -691,7 +689,7 @@ function RoleRow({
       )}
       style={active ? { backgroundColor: NAVY } : undefined}
     >
-      <button type="button" onClick={onClick} className="flex items-start gap-2.5 flex-1 min-w-0">
+      <button type="button" aria-pressed={active} onClick={onClick} className="flex items-start gap-2.5 flex-1 min-w-0">
         <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg mt-0.5 transition-colors", active ? "bg-white/15" : "bg-gray-100 group-hover:bg-gray-200")}>
           <Icon className={cn("h-4 w-4", active ? "text-white" : "text-gray-500")} />
         </span>
@@ -704,7 +702,7 @@ function RoleRow({
             {dirty && !role.locked && <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" />}
           </div>
           <p className={cn("text-[10px] leading-snug mt-0.5 truncate", active ? "text-white/60" : "text-gray-400")}>
-            {role.locked ? "Cannot modify system role" : (role.description || "No description")}
+            {role.locked ? "Read-only role" : (role.description || "No description")}
           </p>
           <p className={cn("text-[10px] font-medium mt-0.5", active ? "text-white/40" : "text-gray-300")}>
             {role.users_count} {role.users_count === 1 ? "user" : "users"} · {role.permissions.length} perms
@@ -719,11 +717,11 @@ function RoleRow({
             <button
               type="button"
               className={cn(
-                "shrink-0 mt-1 opacity-0 group-hover:opacity-100 transition-opacity",
+                "shrink-0 mt-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity",
                 menuOpen && "opacity-100",
                 active ? "text-white/70 hover:text-white" : "text-gray-400 hover:text-gray-600",
               )}
-              aria-label="Role actions"
+              aria-label={`Actions for ${role.display_name}`}
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>
@@ -737,6 +735,7 @@ function RoleRow({
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </button>
+            {!role.is_system && (
             <button
               type="button"
               onClick={() => { setMenuOpen(false); onDelete(); }}
@@ -745,6 +744,7 @@ function RoleRow({
               <Trash2 className="h-3.5 w-3.5" />
               Delete
             </button>
+            )}
           </PopoverContent>
         </Popover>
       )}
@@ -847,18 +847,22 @@ function CreateRoleModal({
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => { if (open) setFailure(null); }, [open]);
 
   const handleSubmit = async () => {
     if (!name.trim()) return;
-    await onSave({ name: name.trim(), description: description.trim() });
+    setFailure(null);
+    try { await onSave({ name: name.trim(), description: description.trim() }); }
+    catch (error) { setFailure(parseApiError(error).message); return; }
     setName("");
     setDescription("");
     onOpenChange(false);
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={(value) => { if (!isSaving) onOpenChange(value); }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={!isSaving} onEscapeKeyDown={(event) => { if (isSaving) event.preventDefault(); }} onInteractOutside={(event) => { if (isSaving) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Plus className="h-4 w-4 text-indigo-500" />
@@ -872,6 +876,8 @@ function CreateRoleModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Finance Officer"
+              aria-label="Role name"
+              maxLength={100}
               className="h-9 text-sm"
               disabled={isSaving}
             />
@@ -879,6 +885,8 @@ function CreateRoleModal({
           <div className="space-y-1.5">
             <Label className="text-xs text-gray-600">Description</Label>
             <Textarea
+              aria-label="Role description"
+              maxLength={500}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Optional description..."
@@ -887,6 +895,7 @@ function CreateRoleModal({
             />
           </div>
         </div>
+        {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" size="sm" disabled={isSaving}>
@@ -923,27 +932,30 @@ function EditRoleModal({
 }) {
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => { if (open) setFailure(null); }, [open]);
 
   useEffect(() => {
     if (role) {
       setDisplayName(role.display_name);
       setDescription(role.description || "");
     }
-  }, [role]);
+  }, [role, open]);
 
   const handleSubmit = async () => {
     if (!role || !displayName.trim()) return;
-    await onSave({
+    setFailure(null);
+    try { await onSave({
       id: role.id,
       display_name: displayName.trim(),
       description: description.trim(),
-    });
+    }); } catch (error) { setFailure(parseApiError(error).message); return; }
     onOpenChange(false);
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={(value) => { if (!isSaving) onOpenChange(value); }}>
+      <DialogContent className="sm:max-w-md" showCloseButton={!isSaving} onEscapeKeyDown={(event) => { if (isSaving) event.preventDefault(); }} onInteractOutside={(event) => { if (isSaving) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Pencil className="h-4 w-4 text-indigo-500" />
@@ -954,6 +966,8 @@ function EditRoleModal({
           <div className="space-y-1.5">
             <Label className="text-xs text-gray-600">Display Name *</Label>
             <Input
+              aria-label="Role display name"
+              maxLength={100}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Enter display name"
@@ -964,6 +978,8 @@ function EditRoleModal({
           <div className="space-y-1.5">
             <Label className="text-xs text-gray-600">Description</Label>
             <Textarea
+              aria-label="Role description"
+              maxLength={500}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Optional description..."
@@ -972,6 +988,7 @@ function EditRoleModal({
             />
           </div>
         </div>
+        {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" size="sm" disabled={isSaving}>
@@ -1181,7 +1198,7 @@ export default function AccessManagerPage() {
   const [deletingRole, setDeletingRole] = useState<ApiRole | null>(null);
 
   useEffect(() => {
-    if (data && !selectedRole) {
+    if (data && (!selectedRole || !data.roles.some((role) => role.name === selectedRole))) {
       const firstAssignable = data.roles.find(r => !r.locked) ?? data.roles[0];
       if (firstAssignable) setSelectedRole(firstAssignable.name);
     }
@@ -1191,7 +1208,7 @@ export default function AccessManagerPage() {
   }, [data, selectedRole, selectedModule]);
 
   const selectedRoleObj = data?.roles.find(r => r.name === selectedRole);
-  const isLocked = selectedRoleObj?.locked ?? false;
+  const isLocked = !selectedRoleObj || selectedRoleObj.locked || hook.isSaving;
 
   useEffect(() => {
     if (!hook.isDirty) return;
@@ -1237,23 +1254,22 @@ export default function AccessManagerPage() {
 
   // Role CRUD handlers
   const handleCreateRole = async (data: { name: string; description: string }) => {
-    await hook.createMutation.mutateAsync({
+    const created = await hook.createMutation.mutateAsync({
       name: data.name,
       description: data.description,
       permissions: [], // will set via matrix later
     });
+    setRoleSearch("");
+    await hook.refetch();
+    if (created?.name) setSelectedRole(created.name);
   };
 
   const handleEditRole = async (data: { id: number; display_name: string; description: string }) => {
-    // We need the role's current permissions to keep them unchanged.
-    const role = data ? data.id : null;
-    if (!role) return;
     await hook.updateMutation.mutateAsync({
       id: data.id,
       display_name: data.display_name,
       description: data.description,
-      permissions: selectedRoleObj?.permissions ?? [], // retain current perms
-    } as any);
+    });
   };
 
   const handleDeleteRole = async () => {
@@ -1310,6 +1326,7 @@ export default function AccessManagerPage() {
           <StatCard key="pending" label="Pending Changes" value={hook.dirtyCount} sub={hook.dirtyCount > 0 ? "Awaiting save" : `Saved · ${lastUpdatedStr}`} Icon={AlertTriangle} accent={hook.dirtyCount > 0 ? "#F59E0B" : "#10B981"} />
         </div> */}
 
+        {hook.saveError && <p role="alert" className="text-sm text-red-700">{hook.saveError}</p>}
         {/* Main layout */}
         <div className="flex gap-4 flex-1 min-h-0">
           <RoleSelector
@@ -1349,7 +1366,7 @@ export default function AccessManagerPage() {
             </div>
 
             <AnimatePresence>
-              {isLocked && selectedRoleObj && (
+              {selectedRoleObj?.locked && (
                 <motion.div
                   key="locked-banner"
                   initial={{ opacity: 0, height: 0 }}

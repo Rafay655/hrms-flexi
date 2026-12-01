@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useCallback } from "react";
+import React, { useMemo, useState, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -57,6 +57,7 @@ import type { DeviceType, CompanySession } from "@/lib/api/connect-central/sessi
 
 interface CompanySessionRow {
   uuid: string;
+  can_revoke: boolean;
   user: { name: string; email: string };
   role: string;
   device_type: DeviceType;
@@ -88,6 +89,7 @@ function toCompanyRow(s: CompanySession): CompanySessionRow {
   const typeLabel = s.device_type.charAt(0).toUpperCase() + s.device_type.slice(1);
   return {
     uuid: s.uuid,
+    can_revoke: s.can_revoke,
     user: { name: s.user.name, email: s.user.email },
     role: ROLE_LABELS[s.user.role] ?? s.user.role,
     device_type: s.device_type,
@@ -205,7 +207,7 @@ function StatCard({
 }: {
   icon: React.ElementType;
   label: string;
-  value: number;
+  value: number | string;
   iconBg: string;
   iconColor: string;
   accentBar: string;
@@ -277,6 +279,7 @@ export default function CompanySessionsPage() {
 
   // ── Dialog state ─────────────────────────────────────────────────────────
 
+  const [revokeError, setRevokeError] = useState("");
   const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [singleRevokeUuid, setSingleRevokeUuid] = useState<string | null>(null);
 
@@ -284,44 +287,38 @@ export default function CompanySessionsPage() {
 
   const { mutateAsync: doRevoke, isPending: revoking } = useMutation({
     mutationFn: (uuids: string[]) => bulkRevokeSessions({ session_uuids: uuids }),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.errors?.length) {setRevokeError(`${result.revoked_count} sessions revoked. ${result.errors.length} could not be revoked; refresh and retry.`);queryClient.invalidateQueries({queryKey:["cc-company-sessions"]});return;}
+      setRevokeError("");
       queryClient.invalidateQueries({ queryKey: ["cc-company-sessions"] });
       setRowSelection({});
       setBulkDialogOpen(false);
       setSingleRevokeUuid(null);
     },
+    onError: () => setRevokeError("Revocation could not be confirmed. Please retry."),
   });
 
   // ── Data ──────────────────────────────────────────────────────────────────
 
-  const { data: apiRows, isLoading } = useQuery({
-    queryKey: ["cc-company-sessions"],
-    queryFn: () => getCompanySessions(),
+  const { data: apiRows, isLoading, isError, refetch } = useQuery({
+    queryKey: ["cc-company-sessions", pagination.pageIndex, pagination.pageSize, search, roleFilter, deviceFilter, riskFilter],
+    queryFn: () => getCompanySessions({ page: pagination.pageIndex + 1, per_page: pagination.pageSize,
+      ...(search ? { search } : {}), ...(roleFilter !== "all" ? { role: roleFilter } : {}),
+      ...(deviceFilter !== "all" ? { device_type: deviceFilter as CompanySession["device_type"] } : {}),
+      ...(riskFilter !== "all" ? { risk_level: riskFilter as "low" | "medium" | "high" } : {}) }),
     refetchInterval: 30_000,
     staleTime: 15_000,
   });
 
-  const rows = useMemo(() => (apiRows ?? []).map(toCompanyRow), [apiRows]);
+  const rows = useMemo(() => (apiRows?.data ?? []).map(toCompanyRow), [apiRows]);
 
   // ── Filtered data ─────────────────────────────────────────────────────────
 
-  const filteredData = useMemo(() => {
-    return rows.filter((row) => {
-      const q = search.toLowerCase();
-      const matchSearch =
-        !q ||
-        row.user.name.toLowerCase().includes(q) ||
-        row.user.email.toLowerCase().includes(q) ||
-        row.ip_address.includes(q) ||
-        row.city.toLowerCase().includes(q);
-
-      const matchRole   = roleFilter   === "all" || row.role        === roleFilter;
-      const matchDevice = deviceFilter === "all" || row.device_type === deviceFilter;
-      const matchRisk   = riskFilter   === "all" || row.risk        === riskFilter;
-
-      return matchSearch && matchRole && matchDevice && matchRisk;
-    });
-  }, [rows, search, roleFilter, deviceFilter, riskFilter]);
+  const filteredData = rows;
+  useEffect(() => { setRowSelection({}); }, [pagination.pageIndex, search, roleFilter, deviceFilter, riskFilter]);
+  useEffect(() => {
+    if (apiRows && pagination.pageIndex >= apiRows.meta.last_page) setPagination(p => ({...p, pageIndex: Math.max(0, apiRows.meta.last_page - 1)}));
+  }, [apiRows, pagination.pageIndex]);
 
   // ── KPIs (derived from full dataset) ──────────────────────────────────────
 
@@ -349,6 +346,7 @@ export default function CompanySessionsPage() {
       cell: ({ row }) => (
         <Checkbox
           checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
           onCheckedChange={(v) => row.toggleSelected(!!v)}
           aria-label="Select row"
           onClick={(e) => e.stopPropagation()}
@@ -356,6 +354,7 @@ export default function CompanySessionsPage() {
       ),
       size: 40,
     }),
+    colHelper.display({id: "serial", header: "#", cell: ({row, table}) => table.getState().pagination.pageIndex * table.getState().pagination.pageSize + row.index + 1}),
 
     // User
     colHelper.accessor("user", {
@@ -411,15 +410,7 @@ export default function CompanySessionsPage() {
 
     // Last Activity
     colHelper.accessor("last_activity_at", {
-      header: ({ column }) => (
-        <button
-          className="flex items-center gap-1 text-[10px] font-semibold text-gray-400 uppercase tracking-wider hover:text-gray-600"
-          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-        >
-          Last Active
-          <ArrowUpDown className="h-3 w-3" />
-        </button>
-      ),
+      header: "Last Active",
       cell: (info) => (
         <span className="text-xs text-gray-500">{relativeTime(info.getValue())}</span>
       ),
@@ -438,16 +429,15 @@ export default function CompanySessionsPage() {
       cell: ({ row }) => (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={(e) => e.stopPropagation()}>
+            <Button variant="ghost" size="sm" aria-label={`Actions for ${row.original.user.name}`} className="h-7 w-7 p-0" onClick={(e) => e.stopPropagation()}>
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem className="text-xs">View User Profile</DropdownMenuItem>
-            <DropdownMenuItem className="text-xs">View Session Details</DropdownMenuItem>
-            <DropdownMenuSeparator />
+
             <DropdownMenuItem
               className="text-xs text-red-600 focus:text-red-600 focus:bg-red-50"
+              disabled={!row.original.can_revoke}
               onClick={() => setSingleRevokeUuid(row.original.uuid)}
             >
               Revoke Session
@@ -474,8 +464,10 @@ export default function CompanySessionsPage() {
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     getRowId: (row) => row.uuid,
-    enableRowSelection: true,
-    manualPagination: false,
+    enableRowSelection: row => row.original.can_revoke,
+    manualPagination: true,
+    manualSorting: true,
+    pageCount: apiRows?.meta.last_page ?? 1,
   });
 
   // ── Selection helpers ─────────────────────────────────────────────────────
@@ -515,7 +507,7 @@ export default function CompanySessionsPage() {
             onClick={() => exportToCSV(filteredData)}
           >
             <Download className="h-3.5 w-3.5" />
-            Export Sessions
+            Export This Page
           </Button>
           {selectedCount > 0 && (
             <Button
@@ -533,10 +525,10 @@ export default function CompanySessionsPage() {
 
       {/* ── KPI cards ───────────────────────────────────────────────────── */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={Activity}      label="Total Active Sessions" value={allData.length}  iconBg="#EEF2FF" iconColor="#6366F1" accentBar="#6366F1" />
-        <StatCard icon={Users}         label="Unique Users"          value={uniqueUsers}      iconBg="#D1FAE5" iconColor="#10B981" accentBar="#10B981" />
-        <StatCard icon={AlertTriangle} label="High Risk Sessions"    value={highRisk}         iconBg="#FEE2E2" iconColor="#EF4444" accentBar="#EF4444" />
-        <StatCard icon={Smartphone}    label="Mobile Sessions"       value={mobileCount}      iconBg="#FEF3C7" iconColor="#F59E0B" accentBar="#F59E0B" />
+        <StatCard icon={Activity}      label="Matching Active Sessions" value={apiRows?.meta.total ?? "—"}  iconBg="#EEF2FF" iconColor="#6366F1" accentBar="#6366F1" />
+        <StatCard icon={Users}         label="Users on This Page"          value={uniqueUsers}      iconBg="#D1FAE5" iconColor="#10B981" accentBar="#10B981" />
+        <StatCard icon={AlertTriangle} label="High Risk on This Page"    value={highRisk}         iconBg="#FEE2E2" iconColor="#EF4444" accentBar="#EF4444" />
+        <StatCard icon={Smartphone}    label="Mobile on This Page"       value={mobileCount}      iconBg="#FEF3C7" iconColor="#F59E0B" accentBar="#F59E0B" />
       </div>
 
       {/* ── Filter row ──────────────────────────────────────────────────── */}
@@ -546,26 +538,18 @@ export default function CompanySessionsPage() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
           <Input
             className="pl-8 h-9 text-xs"
-            placeholder="Search sessions, IP, location…"
+            aria-label="Search sessions" maxLength={200} placeholder="Search name, email or IP…"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPagination((p) => ({ ...p, pageIndex: 0 })); }}
           />
         </div>
 
         {/* Role */}
-        <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v); setPagination((p) => ({ ...p, pageIndex: 0 })); }}>
-          <SelectTrigger className="h-9 w-[130px] text-xs">
-            <SelectValue placeholder="All Roles" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" className="text-xs">All Roles</SelectItem>
-            {ROLE_OPTIONS.map((r) => <SelectItem key={r} value={r} className="text-xs">{r}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <Input aria-label="Filter by role code" placeholder="Role code" className="h-9 w-[150px] text-xs" maxLength={100} value={roleFilter === "all" ? "" : roleFilter} onChange={event => {setRoleFilter(event.target.value || "all");setPagination(p => ({...p, pageIndex:0}));}} />
 
         {/* Device Type */}
         <Select value={deviceFilter} onValueChange={(v) => { setDeviceFilter(v); setPagination((p) => ({ ...p, pageIndex: 0 })); }}>
-          <SelectTrigger className="h-9 w-[130px] text-xs">
+          <SelectTrigger aria-label="Filter sessions" className="h-9 w-[130px] text-xs">
             <SelectValue placeholder="Device Type" />
           </SelectTrigger>
           <SelectContent>
@@ -594,6 +578,7 @@ export default function CompanySessionsPage() {
         )}
       </div>
 
+      {revokeError && <p role="alert" className="text-sm text-red-600">{revokeError}</p>}
       {/* ── Table ───────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
@@ -614,7 +599,7 @@ export default function CompanySessionsPage() {
               ))}
             </thead>
             <tbody>
-              {isLoading ? (
+              {isError ? <tr><td colSpan={columns.length} className="py-12 text-center text-sm text-red-600">Sessions could not be loaded. <button className="underline" onClick={() => void refetch()}>Retry</button></td></tr> : isLoading ? (
                 <tr>
                   <td colSpan={columns.length} className="py-12 text-center text-sm text-gray-400">
                     Loading sessions…
@@ -653,12 +638,12 @@ export default function CompanySessionsPage() {
         <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
           <p className="text-xs text-gray-400">
             Showing{" "}
-            {table.getState().pagination.pageIndex * table.getState().pagination.pageSize + 1}–
+            {rows.length ? pagination.pageIndex * pagination.pageSize + 1 : 0}–
             {Math.min(
               (table.getState().pagination.pageIndex + 1) * table.getState().pagination.pageSize,
-              filteredData.length
+              apiRows?.meta.total ?? 0
             )}{" "}
-            of {filteredData.length} sessions
+            of {apiRows?.meta.total ?? 0} sessions
           </p>
 
           <div className="flex items-center gap-2">
@@ -666,6 +651,7 @@ export default function CompanySessionsPage() {
               variant="outline"
               size="sm"
               className="h-7 w-7 p-0"
+              aria-label="Previous page"
               onClick={() => table.previousPage()}
               disabled={!table.getCanPreviousPage()}
             >
@@ -678,6 +664,7 @@ export default function CompanySessionsPage() {
               variant="outline"
               size="sm"
               className="h-7 w-7 p-0"
+              aria-label="Next page"
               onClick={() => table.nextPage()}
               disabled={!table.getCanNextPage()}
             >
