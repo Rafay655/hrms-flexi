@@ -22,6 +22,7 @@ import {
 
 import WorkflowCreateModals from "./WorkflowCreateModals";
 
+import { AppLoader } from "@/components/ui/app-loader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -132,11 +133,11 @@ function AddEntityDropdown({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="h-7 rounded-sm border-gray-200 bg-white text-xs text-brand-800 hover:bg-brand-50"
+          className="h-8 max-w-full min-w-0 rounded-none border-gray-200 bg-white px-2 text-xs text-brand-800 hover:bg-brand-50 [&>svg]:shrink-0"
         >
           {icon}
-          {label}
-          <ChevronDown className="ml-2 h-3.5 w-3.5" />
+          <span className="min-w-0 truncate" title={label}>{label}</span>
+          <ChevronDown className="ml-auto h-3.5 w-3.5" />
         </Button>
       </PopoverTrigger>
 
@@ -231,7 +232,7 @@ function DesignationPill({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium",
+        "flex items-center gap-2 rounded-none border px-2.5 py-1.5 text-xs font-medium",
         LEVEL_CONFIG[designation.level]
       )}
     >
@@ -293,7 +294,7 @@ function DepartmentCard({
     }));
 
   return (
-    <div className="overflow-hidden rounded-lg border border-gray-200 bg-white transition-colors duration-200">
+    <div className="overflow-hidden rounded-none border border-gray-200 bg-white transition-colors duration-200">
       <div className="flex items-center gap-2 px-3 py-2.5">
         <button
           type="button"
@@ -440,7 +441,7 @@ function DivisionBlock({
   );
 
   return (
-    <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+    <div className="overflow-hidden rounded-none border border-gray-200 bg-white">
       <div className="flex items-center gap-3 border-b border-gray-200 bg-brand-50 px-4 py-3">
         <button
           type="button"
@@ -454,7 +455,7 @@ function DivisionBlock({
           )}
         </button>
 
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-800 text-white">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-brand-800 text-white">
           <Building2 className="h-4 w-4" />
         </div>
 
@@ -477,7 +478,7 @@ function DivisionBlock({
           variant="outline"
           size="sm"
           onClick={onRemoveDivision}
-          className="h-8 rounded-lg border-red-200 bg-red-50 px-2.5 text-xs font-semibold text-red-600 hover:bg-red-100"
+          className="h-8 rounded-none border-red-200 bg-red-50 px-2.5 text-xs font-semibold text-red-600 hover:bg-red-100"
         >
           Remove
         </Button>
@@ -579,7 +580,7 @@ function UnassignedPanel({
   const total = unassignedDepts.length + unassignedDesigs.length;
 
   return (
-    <aside className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white">
+    <aside className="flex h-full max-h-[60dvh] min-h-0 min-w-0 flex-col overflow-hidden lg:max-h-none rounded-none border border-gray-200 bg-white">
       <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 bg-slate-50 px-4 py-3">
         <AlertTriangle className="h-4 w-4 text-amber-600" />
         <div>
@@ -594,9 +595,9 @@ function UnassignedPanel({
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3">
         {total === 0 ? (
-          <div className="rounded-lg border border-dashed border-gray-200 py-8 text-center">
+          <div className="rounded-none border border-dashed border-gray-200 py-8 text-center">
             <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-emerald-600" />
             <p className="text-sm font-semibold text-brand-900">
               All items assigned
@@ -615,7 +616,7 @@ function UnassignedPanel({
               {unassignedDepts.map((dept) => (
                 <div
                   key={dept.id}
-                  className="rounded-lg border border-gray-200 bg-white p-3"
+                  className="min-w-0 rounded-none border border-gray-200 bg-white p-3 [&>button]:w-full [&>button]:justify-start"
                 >
                   <div className="mb-2 flex items-center gap-2">
                     <FolderOpen className="h-3.5 w-3.5 text-brand-700" />
@@ -652,7 +653,7 @@ function UnassignedPanel({
               {unassignedDesigs.map((designation) => (
                 <div
                   key={designation.id}
-                  className="rounded-lg border border-gray-200 bg-white p-3"
+                  className="min-w-0 rounded-none border border-gray-200 bg-white p-3 [&>button]:w-full [&>button]:justify-start"
                 >
                   <div className="mb-2 flex items-center gap-2">
                     <Briefcase className="h-3.5 w-3.5 text-brand-700" />
@@ -661,7 +662,7 @@ function UnassignedPanel({
                     </p>
                     <span
                       className={cn(
-                        "rounded border px-1.5 py-0.5 text-[9px]",
+                        "max-w-[45%] shrink-0 truncate rounded border px-1.5 py-0.5 text-[9px]",
                         LEVEL_CONFIG[designation.level]
                       )}
                     >
@@ -1199,19 +1200,16 @@ export default function CompanyHierarchyPage() {
   };
 
   return (
-    <div className="flex h-[85vh] max-h-[85vh] min-h-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white">
-      <div className="shrink-0 border-b border-gray-200 bg-white px-5 py-4">
+    <div className="flex min-h-0 flex-col bg-white py-2 font-sidebar [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none">
+      <div className="shrink-0 bg-white pb-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-800 text-white">
-              <Building2 className="h-5 w-5" />
-            </div>
 
             <div>
-              <h1 className="text-lg font-bold text-brand-900">
-                Organisation Workflow Setup
+              <h1 className="text-2xl font-semibold tracking-tight text-brand-900">
+                Organisation Workflows
               </h1>
-              <p className="text-xs text-brand-700">
+              <p className="mt-1 text-[13px] text-muted-foreground">
                 Configure company divisions, departments and designations.
               </p>
             </div>
@@ -1221,7 +1219,7 @@ export default function CompanyHierarchyPage() {
             onClick={handleSave}
             disabled={saveHierarchyMutation.isPending}
             className={cn(
-              "h-9 rounded-lg px-4 text-sm font-semibold text-white transition-colors",
+              "h-8 rounded-none px-3 text-[13px] font-medium text-white transition-colors",
               saved
                 ? "bg-emerald-600 hover:bg-emerald-600"
                 : "bg-brand-800 hover:bg-brand-900"
@@ -1243,14 +1241,14 @@ export default function CompanyHierarchyPage() {
           </Button>
         </div>
 
-        <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="rounded-lg border border-gray-200 bg-slate-50 px-4 py-3">
+        <div className="mt-4 grid gap-3 border border-gray-200 p-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="flex items-center bg-white">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs font-bold uppercase tracking-wider text-brand-700">
                 Company
               </span>
 
-              <div className="flex h-9 w-56 items-center rounded-lg border border-gray-200 bg-white px-3 text-sm text-brand-900">
+              <div className="flex h-9 w-56 items-center rounded-none border border-gray-200 bg-white px-3 text-sm text-brand-900">
                 <span className="truncate">
                   {hierarchyData?.company?.name ?? `Company #${selectedCompany}`}
                 </span>
@@ -1283,12 +1281,12 @@ export default function CompanyHierarchyPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search divisions, departments, designations..."
-              className="h-full min-h-11 rounded-lg border-gray-200 bg-white pl-9 text-sm"
+              className="h-8 rounded-none border-gray-200 bg-white pl-9 text-sm"
             />
           </div>
         </div>
 
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2">
+        <div className="mt-3 flex items-start gap-2 rounded-none border border-brand-200 bg-brand-50 px-3 py-2">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-800" />
 
           <p className="flex-1 text-xs leading-5 text-brand-700">
@@ -1300,7 +1298,7 @@ export default function CompanyHierarchyPage() {
             variant="outline"
             size="sm"
             onClick={() => router.push("/flexi-meta")}
-            className="h-8 shrink-0 rounded-lg border-brand-300 bg-white text-xs text-brand-800 hover:bg-brand-100"
+            className="h-8 shrink-0 rounded-none border-brand-300 bg-white text-xs text-brand-800 hover:bg-brand-100"
           >
             Flexi Meta
             <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
@@ -1310,18 +1308,11 @@ export default function CompanyHierarchyPage() {
 
       {isLoading ? (
         <div className="flex flex-1 items-center justify-center bg-slate-50">
-          <div className="rounded-xl border border-gray-200 bg-white px-5 py-4 text-center">
-            <p className="text-sm font-semibold text-brand-900">
-              Loading hierarchy...
-            </p>
-            <p className="mt-1 text-xs text-brand-700">
-              Fetching divisions, departments and designations.
-            </p>
-          </div>
+          <AppLoader label="Loading organisation hierarchy…" />
         </div>
       ) : isError ? (
         <div className="flex flex-1 items-center justify-center bg-slate-50">
-          <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-center">
+          <div className="rounded-none border border-red-200 bg-red-50 px-5 py-4 text-center">
             <p className="text-sm font-semibold text-red-700">
               Failed to load hierarchy
             </p>
@@ -1331,7 +1322,7 @@ export default function CompanyHierarchyPage() {
           </div>
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid min-h-0 grid-cols-1 border border-gray-200 lg:h-[calc(100dvh-19rem)] lg:min-h-[420px] lg:grid-cols-[minmax(0,1fr)_280px]">
           <main className="flex min-h-0 flex-col border-r border-gray-200 bg-slate-50">
             <div className="shrink-0 border-b border-gray-200 bg-white px-4 py-3">
               <AddEntityDropdown
@@ -1347,7 +1338,7 @@ export default function CompanyHierarchyPage() {
 
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {filteredHierarchy.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-gray-300 bg-white py-14 text-center">
+                <div className="rounded-none border border-dashed border-gray-300 bg-white py-14 text-center">
                   <Building2 className="mx-auto mb-3 h-10 w-10 text-brand-300" />
                   <p className="text-sm font-semibold text-brand-900">
                     No structure found
@@ -1391,7 +1382,7 @@ export default function CompanyHierarchyPage() {
             </div>
           </main>
 
-          <div className="min-h-0 bg-white p-4">
+          <div className="min-h-0 min-w-0 bg-white p-3">
             <UnassignedPanel
               unassignedDepts={unassignedDepts}
               unassignedDesigs={unassignedDesigs}

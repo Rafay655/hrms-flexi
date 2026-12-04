@@ -171,7 +171,7 @@ function WorkflowDivisionCreateModal({
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && closeModal()}>
-      <DialogContent className="sm:max-w-[550px]">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-none border-gray-200 p-5 font-sidebar sm:max-w-[520px] [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_[role=combobox]]:rounded-none data-[state=open]:animate-none data-[state=closed]:animate-none">
         <DialogHeader>
           <DialogTitle>Add New Division</DialogTitle>
           <DialogDescription>
@@ -179,7 +179,7 @@ function WorkflowDivisionCreateModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4 py-4">
+        <div className="grid gap-4 py-2">
           {formError ? (
             <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
               {formError}
@@ -187,15 +187,15 @@ function WorkflowDivisionCreateModal({
           ) : null}
 
           {/* Code */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_division_code"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Code *
             </label>
 
-            <div className="col-span-3 relative">
+            <div className="min-w-0 relative">
               <Input
                 id="workflow_division_code"
                 value={formData.code}
@@ -216,15 +216,15 @@ function WorkflowDivisionCreateModal({
           </div>
 
           {/* Name */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_division_name"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Name *
             </label>
 
-            <div className="col-span-3 relative">
+            <div className="min-w-0 relative">
               <Input
                 id="workflow_division_name"
                 value={formData.name}
@@ -245,10 +245,10 @@ function WorkflowDivisionCreateModal({
           </div>
 
           {/* Head */}
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label className="text-right font-medium">Head</label>
+          <div className="grid grid-cols-1 gap-1.5">
+            <label className="text-xs font-medium text-brand-800">Head</label>
 
-            <div className="col-span-3">
+            <div className="min-w-0">
               <Input
                 value="Not assigned"
                 disabled
@@ -258,10 +258,10 @@ function WorkflowDivisionCreateModal({
           </div>
 
           {/* Effective From */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_division_effective_from"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Effective From *
             </label>
@@ -276,15 +276,15 @@ function WorkflowDivisionCreateModal({
                   effective_from: event.target.value,
                 }))
               }
-              className="col-span-3"
+              className="min-w-0"
             />
           </div>
 
           {/* Effective To */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_division_effective_to"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Effective To
             </label>
@@ -299,12 +299,12 @@ function WorkflowDivisionCreateModal({
                   effective_to: event.target.value || null,
                 }))
               }
-              className="col-span-3"
+              className="min-w-0"
             />
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="border-t border-gray-200 pt-3 [&_button]:h-8 [&_button]:text-[13px]">
           <Button
             variant="outline"
             onClick={closeModal}
@@ -449,7 +449,7 @@ function WorkflowDepartmentCreateModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4 py-4">
+        <div className="grid gap-4 py-2">
           {formError ? (
             <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
               {formError}
@@ -457,15 +457,15 @@ function WorkflowDepartmentCreateModal({
           ) : null}
 
           {/* Code */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_department_code"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Code *
             </label>
 
-            <div className="col-span-3 relative">
+            <div className="min-w-0 relative">
               <Input
                 id="workflow_department_code"
                 value={formData.code}
@@ -486,15 +486,15 @@ function WorkflowDepartmentCreateModal({
           </div>
 
           {/* Name */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_department_name"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Name *
             </label>
 
-            <div className="col-span-3 relative">
+            <div className="min-w-0 relative">
               <Input
                 id="workflow_department_name"
                 value={formData.name}
@@ -515,10 +515,10 @@ function WorkflowDepartmentCreateModal({
           </div>
 
           {/* Division */}
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label className="text-right font-medium">Division *</label>
+          <div className="grid grid-cols-1 gap-1.5">
+            <label className="text-xs font-medium text-brand-800">Division *</label>
 
-            <div className="col-span-3">
+            <div className="min-w-0">
               <SearchableSelect
                 options={divisionOptions}
                 value={formData.division_id ? String(formData.division_id) : ""}
@@ -542,10 +542,10 @@ function WorkflowDepartmentCreateModal({
           </div>
 
           {/* Head */}
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label className="text-right font-medium">Head</label>
+          <div className="grid grid-cols-1 gap-1.5">
+            <label className="text-xs font-medium text-brand-800">Head</label>
 
-            <div className="col-span-3">
+            <div className="min-w-0">
               <Input
                 value="Not assigned"
                 disabled
@@ -555,7 +555,7 @@ function WorkflowDepartmentCreateModal({
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="border-t border-gray-200 pt-3 [&_button]:h-8 [&_button]:text-[13px]">
           <Button
             variant="outline"
             onClick={closeModal}
@@ -724,7 +724,7 @@ function WorkflowDesignationCreateModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4 py-4">
+        <div className="grid gap-4 py-2">
           {formError ? (
             <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
               {formError}
@@ -732,15 +732,15 @@ function WorkflowDesignationCreateModal({
           ) : null}
 
           {/* Title */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_designation_title"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Title *
             </label>
 
-            <div className="col-span-3 relative">
+            <div className="min-w-0 relative">
               <Input
                 id="workflow_designation_title"
                 value={formData.title}
@@ -761,15 +761,15 @@ function WorkflowDesignationCreateModal({
           </div>
 
           {/* Code */}
-          <div className="grid grid-cols-4 items-center gap-4">
+          <div className="grid grid-cols-1 gap-1.5">
             <label
               htmlFor="workflow_designation_code"
-              className="text-right font-medium"
+              className="text-xs font-medium text-brand-800"
             >
               Code *
             </label>
 
-            <div className="col-span-3 relative">
+            <div className="min-w-0 relative">
               <Input
                 id="workflow_designation_code"
                 value={formData.code}
@@ -790,10 +790,10 @@ function WorkflowDesignationCreateModal({
           </div>
 
           {/* Department */}
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label className="text-right font-medium">Department *</label>
+          <div className="grid grid-cols-1 gap-1.5">
+            <label className="text-xs font-medium text-brand-800">Department *</label>
 
-            <div className="col-span-3">
+            <div className="min-w-0">
               <SearchableSelect
                 options={departmentOptions}
                 value={
@@ -819,10 +819,10 @@ function WorkflowDesignationCreateModal({
           </div>
 
           {/* Reports To */}
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label className="text-right font-medium">Reports To</label>
+          <div className="grid grid-cols-1 gap-1.5">
+            <label className="text-xs font-medium text-brand-800">Reports To</label>
 
-            <div className="col-span-3">
+            <div className="min-w-0">
               <Input
                 value="Not assigned"
                 disabled
@@ -832,10 +832,10 @@ function WorkflowDesignationCreateModal({
           </div>
 
           {/* Grade Band */}
-          <div className="grid grid-cols-4 items-center gap-4">
-            <label className="text-right font-medium">Grade Band</label>
+          <div className="grid grid-cols-1 gap-1.5">
+            <label className="text-xs font-medium text-brand-800">Grade Band</label>
 
-            <div className="col-span-3">
+            <div className="min-w-0">
               <SearchableSelect
                 options={gradeBandOptions}
                 value={
@@ -861,7 +861,7 @@ function WorkflowDesignationCreateModal({
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="border-t border-gray-200 pt-3 [&_button]:h-8 [&_button]:text-[13px]">
           <Button
             variant="outline"
             onClick={closeModal}

@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import {
   Bell,
@@ -72,7 +71,6 @@ const fetchInbox = async (): Promise<Notification[]> => {
 // instance and keeps a single source of truth for the connection.
 
 export default function NotificationBell() {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
 
   const {
@@ -154,13 +152,11 @@ export default function NotificationBell() {
     setOpen(isOpen);
   };
 
-  const handleNotificationClick = (uuid: string) => {
-    router.push(`/notify-pro/inbox/${uuid}`);
+  const handleNotificationClick = () => {
     setOpen(false);
   };
 
   const handleViewAll = () => {
-    router.push("/notify-pro/inbox");
     setOpen(false);
   };
 
@@ -172,7 +168,7 @@ export default function NotificationBell() {
     <>
     
 
-      <DropdownMenu open={open} onOpenChange={handleOpenChange}>
+      <DropdownMenu modal={false} open={open} onOpenChange={handleOpenChange}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
@@ -243,7 +239,7 @@ export default function NotificationBell() {
                     <button
                       type="button"
                       onClick={() =>
-                        handleNotificationClick(notification.uuid)
+                        handleNotificationClick()
                       }
                       className={cn(
                         "flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#322E53]/[0.04] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#322E53]",

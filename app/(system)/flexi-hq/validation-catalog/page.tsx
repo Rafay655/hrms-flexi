@@ -1,35 +1,13 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-  type ColumnDef,
-  type SortingState,
-} from "@tanstack/react-table";
-import {
-  Shield,
-  CheckCircle,
-  XCircle,
-  DownloadIcon,
-  SearchIcon,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Loader2,
-  PlusIcon,
-  Trash2,
-  Eye,
-  Pencil,
-  Key,
-} from "lucide-react";
-
-import { Badge } from "@/components/ui/badge";
+import { DownloadIcon, Eye, Pencil, PlusIcon, Trash2, Loader2, SlidersHorizontal, ChevronDown, RefreshCw } from "lucide-react";
+import { ListingPage, ListingToolbar, ListingTable, ListingPagination, ListingActions, listingButton, type ListingColumn } from "@/components/shared/listing-ui";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import SearchableSelect from "@/components/ui/searchable-select";
+import { AppLoader } from "@/components/ui/app-loader";
+import { parseApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,14 +38,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { MoreHorizontal } from "lucide-react";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   useCreateValidationRule,
   useDeleteValidationRule,
@@ -152,7 +123,8 @@ export default function ValidationRulesListing() {
   const [perPage, setPerPage] = useState(DEFAULT_PER_PAGE);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounced(search, 400);
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [category, setCategory] = useState("all");
+  const [status, setStatus] = useState("all");
 
   const {
     data: rulesResponse,
@@ -160,6 +132,7 @@ export default function ValidationRulesListing() {
     isFetching,
     isError,
     error,
+    refetch,
   } = useValidationRules({
     page,
     per_page: perPage,
@@ -170,7 +143,7 @@ export default function ValidationRulesListing() {
   const updateMutation = useUpdateValidationRule();
   const deleteMutation = useDeleteValidationRule();
 
-  const rules = rulesResponse?.data ?? [];
+  const rules = useMemo(() => rulesResponse?.data ?? [], [rulesResponse]);
   const meta = rulesResponse?.meta;
 
   const totalEntries = meta?.total ?? 0;
@@ -180,21 +153,12 @@ export default function ValidationRulesListing() {
   const showingFrom =
     totalEntries > 0 ? meta?.from ?? (currentPage - 1) * perPage + 1 : 0;
 
-  const showingTo =
-    totalEntries > 0
-      ? meta?.to ?? Math.min(currentPage * perPage, totalEntries)
-      : 0;
-
   const rows: (ValidationRule & { sr: number })[] = useMemo(() => {
     return rules.map((rule, index) => ({
       sr: showingFrom + index,
       ...rule,
     }));
   }, [rules, showingFrom]);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [perPage, debouncedSearch]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"view" | "edit" | "create">(
@@ -340,543 +304,46 @@ export default function ValidationRulesListing() {
     anchor.click();
   };
 
-  const getErrorMessage = () => {
-    return (
-      (error as any)?.response?.data?.message ||
-      (error as Error)?.message ||
-      "Please try again."
-    );
-  };
+  const getErrorMessage = () => parseApiError(error).message;
 
-  const columns: ColumnDef<(typeof rows)[0]>[] = useMemo(
-    () => [
-      {
-        accessorKey: "sr",
-        header: "Sr.",
-        cell: ({ row }) => (
-          <span className="text-sm font-medium text-brand-900">
-            {row.original.sr}
-          </span>
-        ),
-      },
-      {
-        accessorKey: "key",
-        header: "Key / Label",
-        cell: ({ row }) => (
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-800 text-white">
-              <Key className="h-4 w-4" />
-            </div>
-
-            <div>
-              <div className="text-sm font-semibold text-brand-900">
-                {row.original.label}
-              </div>
-              <div className="text-[11px] text-brand-700">
-                key: {row.original.key}
-              </div>
-            </div>
-          </div>
-        ),
-      },
-      {
-        accessorKey: "applies_to",
-        header: "Applies To",
-        cell: ({ row }) => (
-          <div className="flex flex-wrap gap-1">
-            {(row.original.applies_to ?? []).map((type) => (
-              <Badge
-                key={type}
-                variant="outline"
-                className="border-gray-200 bg-brand-100 px-2 py-0.5 text-[10px] text-brand-800"
-              >
-                {type}
-              </Badge>
-            ))}
-          </div>
-        ),
-      },
-      {
-        accessorKey: "has_param",
-        header: "Param?",
-        cell: ({ row }) =>
-          row.original.has_param ? (
-            <span className="inline-flex items-center gap-1 text-xs text-green-700">
-              <CheckCircle className="h-3.5 w-3.5" />
-              Yes
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-xs text-gray-400">
-              <XCircle className="h-3.5 w-3.5" />
-              No
-            </span>
-          ),
-      },
-      {
-        accessorKey: "laravel_rule",
-        header: "Laravel Rule",
-        cell: ({ row }) => {
-          const rule = row.original.laravel_rule ?? "";
-
-          return (
-            <code className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-brand-900">
-              {rule.substring(0, 40)}
-              {rule.length > 40 ? "..." : ""}
-            </code>
-          );
-        },
-      },
-      {
-        accessorKey: "category",
-        header: "Category",
-        cell: ({ row }) => (
-          <Badge className="border-gray-200 bg-brand-100 text-brand-800">
-            {row.original.category}
-          </Badge>
-        ),
-      },
-      {
-        accessorKey: "is_active",
-        header: "Active",
-        cell: ({ row }) => (
-          <Badge
-            className={
-              row.original.is_active
-                ? "border-transparent bg-brand-700 text-white"
-                : "border-transparent bg-gray-200 text-gray-500"
-            }
-          >
-            {row.original.is_active ? "Yes" : "No"}
-          </Badge>
-        ),
-      },
-{
-  id: "actions",
-  header: () => <div className="text-center">Actions</div>,
-  cell: ({ row }) => {
-    const rule = row.original;
-
-    return (
-      <div className="flex justify-center">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 rounded-lg p-0 text-slate-500 hover:bg-brand-50 hover:text-brand-900"
-            >
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent
-            align="end"
-            className="w-40 rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
-          >
-            <DropdownMenuItem
-              onClick={() => openView(rule)}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-brand-900"
-            >
-              <Eye className="h-4 w-4" />
-              View
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => openEdit(rule)}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-amber-50 hover:text-amber-700"
-            >
-              <Pencil className="h-4 w-4" />
-              Edit
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() => setDeleteId(rule.id)}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-            >
-              <Trash2 className="h-4 w-4" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    );
-  },
-}
-    ],
-    []
-  );
-
-  const table = useReactTable({
-    data: rows,
-    columns,
-    state: {
-      sorting,
-    },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    manualPagination: true,
-  });
-
-  return (
-    <div className="min-h-screen bg-white p-3">
-      <Card className="border border-gray-200 shadow-sm">
-        <CardHeader className="border-b border-gray-200">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-800">
-                <Shield className="h-5 w-5 text-white" />
-              </div>
-
-              <div>
-                <CardTitle className="text-2xl font-bold text-brand-900">
-                  Validation Rules
-                </CardTitle>
-                <p className="mt-0.5 text-sm text-brand-700">
-                  {totalEntries.toLocaleString()} rules · define reusable field
-                  validation
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                className="gap-2 bg-brand-800 text-white hover:bg-brand-900"
-                onClick={openCreate}
-              >
-                <PlusIcon className="h-4 w-4" />
-                Add Rule
-              </Button>
-
-              <Button
-                variant="outline"
-                className="gap-2 border-gray-200 text-brand-800 hover:bg-brand-100"
-                onClick={handleExportCSV}
-                disabled={rows.length === 0}
-              >
-                <DownloadIcon className="h-4 w-4" />
-                Export CSV
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-4 p-6">
-          <div className="flex flex-col gap-4 md:flex-row">
-            <div className="relative flex-1">
-              <SearchIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-700" />
-
-              <Input
-                placeholder="Search by key, label, rule, category..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="border-gray-200 pl-10 text-brand-900 focus:border-brand-800 focus:ring-brand-800"
-              />
-            </div>
-
-            <div className="flex flex-shrink-0 items-center gap-2">
-              <span className="text-sm text-brand-700">Show</span>
-
-              <Select
-                value={perPage.toString()}
-                onValueChange={(value) => setPerPage(Number(value))}
-              >
-                <SelectTrigger className="w-20 border-gray-200 text-brand-800">
-                  <SelectValue />
-                </SelectTrigger>
-
-                <SelectContent>
-                  {[10, 20, 25, 50, 100].map((value) => (
-                    <SelectItem key={value} value={value.toString()}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <span className="text-sm text-brand-700">entries</span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-gray-200 p-4">
-            <div className="flex items-center gap-4">
-              <div className="text-sm">
-                <span className="text-brand-700">Showing </span>
-                <span className="font-semibold text-brand-900">
-                  {showingFrom.toLocaleString()}
-                </span>
-                <span className="text-brand-700"> to </span>
-                <span className="font-semibold text-brand-900">
-                  {showingTo.toLocaleString()}
-                </span>
-                <span className="text-brand-700"> of </span>
-                <span className="font-semibold text-brand-900">
-                  {totalEntries.toLocaleString()}
-                </span>
-                <span className="text-brand-700"> entries</span>
-              </div>
-
-              {isFetching && !isLoading && (
-                <Badge className="gap-1 border-gray-200 bg-white text-xs text-brand-800">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Updating...
-                </Badge>
-              )}
-            </div>
-
-            <div className="hidden items-center gap-3 sm:flex">
-              <div className="flex items-center gap-1.5 text-xs text-brand-700">
-                <span className="font-semibold text-brand-900">
-                  {rules.filter((rule) => rule.is_active).length}
-                </span>
-                Active on this page
-              </div>
-
-              <div className="h-3 w-px bg-brand-300" />
-
-              <div className="flex items-center gap-1.5 text-xs text-brand-700">
-                <span className="font-semibold text-brand-900">
-                  {rules.filter((rule) => !rule.is_active).length}
-                </span>
-                Inactive on this page
-              </div>
-            </div>
-          </div>
-
-          <div className="overflow-hidden rounded-lg border border-gray-200">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="border-b border-gray-200">
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <tr key={headerGroup.id}>
-                      {headerGroup.headers.map((header) => (
-                        <th
-                          key={header.id}
-                          className="cursor-pointer px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-brand-800 hover:bg-brand-200"
-                          onClick={header.column.getToggleSortingHandler()}
-                        >
-                          <div className="flex items-center gap-1">
-                            {flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )}
-
-                            {header.column.getIsSorted() === "asc" && (
-                              <ChevronRight className="h-3.5 w-3.5" />
-                            )}
-
-                            {header.column.getIsSorted() === "desc" && (
-                              <ChevronLeft className="h-3.5 w-3.5" />
-                            )}
-                          </div>
-                        </th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-
-                <tbody className="divide-y divide-gray-200 bg-white">
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={columns.length} className="py-16 text-center">
-                        <div className="flex flex-col items-center gap-2">
-                          <Loader2 className="h-8 w-8 animate-spin text-brand-700" />
-                          <p className="font-medium text-brand-800">
-                            Loading validation rules...
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : isError ? (
-                    <tr>
-                      <td colSpan={columns.length} className="py-16 text-center">
-                        <div className="flex flex-col items-center gap-2">
-                          <Shield className="h-10 w-10 text-red-300" />
-                          <p className="font-medium text-red-700">
-                            Failed to load validation rules
-                          </p>
-                          <p className="text-sm text-brand-600">
-                            {getErrorMessage()}
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={columns.length} className="py-16 text-center">
-                        <div className="flex flex-col items-center gap-2">
-                          <Shield className="h-10 w-10 text-brand-300" />
-                          <p className="font-medium text-brand-800">
-                            No validation rules found
-                          </p>
-                          <p className="text-sm text-brand-600">
-                            Try adjusting your search.
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    table.getRowModel().rows.map((row) => (
-                      <tr
-                        key={row.id}
-                        className="transition-colors hover:bg-brand-100"
-                      >
-                        {row.getVisibleCells().map((cell) => (
-                          <td key={cell.id} className="px-5 py-3.5 text-sm">
-                            {flexRender(
-                              cell.column.columnDef.cell,
-                              cell.getContext()
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {rows.length > 0 && (
-              <div className="border-t border-gray-200 px-5 py-4">
-                <div className="flex flex-col items-center justify-between gap-4 md:flex-row">
-                  <div className="text-sm text-brand-700">
-                    Page{" "}
-                    <span className="font-semibold text-brand-900">
-                      {currentPage}
-                    </span>{" "}
-                    of{" "}
-                    <span className="font-semibold text-brand-900">
-                      {totalPages}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center space-x-1.5">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(1)}
-                      disabled={currentPage === 1 || isFetching}
-                      className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                    >
-                      <ChevronsLeft className="h-4 w-4" />
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-                      disabled={currentPage === 1 || isFetching}
-                      className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-
-                    <div className="mx-1 flex items-center space-x-1">
-                      {Array.from(
-                        { length: Math.min(5, totalPages) },
-                        (_, index) => {
-                          let pageNumber: number;
-
-                          if (totalPages <= 5) {
-                            pageNumber = index + 1;
-                          } else if (currentPage <= 3) {
-                            pageNumber = index + 1;
-                          } else if (currentPage >= totalPages - 2) {
-                            pageNumber = totalPages - 4 + index;
-                          } else {
-                            pageNumber = currentPage - 2 + index;
-                          }
-
-                          return (
-                            <Button
-                              key={pageNumber}
-                              variant={
-                                currentPage === pageNumber
-                                  ? "default"
-                                  : "outline"
-                              }
-                              size="sm"
-                              onClick={() => setPage(pageNumber)}
-                              disabled={isFetching}
-                              className={
-                                currentPage === pageNumber
-                                  ? "border-brand-800 bg-brand-800 text-white hover:bg-brand-900"
-                                  : "border-gray-200 text-brand-800 hover:bg-brand-200"
-                              }
-                            >
-                              {pageNumber}
-                            </Button>
-                          );
-                        }
-                      )}
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setPage((prev) => Math.min(totalPages, prev + 1))
-                      }
-                      disabled={currentPage === totalPages || isFetching}
-                      className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(totalPages)}
-                      disabled={currentPage === totalPages || isFetching}
-                      className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                    >
-                      <ChevronsRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="text-sm text-brand-700">
-                    <span className="font-semibold text-brand-900">
-                      {showingFrom.toLocaleString()}
-                    </span>
-                    {" – "}
-                    <span className="font-semibold text-brand-900">
-                      {showingTo.toLocaleString()}
-                    </span>
-                    {" of "}
-                    <span className="font-semibold text-brand-900">
-                      {totalEntries.toLocaleString()}
-                    </span>
-                    {" entries"}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="overflow-hidden border border-gray-200 bg-white p-0 sm:max-w-[720px]">
-          <div className="bg-brand-900 px-6 py-4">
+  const visibleRows = rows.filter(row => (category === "all" || row.category === category) && (status === "all" || row.is_active === (status === "active")));
+  const columns: ListingColumn<(typeof rows)[0]>[] = [
+    { key: "sr", label: "SR", className: "w-16", render: row => row.sr },
+    { key: "name", label: "Rule", render: row => <div className="min-w-48"><p className="font-medium text-brand-900">{row.label}</p><p title={row.description ?? ""} className="mt-1 max-w-64 truncate text-xs text-gray-500">{row.description || "—"}</p></div> },
+    { key: "key", label: "Key", render: row => row.key },
+    { key: "category", label: "Category", render: row => row.category },
+    { key: "types", label: "Applies to", render: row => <span className="block max-w-64 truncate" title={row.applies_to.join(", ")}>{row.applies_to.join(", ") || "—"}</span> },
+    { key: "parameter", label: "Parameter", render: row => row.has_param ? row.param_label || row.param_type || "Required" : "None" },
+    { key: "status", label: "Status", render: row => <span className={`whitespace-nowrap border px-2 py-1 text-xs ${row.is_active ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-gray-200 bg-gray-50 text-gray-600"}`}>{row.is_active ? "Active" : "Inactive"}</span> },
+    { key: "actions", label: "Actions", className: "w-20 text-center", render: row => <ListingActions label={row.label} actions={[{ label: "View", icon: <Eye className="size-4" />, onSelect: () => openView(row) }, { label: "Edit", icon: <Pencil className="size-4" />, onSelect: () => openEdit(row) }, { label: "Delete", icon: <Trash2 className="size-4" />, onSelect: () => setDeleteId(row.id) }]} /> },
+  ];
+  return <ListingPage title="Validation Catalog" search={search} onSearch={value => { setSearch(value); setPage(1); }} searchPlaceholder="Search validation rules…">
+    <div className="border border-gray-200 bg-white"><ListingToolbar filters={<><Popover><PopoverTrigger asChild><Button variant="outline" className={listingButton}><SlidersHorizontal className="size-3.5" />Filter<ChevronDown className="size-3" /></Button></PopoverTrigger><PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] space-y-4 rounded-none p-4 font-sidebar"><h2 className="text-[13px] font-semibold">Filter rules</h2><p className="text-xs text-gray-500">Filters apply to the current page.</p><div className="space-y-1.5"><Label className="text-xs">Category</Label><SearchableSelect value={category} onChange={setCategory} allowAll={false} options={[{ value: "all", label: "All categories" }, ...CATEGORIES.map(value => ({ value, label: value }))]} /></div><div className="space-y-1.5"><Label className="text-xs">Status</Label><SearchableSelect value={status} onChange={setStatus} allowAll={false} options={[{ value: "all", label: "All statuses" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]} /></div><Button variant="outline" className={listingButton} onClick={() => { setCategory("all"); setStatus("all"); }}>Clear filters</Button></PopoverContent></Popover><Button aria-label="Refresh rules" variant="ghost" size="icon" className="size-8 rounded-none" disabled={isFetching} onClick={() => void refetch()}><RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} /></Button></>} actions={<><Button variant="outline" className={listingButton} disabled={!rows.length || isFetching} onClick={handleExportCSV}><DownloadIcon className="size-4" />Export page</Button><Button className={`${listingButton} bg-brand-800 text-white`} onClick={openCreate}><PlusIcon className="size-4" />Add rule</Button></>} />
+      {isError && <p role="alert" className="p-4 text-sm text-red-700">{getErrorMessage()}</p>}
+      <ListingTable columns={columns} rows={isError ? [] : visibleRows} rowKey={row => String(row.id)} empty={isError ? "Validation rules could not be loaded." : "No rules match your search and filters."} loading={isLoading || isFetching ? <AppLoader label="Loading validation rules…" /> : undefined} />
+      <ListingPagination page={currentPage} pages={totalPages} total={totalEntries} count={rows.length} size={perPage} onPage={setPage} onSize={value => { setPerPage(value); setPage(1); }} disabled={isFetching || isError} />
+    </div>
+      <Dialog open={isModalOpen} onOpenChange={open => { if (!isSaving) setIsModalOpen(open); }}>
+        <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-none border border-gray-200 bg-white p-0 font-sidebar shadow-lg sm:max-w-[640px] [&_input]:h-9 [&_input]:rounded-none [&_textarea]:rounded-none [&_button:not([role=switch])]:rounded-none [&_[role=combobox]]:rounded-none data-[state=open]:animate-none data-[state=closed]:animate-none">
+          <div className="shrink-0 border-b border-gray-200 px-5 py-4">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-base font-semibold text-white">
-                <Shield className="h-4 w-4 opacity-80" />
+              <DialogTitle className="text-base font-semibold text-brand-900">
                 {modalMode === "create" && "Add Validation Rule"}
                 {modalMode === "edit" && "Edit Validation Rule"}
                 {modalMode === "view" && "Validation Rule Details"}
               </DialogTitle>
             </DialogHeader>
 
-            <DialogDescription className="mt-1 text-xs text-brand-300">
+            <DialogDescription className="mt-1 text-[13px] text-gray-500">
               {modalMode === "create" && "Create a reusable field validation rule."}
               {modalMode === "edit" && "Update this reusable validation rule."}
               {modalMode === "view" && "View validation rule details."}
             </DialogDescription>
           </div>
 
-          <div className="max-h-[65vh] space-y-4 overflow-y-auto px-6 py-5">
-            <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-              <Label className="text-right text-sm font-medium text-brand-800">
+          {isViewMode && selectedRule ? <dl className="grid gap-x-6 gap-y-5 overflow-y-auto p-5 text-sm sm:grid-cols-2">{Object.entries({ "Rule name": selectedRule.label, Key: selectedRule.key, Category: selectedRule.category, Status: selectedRule.is_active ? "Active" : "Inactive", "Applies to": selectedRule.applies_to.join(", "), Parameter: selectedRule.has_param ? `${selectedRule.param_label || "Required"} (${selectedRule.param_type || "—"})` : "None", "Laravel rule": selectedRule.laravel_rule, Description: selectedRule.description }).map(([label,value]) => <div key={label} className={label === "Description" || label === "Laravel rule" ? "sm:col-span-2" : ""}><dt className="mb-1 text-xs text-gray-500">{label}</dt><dd className="break-words leading-6 text-brand-900">{value || "—"}</dd></div>)}</dl> : <div className="min-h-0 space-y-4 overflow-y-auto p-5">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Key <span className="text-red-500">*</span>
               </Label>
 
@@ -894,8 +361,8 @@ export default function ValidationRulesListing() {
               />
             </div>
 
-            <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-              <Label className="text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Label <span className="text-red-500">*</span>
               </Label>
 
@@ -913,8 +380,8 @@ export default function ValidationRulesListing() {
               />
             </div>
 
-            <div className="grid grid-cols-[180px_1fr] items-start gap-3">
-              <Label className="mt-2 text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Description
               </Label>
 
@@ -932,8 +399,8 @@ export default function ValidationRulesListing() {
               />
             </div>
 
-            <div className="grid grid-cols-[180px_1fr] items-start gap-3">
-              <Label className="mt-2 text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Applies To <span className="text-red-500">*</span>
               </Label>
 
@@ -953,13 +420,14 @@ export default function ValidationRulesListing() {
               </div>
             </div>
 
-            <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-              <Label className="text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Has Parameter?
               </Label>
 
               <div className="flex items-center gap-2">
                 <Switch
+                  className="rounded-full transition-colors duration-150 motion-reduce:transition-none [&_[data-slot=switch-thumb]]:transition-transform [&_[data-slot=switch-thumb]]:duration-150"
                   checked={formData.has_param}
                   disabled={isViewMode}
                   onCheckedChange={(checked) =>
@@ -982,8 +450,8 @@ export default function ValidationRulesListing() {
 
             {formData.has_param && (
               <>
-                <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-                  <Label className="text-right text-sm font-medium text-brand-800">
+                <div className="grid grid-cols-1 gap-1.5">
+                  <Label className="text-xs font-medium text-brand-800">
                     Param Label <span className="text-red-500">*</span>
                   </Label>
 
@@ -1001,8 +469,8 @@ export default function ValidationRulesListing() {
                   />
                 </div>
 
-                <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-                  <Label className="text-right text-sm font-medium text-brand-800">
+                <div className="grid grid-cols-1 gap-1.5">
+                  <Label className="text-xs font-medium text-brand-800">
                     Param Type <span className="text-red-500">*</span>
                   </Label>
 
@@ -1032,8 +500,8 @@ export default function ValidationRulesListing() {
               </>
             )}
 
-            <div className="grid grid-cols-[180px_1fr] items-start gap-3">
-              <Label className="mt-2 text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Laravel Rule <span className="text-red-500">*</span>
               </Label>
 
@@ -1051,8 +519,8 @@ export default function ValidationRulesListing() {
               />
             </div>
 
-            <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-              <Label className="text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Category <span className="text-red-500">*</span>
               </Label>
 
@@ -1080,13 +548,14 @@ export default function ValidationRulesListing() {
               </Select>
             </div>
 
-            <div className="grid grid-cols-[180px_1fr] items-center gap-3">
-              <Label className="text-right text-sm font-medium text-brand-800">
+            <div className="grid grid-cols-1 gap-1.5">
+              <Label className="text-xs font-medium text-brand-800">
                 Active
               </Label>
 
               <div className="flex items-center gap-2">
                 <Switch
+                  className="rounded-full transition-colors duration-150 motion-reduce:transition-none [&_[data-slot=switch-thumb]]:transition-transform [&_[data-slot=switch-thumb]]:duration-150"
                   checked={formData.is_active}
                   disabled={isViewMode}
                   onCheckedChange={(checked) =>
@@ -1104,7 +573,8 @@ export default function ValidationRulesListing() {
             </div>
           </div>
 
-          <DialogFooter className="flex justify-end gap-2 px-6 pb-5">
+          }
+          <DialogFooter className="shrink-0 border-t border-gray-200 bg-gray-50/60 px-5 py-3 [&_button]:h-8 [&_button]:text-[13px]">
             <Button
               variant="outline"
               className="border-gray-200 text-brand-800"
@@ -1137,15 +607,15 @@ export default function ValidationRulesListing() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
-        <AlertDialogContent className="border border-gray-200 bg-white">
+      <AlertDialog open={deleteId !== null} onOpenChange={open => { if (!open && !isDeleting) setDeleteId(null); }}>
+        <AlertDialogContent className="gap-5 rounded-none border border-gray-200 bg-white p-5 font-sidebar shadow-lg sm:max-w-[420px] [&_button]:h-8 [&_button:not([role=switch])]:rounded-none [&_button]:text-[13px] data-[state=open]:animate-none data-[state=closed]:animate-none">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-brand-900">
+            <AlertDialogTitle className="text-base font-semibold text-brand-900">
               Delete Validation Rule?
             </AlertDialogTitle>
 
             <AlertDialogDescription className="text-brand-700">
-              This action cannot be undone. The validation rule will be removed.
+              Delete “{rules.find(rule => rule.id === deleteId)?.label ?? "this rule"}”? This permanently removes the rule and cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -1158,7 +628,7 @@ export default function ValidationRulesListing() {
             </AlertDialogCancel>
 
             <AlertDialogAction
-              onClick={confirmDelete}
+              onClick={event => { event.preventDefault(); void confirmDelete(); }}
               disabled={isDeleting}
               className="bg-red-600 text-white hover:bg-red-700"
             >
@@ -1168,6 +638,5 @@ export default function ValidationRulesListing() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  );
+    </ListingPage>;
 }

@@ -1,9 +1,12 @@
 "use client";
 
+import { arrayMove } from "@dnd-kit/sortable";
+import { VerticalSort, VerticalSortItem, VerticalDragHandle } from "@/components/shared/vertical-sortable";
 import { FieldVisibilityEditor } from "@/components/FieldVisibilityEditor";
 import { createsVisibilityCycle } from "@/lib/onboarding-visibility";
 import { showApiError } from "@/lib/error-toast";
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 
@@ -60,11 +63,8 @@ import {
 } from "@/components/ui/dialog";
 
 import {
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   FileText,
-  GripVertical,
   Loader2,
   Plus,
   Save,
@@ -335,7 +335,7 @@ export default function SettingsPage() {
     );
 
     setFields(nextFields);
-    setSelectedClientId(nextFields[0]?.client_id ?? null);
+    setSelectedClientId(previous => nextFields.some(field => field.client_id === previous) ? previous : nextFields[0]?.client_id ?? null);
   }, [activeStep?.id, activeStep?.fields]);
 
   const updateField = (clientId: string, updates: Partial<EditableField>) => {
@@ -365,29 +365,9 @@ export default function SettingsPage() {
     );
   };
 
-  const moveField = (index: number, direction: "up" | "down") => {
-    if (
-      (direction === "up" && index === 0) ||
-      (direction === "down" && index === fields.length - 1)
-    ) {
-      return;
-    }
-
-    const currentField = fields[index];
-
-    if (currentField.is_new || currentField.id === 0) {
-      toast.error("Please save this field before reordering.");
-      return;
-    }
-
-    const newFields = [...fields];
-    const targetIndex = direction === "up" ? index - 1 : index + 1;
-
-    [newFields[index], newFields[targetIndex]] = [
-      newFields[targetIndex],
-      newFields[index],
-    ];
-
+  const moveField = (index: number, targetIndex: number) => {
+    const previousFields = fields;
+    const newFields = arrayMove(fields, index, targetIndex);
     const hasUnsavedFields = newFields.some(
       (field) => field.is_new || field.id === 0,
     );
@@ -414,6 +394,7 @@ export default function SettingsPage() {
           toast.success("Fields reordered.");
         },
         onError: (error: any) => {
+          setFields(previousFields);
           showApiError(error, { fallbackMessage: error?.response?.data?.message ?? "Failed to reorder fields." });
         },
       },
@@ -616,7 +597,9 @@ export default function SettingsPage() {
 
     if (selectedField.is_new || selectedField.id === 0) {
       saveFieldMut.mutate(payload, {
-        onSuccess: () => {
+        onSuccess: (response) => {
+          const savedId = response?.data?.id;
+          if (savedId != null) setSelectedClientId(String(savedId));
           toast.success("Field created successfully.");
         },
         onError: (error: any) => {
@@ -694,22 +677,8 @@ export default function SettingsPage() {
     );
   };
 
-  const moveStep = (index: number, direction: "up" | "down") => {
-    if (
-      (direction === "up" && index === 0) ||
-      (direction === "down" && index === steps.length - 1)
-    ) {
-      return;
-    }
-
-    const newSteps = [...steps];
-    const targetIndex = direction === "up" ? index - 1 : index + 1;
-
-    [newSteps[index], newSteps[targetIndex]] = [
-      newSteps[targetIndex],
-      newSteps[index],
-    ];
-
+  const moveStep = (index: number, targetIndex: number) => {
+    const newSteps = arrayMove(steps, index, targetIndex);
     reorderMut.mutate(
       newSteps.map((step) => step.id),
       {
@@ -777,7 +746,8 @@ export default function SettingsPage() {
   ).flat();
 
   return (
-    <div className="flex h-[85vh] max-h-[85vh] min-h-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white">
+    <div className="flex min-h-0 flex-col bg-white py-2 font-sidebar [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none [&_[role=combobox]]:rounded-none">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight text-brand-900">Form Editor</h1><p className="mt-1 text-[13px] text-muted-foreground">Manage onboarding steps, fields and validation rules.</p></div><Button asChild variant="outline" className="h-8 rounded-none text-[13px] shadow-none"><Link href="/flexi-hq/form-builder">Back to forms</Link></Button></header>
       {requiredFieldErrors.length > 0 && (
         <div role="alert" className="max-h-48 overflow-y-auto border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <p className="font-semibold">Required onboarding fields</p>
@@ -786,17 +756,18 @@ export default function SettingsPage() {
           </ul>
         </div>
       )}
-      <div className="grid min-h-0 flex-1 grid-cols-1 bg-slate-50 lg:grid-cols-[310px_1fr]">
+      <div className="grid min-h-0 grid-cols-1 border border-gray-200 bg-gray-50 lg:h-[calc(100dvh-13rem)] lg:min-h-[520px] lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)]">
         <aside className="flex min-h-0 flex-col border-r border-gray-200 bg-white">
           <div className="shrink-0 border-b p-4">
-            <h3 className="text-sm font-bold">Form Steps</h3>
+            <h3 className="text-sm font-semibold">Form Steps</h3>
             <p className="text-xs text-muted-foreground">
               Select step to edit fields.
             </p>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-            {steps.map((step, index) => (
+          <div className="max-h-64 min-h-0 flex-1 space-y-2 overflow-y-auto p-3 lg:max-h-none">
+            <VerticalSort ids={steps.map(step => String(step.id))} onMove={moveStep}>{steps.map((step, index) => (
+              <VerticalSortItem key={step.id} id={String(step.id)} disabled={reorderMut.isPending}>
               <div key={step.id} className="group relative">
                 <button
                   type="button"
@@ -817,33 +788,11 @@ export default function SettingsPage() {
                       </p>
                     </div>
 
-                    {index === activeStepIndex && (
-                      <CheckCircle2 className="h-4 w-4 text-brand-800" />
-                    )}
                   </div>
                 </button>
 
                 <div className="absolute right-1 top-1 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => moveStep(index, "up")}
-                    disabled={index === 0}
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </Button>
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => moveStep(index, "down")}
-                    disabled={index === steps.length - 1}
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </Button>
-
+                  <VerticalDragHandle label={`Reorder ${step.name}`} />
                   <Button
                     variant="ghost"
                     size="icon"
@@ -854,7 +803,8 @@ export default function SettingsPage() {
                   </Button>
                 </div>
               </div>
-            ))}
+              </VerticalSortItem>
+            ))}</VerticalSort>
 
             <Button
               variant="outline"
@@ -899,11 +849,11 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_440px]">
-                <section className="min-h-0 overflow-y-auto border-r border-gray-200 bg-slate-50 p-4">
+              <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
+                <section className="max-h-80 min-h-0 overflow-y-auto border-r border-gray-200 bg-gray-50 p-3 xl:max-h-none">
                   <div className="mb-4 flex items-center justify-between">
                     <div>
-                      <h3 className="text-sm font-bold text-brand-900">
+                      <h3 className="text-sm font-semibold text-brand-900">
                         Step Fields
                       </h3>
                       <p className="text-xs text-muted-foreground">
@@ -917,59 +867,20 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="space-y-3">
-                    {fields.map((field, index) => {
+                    <VerticalSort ids={fields.map(field => field.client_id)} onMove={moveField}>{fields.map((field) => {
                       const isSelected = selectedClientId === field.client_id;
 
                       return (
-                        <Card
-                          key={field.client_id}
+                        <VerticalSortItem key={field.client_id} id={field.client_id} disabled={reorderFieldsMut.isPending || fields.some(item => item.is_new || item.id === 0)}><Card
                           onClick={() => setSelectedClientId(field.client_id)}
-                          className={`cursor-pointer rounded-xl border bg-white p-4 transition-all hover:border-brand-300 hover:shadow-sm ${
+                          className={`cursor-pointer rounded-none border bg-white p-3 transition-colors hover:border-brand-300 ${
                             isSelected
-                              ? "border-[#e8837a] shadow-[0_0_0_3px_rgba(232,131,122,0.12)]"
+                              ? "border-brand-800 bg-brand-100/30"
                               : "border-gray-200"
                           }`}
                         >
                           <div className="flex items-center gap-3">
-                            <div className="flex shrink-0 items-center gap-1">
-                              <div className="flex flex-col gap-0.5">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-5 w-5 text-gray-400 hover:bg-brand-50 hover:text-brand-800"
-                                  disabled={
-                                    index === 0 || reorderFieldsMut.isPending
-                                  }
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    moveField(index, "up");
-                                  }}
-                                >
-                                  <ArrowUp className="h-3 w-3" />
-                                </Button>
-
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-5 w-5 text-gray-400 hover:bg-brand-50 hover:text-brand-800"
-                                  disabled={
-                                    index === fields.length - 1 ||
-                                    reorderFieldsMut.isPending
-                                  }
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    moveField(index, "down");
-                                  }}
-                                >
-                                  <ArrowDown className="h-3 w-3" />
-                                </Button>
-                              </div>
-
-                              <GripVertical className="h-4 w-4 text-gray-400" />
-                            </div>
-
+                            <VerticalDragHandle label={`Reorder ${field.label || "field"}`} />
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-base">
                               {getFieldIcon()}
                             </div>
@@ -1025,9 +936,9 @@ export default function SettingsPage() {
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
-                        </Card>
+                        </Card></VerticalSortItem>
                       );
-                    })}
+                    })}</VerticalSort>
 
                     <button
                       type="button"
@@ -1042,10 +953,10 @@ export default function SettingsPage() {
                 <aside className="flex min-h-0 flex-col bg-white">
                   {selectedField ? (
                     <>
-                      <div className="shrink-0 border-b border-gray-100 px-5 py-4">
+                      <div className="shrink-0 border-b border-gray-100 px-4 py-3">
                         <div className="flex items-center justify-between">
                           <div>
-                            <h3 className="text-sm font-bold text-brand-900">
+                            <h3 className="text-sm font-semibold text-brand-900">
                               {selectedField.label || "Untitled Field"}
                             </h3>
 
@@ -1061,8 +972,8 @@ export default function SettingsPage() {
                       </div>
 
                       <div className="min-h-0 flex-1 overflow-y-auto pb-24">
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">
                             Core
                           </h4>
 
@@ -1128,8 +1039,8 @@ export default function SettingsPage() {
                           </div>
                         </div>
 
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">
                             Display
                           </h4>
 
@@ -1203,8 +1114,8 @@ export default function SettingsPage() {
                           </div>
                         </div>
 
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">
                             Source
                           </h4>
 
@@ -1369,8 +1280,8 @@ export default function SettingsPage() {
                           </div>
                         </div>
 
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">
                             Visibility
                           </h4>
 
@@ -1397,12 +1308,12 @@ export default function SettingsPage() {
                           </div>
                         </div>
 
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">Conditional visibility</h4>
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">Conditional visibility</h4>
                           <FieldVisibilityEditor field={selectedField} fields={steps.flatMap(step=>step.id===activeStep?.id?fields:step.fields)} companyUuid={companyUuid??''} onChange={rule=>updateField(selectedField.client_id,{visibility_condition:rule})} />
                         </div>
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">
                             Required Per Mode
                           </h4>
 
@@ -1429,9 +1340,9 @@ export default function SettingsPage() {
                           </div>
                         </div>
 
-                        <div className="border-b border-gray-100 px-5 py-4">
+                        <div className="border-b border-gray-100 px-4 py-3">
                           <div className="mb-3 flex items-center justify-between">
-                            <h4 className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                            <h4 className="text-xs font-semibold text-gray-500">
                               Validation Rules
                             </h4>
 
@@ -1536,8 +1447,8 @@ export default function SettingsPage() {
                           )}
                         </div>
 
-                        <div className="border-b border-gray-100 px-5 py-4">
-                          <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <div className="border-b border-gray-100 px-4 py-3">
+                          <h4 className="mb-3 text-xs font-semibold text-gray-500">
                             Compliance
                           </h4>
 

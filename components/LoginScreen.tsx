@@ -3,7 +3,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import axios from "axios";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -11,7 +11,6 @@ import { useRouter } from "next/navigation";
 import LoginSuccessModal from "@/components/modal/LoginSuccessModal";
 import TwoFactorSetupModal from "@/components/TwoFactorSetupModal";
 import TwoFactorVerifyModal from "@/components/TwoFactorVerifyModal";
-import GoogleSsoLogin from "@/components/GoogleSsoLogin";
 import ButtonSpinner from "@/components/ui/ButtonSpinner";
 
 import {
@@ -58,6 +57,7 @@ const getErrMsg = (err: unknown) => {
 };
 
 export default function LoginScreen() {
+  const reducedMotion = useReducedMotion();
   const dispatch = useAppDispatch();
   const router = useRouter();
 
@@ -347,7 +347,7 @@ export default function LoginScreen() {
     notice ? (
       <div
         className={[
-          "rounded-xl border px-4 py-3 text-sm",
+          "rounded-md border px-4 py-3 text-sm",
           notice.type === "success"
             ? "border-emerald-200 bg-emerald-50 text-emerald-800"
             : "border-red-200 bg-red-50 text-red-700",
@@ -358,8 +358,8 @@ export default function LoginScreen() {
     ) : null;
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-linear-to-br from-slate-50 via-indigo-50 to-sky-50">
-      <div className="pointer-events-none absolute inset-0 opacity-60">
+    <div className="relative min-h-dvh overflow-x-clip font-sidebar bg-linear-to-br from-slate-50 via-indigo-50 to-sky-50">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-60">
         <div className="absolute -left-24 -top-24 h-80 w-80 rounded-full bg-secondary/25 blur-3xl" />
         <div className="absolute -right-24 -bottom-24 h-80 w-80 rounded-full bg-primary/15 blur-3xl" />
       </div>
@@ -391,10 +391,10 @@ export default function LoginScreen() {
         }}
       />
 
-      <main className="relative mx-auto flex min-h-screen max-w-[95%] items-center justify-center px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid w-full max-w-[95%] grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-8">
-          <section className="h-[90vh] hidden lg:block">
-            <div className="relative h-full overflow-hidden rounded-3xl bg-primary p-6 text-white shadow-2xl sm:p-8">
+      <main className="relative mx-auto flex min-h-dvh w-full items-center justify-center px-3 py-3 sm:px-4 sm:py-4">
+        <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-4 lg:min-h-[calc(100dvh-2rem)] lg:grid-cols-2">
+          <section className="hidden min-w-0 lg:block">
+            <div className="relative h-full overflow-hidden rounded-lg bg-primary p-6 text-white shadow-lg xl:p-7">
               <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-secondary/25 blur-3xl" />
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
 
@@ -425,12 +425,12 @@ export default function LoginScreen() {
                   </div>
                 </div>
 
-                <div className="mt-7 inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs text-white/90">
+                <div className="mt-4 inline-flex w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs text-white/90">
                   <span className="h-2 w-2 rounded-full bg-secondary" />
                   Trusted by factories & enterprises
                 </div>
 
-                <h1 className="mt-5 text-2xl font-semibold leading-tight sm:text-3xl lg:text-[34px]">
+                <h1 className="mt-4 text-2xl font-semibold leading-tight sm:text-3xl lg:text-[34px]">
                   Welcome to Flexi — your HR <br className="hidden sm:block" />
                   Ground Zero
                 </h1>
@@ -440,7 +440,7 @@ export default function LoginScreen() {
                   Built for high-volume HR ops with granular policies.
                 </p>
 
-                <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 [&>div]:rounded-md [&>div]:p-3">
                   <FeatureCard
                     title="Face & geo-attendance"
                     desc="Secure device + location validations."
@@ -465,7 +465,7 @@ export default function LoginScreen() {
                   <Stat k="99.9%" v="Uptime" />
                 </div>
 
-                <div className="mt-auto pt-8">
+                <div className="mt-auto pt-5">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex -space-x-2">
                       {["a1.jpeg", "a2.jpeg", "a3.jpeg", "a4.jpeg", "a5.jpeg"].map((n) => (
@@ -498,18 +498,18 @@ export default function LoginScreen() {
             </div>
           </section>
 
-          <section className="h-[90vh]">
+          <section className="min-w-0 w-full max-w-xl justify-self-center lg:max-w-none">
             <div className="flex h-full items-center">
               <div
                 className={[
-                  "relative mx-auto w-full rounded-3xl bg-white/85 p-6 shadow-xl ring-1 ring-slate-200/60 backdrop-blur sm:p-10",
-                  "h-full flex flex-col justify-center",
-                  shake ? "animate-shake" : "",
+                  "relative mx-auto w-full rounded-lg bg-white/95 px-4 py-5 shadow-lg ring-1 ring-slate-200/60 sm:p-6 xl:p-7",
+                  "min-h-full flex flex-col justify-center",
+                  shake && !reducedMotion ? "animate-shake" : "",
                 ].join(" ")}
               >
                 <div className="pointer-events-none absolute -top-10 left-1/2 h-24 w-24 -translate-x-1/2 rounded-3xl bg-secondary/30 blur-2xl" />
 
-                <div className="mb-6 flex items-center justify-center gap-3">
+                <div className="mb-4 flex items-center justify-center gap-3">
                   <div className="grid h-11 w-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-lg">
                     <span className="text-sm font-extrabold">F</span>
                   </div>
@@ -533,7 +533,7 @@ export default function LoginScreen() {
                 </p>
 
                 {forgotStep === "none" && (
-                  <div className="mx-auto mt-6 w-full max-w-md rounded-full bg-slate-100 p-1">
+                  <div className="mx-auto mt-4 w-full max-w-md rounded-full bg-slate-100 p-1">
                     <div className="relative flex">
                       <motion.div
                         className="absolute left-1 top-0.75 h-[calc(100%-6px)] w-[calc(50%-4px)] rounded-full bg-white shadow-sm"
@@ -570,15 +570,15 @@ export default function LoginScreen() {
                   </div>
                 )}
 
-                <div className="mx-auto mt-6 w-full max-w-md">
-                  <AnimatePresence mode="wait">
+                <div className="mx-auto mt-4 w-full max-w-md">
+                  <AnimatePresence initial={false} mode="wait">
                     {forgotStep !== "none" ? (
                       <motion.div
                         key={`forgot-${forgotStep}`}
-                        initial={{ opacity: 0, x: 40 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -40 }}
-                        transition={{ duration: 0.25 }}
+                        initial={{ opacity: reducedMotion ? 1 : 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.1 }}
                         className="space-y-4"
                       >
                         <div className="flex items-center justify-between">
@@ -634,7 +634,7 @@ export default function LoginScreen() {
                                     setForgotEmail(e.target.value)
                                   }
                                   placeholder="Input your email"
-                                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
+                                  className="h-11 w-full rounded-md border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
                                 />
                               </div>
                             </div>
@@ -642,7 +642,7 @@ export default function LoginScreen() {
                             <button
                               type="submit"
                               disabled={loading}
-                              className="group h-11 w-full rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
+                              className="group h-11 w-full rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                             >
                               <span className="inline-flex items-center justify-center gap-2">
                                 {forgotSendMutation.isPending && (
@@ -673,7 +673,7 @@ export default function LoginScreen() {
                               });
                             }}
                           >
-                            <div className="rounded-xl border border-slate-200 bg-white p-4">
+                            <div className="rounded-md border border-slate-200 bg-white p-4">
                               <div className="text-xs text-slate-500">
                                 Code sent to{" "}
                                 <span className="font-semibold text-slate-900">
@@ -681,7 +681,7 @@ export default function LoginScreen() {
                                 </span>
                               </div>
 
-                              <div className="mt-3 flex justify-center">
+                              <div className="mt-3 flex min-w-0 justify-center [&_[data-slot=input-otp-slot]]:h-9 [&_[data-slot=input-otp-slot]]:w-8 sm:[&_[data-slot=input-otp-slot]]:w-9 [&_[data-slot=input-otp-separator]_svg]:size-3">
                                 <InputOTP
                                   maxLength={6}
                                   value={forgotOtp}
@@ -751,7 +751,7 @@ export default function LoginScreen() {
                             <button
                               type="submit"
                               disabled={loading}
-                              className="group h-11 w-full rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
+                              className="group h-11 w-full rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                             >
                               <span className="inline-flex items-center justify-center gap-2">
                                 {forgotVerifyMutation.isPending && (
@@ -804,7 +804,7 @@ export default function LoginScreen() {
                                   value={newPass}
                                   onChange={(e) => setNewPass(e.target.value)}
                                   placeholder="New password"
-                                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
+                                  className="h-11 w-full rounded-md border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
                                 />
                               </div>
                             </div>
@@ -822,7 +822,7 @@ export default function LoginScreen() {
                                     setConfirmPass(e.target.value)
                                   }
                                   placeholder="Confirm password"
-                                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
+                                  className="h-11 w-full rounded-md border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
                                 />
                               </div>
 
@@ -838,7 +838,7 @@ export default function LoginScreen() {
                             <button
                               type="submit"
                               disabled={loading}
-                              className="group h-11 w-full rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
+                              className="group h-11 w-full rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                             >
                               <span className="inline-flex items-center justify-center gap-2">
                                 {resetPassMutation.isPending && (
@@ -860,10 +860,10 @@ export default function LoginScreen() {
                     ) : (
                       <motion.div
                         key={`login-${mode}-${authStep}`}
-                        initial={{ opacity: 0, x: 40 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -40 }}
-                        transition={{ duration: 0.25 }}
+                        initial={{ opacity: reducedMotion ? 1 : 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.1 }}
                       >
                         {mode === "password" && (
                           <form
@@ -903,7 +903,7 @@ export default function LoginScreen() {
                                   type="email"
                                   defaultValue={demoEmail}
                                   placeholder="Input your email"
-                                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
+                                  className="h-11 w-full rounded-md border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
                                 />
                               </div>
                             </div>
@@ -919,7 +919,7 @@ export default function LoginScreen() {
                                   type={showPass ? "text" : "password"}
                                   defaultValue={demoPass}
                                   placeholder="Password"
-                                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 pr-12 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
+                                  className="h-11 w-full rounded-md border border-slate-200 bg-white px-4 pr-12 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
                                 />
 
                                 <button
@@ -935,7 +935,7 @@ export default function LoginScreen() {
                             <button
                               type="submit"
                               disabled={loading}
-                              className="group h-11 w-full rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
+                              className="group h-11 w-full rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                             >
                               <span className="inline-flex items-center justify-center gap-2">
                                 {loginMutation.isPending ? (
@@ -956,7 +956,7 @@ export default function LoginScreen() {
                               </span>
                             </button>
 
-                            <div className="flex items-center justify-between pt-1 text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-sm">
                               <label className="flex items-center gap-2 text-slate-500">
                                 <input
                                   type="checkbox"
@@ -986,7 +986,6 @@ export default function LoginScreen() {
                           </form>
                         )}
 
-                        {mode === "password" && <GoogleSsoLogin onSuccess={(result) => handleAuthSuccess({ data: result })} />}
 
                         {mode === "otp" && (
                           <>
@@ -1021,7 +1020,7 @@ export default function LoginScreen() {
                                         setOtpEmail(e.target.value)
                                       }
                                       placeholder="Input your email"
-                                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
+                                      className="h-11 w-full rounded-md border border-slate-200 bg-white px-4 text-sm outline-none transition focus:border-secondary focus:ring-4 focus:ring-secondary/25"
                                     />
                                   </div>
                                 </div>
@@ -1029,7 +1028,7 @@ export default function LoginScreen() {
                                 <button
                                   type="submit"
                                   disabled={loading}
-                                  className="group h-11 w-full rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
+                                  className="group h-11 w-full rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                                 >
                                   <span className="inline-flex items-center justify-center gap-2">
                                     {otpSendMutation.isPending && (
@@ -1066,7 +1065,7 @@ export default function LoginScreen() {
                               >
                                 <NoticeBlock />
 
-                                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <div className="rounded-md border border-slate-200 bg-white p-4">
                                   <div className="text-xs text-slate-500">
                                     Code sent to{" "}
                                     <span className="font-semibold text-slate-900">
@@ -1074,7 +1073,7 @@ export default function LoginScreen() {
                                     </span>
                                   </div>
 
-                                  <div className="mt-3 flex justify-center">
+                                  <div className="mt-3 flex min-w-0 justify-center [&_[data-slot=input-otp-slot]]:h-9 [&_[data-slot=input-otp-slot]]:w-8 sm:[&_[data-slot=input-otp-slot]]:w-9 [&_[data-slot=input-otp-separator]_svg]:size-3">
                                     <InputOTP
                                       maxLength={6}
                                       value={loginOtp}
@@ -1143,7 +1142,7 @@ export default function LoginScreen() {
                                 <button
                                   type="submit"
                                   disabled={loading}
-                                  className="group h-11 w-full rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
+                                  className="group h-11 w-full rounded-md bg-primary text-primary-foreground text-sm font-semibold shadow-lg transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                                 >
                                   <span className="inline-flex items-center justify-center gap-2">
                                     {otpVerifyMutation.isPending && (

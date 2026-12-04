@@ -148,7 +148,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
           <NotificationBell />
 
           {/* Main HRMS modules */}
-          <DropdownMenu open={moduleMenu === "modules"} onOpenChange={(open) => setModuleMenu(open ? "modules" : null)}>
+          <DropdownMenu modal={false} open={moduleMenu === "modules"} onOpenChange={(open) => setModuleMenu(open ? "modules" : null)}>
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label="Open modules" title="Modules" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#322E53] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
                 <LayoutGrid className="h-4 w-4" />
@@ -170,7 +170,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
           </DropdownMenu>
 
           {/* Admin modules */}
-          <DropdownMenu open={moduleMenu === "admin"} onOpenChange={(open) => setModuleMenu(open ? "admin" : null)}>
+          <DropdownMenu modal={false} open={moduleMenu === "admin"} onOpenChange={(open) => setModuleMenu(open ? "admin" : null)}>
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label="Open admin center" title="Admin center" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-[#322E53] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
                 <Settings className="h-4 w-4" />
@@ -192,7 +192,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
           </DropdownMenu>
 
           {/* Profile menu */}
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
@@ -258,13 +258,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
                 My Profile
               </DropdownMenuItem>
 
-              <DropdownMenuItem
-                onClick={() => router.push("/flexi-hq/settings")}
-                className="min-h-9 cursor-pointer rounded-none px-2.5 text-[12px] focus:bg-[#322E53]/5"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                Settings
-              </DropdownMenuItem>
+
 
               <DropdownMenuSeparator />
 

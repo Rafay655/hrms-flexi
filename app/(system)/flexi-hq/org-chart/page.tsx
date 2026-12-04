@@ -531,10 +531,9 @@ export default function Page() {
   return (
     <div
       style={{
-        minHeight: "100vh",
-        background: "#f1f5f9",
-        padding: 20,
-        fontFamily: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
+        background: "#fff",
+        padding: "8px 0",
+        fontFamily: "var(--font-sidebar), sans-serif",
       }}
     >
       <style>{`
@@ -552,13 +551,10 @@ export default function Page() {
 
       <div
         style={{
-          maxWidth: 1600,
+          width: "100%",
           margin: "0 auto",
           background: "#fff",
-          border: "1px solid #e2e8f0",
-          borderRadius: 20,
-          boxShadow: "0 8px 30px rgba(15,23,42,0.06)",
-          padding: 22,
+          padding: 0,
         }}
       >
         <div
@@ -572,21 +568,14 @@ export default function Page() {
           }}
         >
           <div>
-            <h1
-              style={{
-                margin: 0,
-                fontSize: 24,
-                fontWeight: 800,
-                color: "#0f172a",
-              }}
-            >
-              Company Organizational Chart
+            <h1 className="text-2xl font-semibold tracking-tight text-brand-900">
+              Organisation Chart
             </h1>
 
             <p style={{ margin: "4px 0 0", fontSize: 13, color: "#64748b" }}>
               {orgRoot
-                ? `${orgRoot.name} → Divisions → Departments → Designations`
-                : "Company → Divisions → Departments → Designations"}
+                ? orgRoot.name
+                : "Company structure and reporting hierarchy"}
             </p>
           </div>
 
