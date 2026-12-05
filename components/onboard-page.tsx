@@ -1,4 +1,6 @@
 "use client";
+import { AppLoader } from "@/components/ui/app-loader";
+import { cn } from "@/lib/utils";
 
 import { Fragment, useEffect, useState, type MouseEvent } from "react";
 import {
@@ -15,7 +17,6 @@ import {
   Info,
   Loader2,
   Phone,
-  Save,
   UploadCloud,
   User,
   Users,
@@ -821,114 +822,7 @@ function StepNavigator({
   onStepClick: (index: number) => void;
   disabled?: boolean;
 }) {
-  return (
-    <div className="w-full overflow-x-auto py-6">
-      <div
-        className="flex items-start"
-        style={{ minWidth: `${Math.max(steps.length * 110, 380)}px` }}
-      >
-        {steps.map((step, index) => {
-          const isActive = index === activeIndex;
-          const isDone = index < activeIndex;
-          const lineFilled = index < activeIndex;
-          const StepIcon = getStepIcon(step.icon);
-
-          return (
-            <Fragment key={step.id}>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onStepClick(index)}
-                className="group relative z-10 flex w-[90px] shrink-0 flex-col items-center gap-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
-              >
-                <div
-                  className={[
-                    "relative flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all duration-300 ease-out",
-                    isActive
-                      ? "scale-110 border-brand-800 bg-brand-800 text-white shadow-[0_0_0_4px_hsl(var(--brand-800)/0.15)] dark:border-brand-300 dark:bg-brand-300 dark:text-brand-900"
-                      : isDone
-                        ? "border-brand-800 bg-brand-50 text-brand-800 dark:border-brand-300 dark:bg-brand-900/30 dark:text-brand-300"
-                        : "border-border bg-background text-muted-foreground group-hover:border-brand-800/40 group-hover:bg-brand-50/60",
-                  ].join(" ")}
-                >
-                  {isActive ? (
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 animate-ping rounded-full bg-brand-800 opacity-[0.18]"
-                    />
-                  ) : null}
-
-                  {isDone ? (
-                    <Check className="h-4 w-4 stroke-[2.5]" />
-                  ) : (
-                    <StepIcon className="h-[18px] w-[18px]" />
-                  )}
-                </div>
-
-                <div className="flex flex-col items-center gap-0.5 px-1 text-center">
-                  <span
-                    className={[
-                      "line-clamp-2 text-[11px] font-semibold leading-tight transition-colors duration-200",
-                      isActive
-                        ? "text-brand-800 dark:text-brand-300"
-                        : isDone
-                          ? "text-brand-700 dark:text-brand-400"
-                          : "text-muted-foreground group-hover:text-foreground",
-                    ].join(" ")}
-                  >
-                    {step.name}
-                  </span>
-
-                  <span
-                    className={[
-                      "tabular-nums text-[10px] transition-colors duration-200",
-                      isActive || isDone
-                        ? "text-brand-600/70 dark:text-brand-400/70"
-                        : "text-muted-foreground/50",
-                    ].join(" ")}
-                  >
-                    {step.fields_count}f · {step.required_count}r
-                  </span>
-                </div>
-              </button>
-
-              {index < steps.length - 1 ? (
-                <div
-                  aria-hidden
-                  className="relative mt-[21px] h-[2px] flex-1 overflow-hidden rounded-full bg-border/50"
-                >
-                  <div
-                    className="absolute inset-y-0 left-0 rounded-full bg-brand-900 transition-[width] duration-500 ease-in-out dark:bg-brand-300"
-                    style={{ width: lineFilled ? "100%" : "0%" }}
-                  />
-                </div>
-              ) : null}
-            </Fragment>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function StepNavigatorSkeleton() {
-  return (
-    <div className="flex items-start gap-0">
-      {Array.from({ length: 4 }).map((_, index) => (
-        <Fragment key={index}>
-          <div className="flex w-[90px] shrink-0 flex-col items-center gap-2">
-            <div className="h-11 w-11 animate-pulse rounded-full bg-muted" />
-            <div className="h-3 w-14 animate-pulse rounded-full bg-muted" />
-            <div className="h-2 w-10 animate-pulse rounded-full bg-muted/60" />
-          </div>
-
-          {index < 3 ? (
-            <div className="mt-[21px] h-[2px] flex-1 animate-pulse rounded-full bg-muted" />
-          ) : null}
-        </Fragment>
-      ))}
-    </div>
-  );
+  return <nav aria-label="Onboarding steps" className="overflow-x-auto py-3"><div className="flex min-w-max gap-2">{steps.map((step,index)=><button key={step.id} type="button" disabled={disabled} aria-current={index===activeIndex ? "step" : undefined} onClick={()=>onStepClick(index)} className={cn("relative flex items-center gap-2.5 rounded-md border px-4 py-3 text-[13px] transition-colors duration-150 motion-reduce:transition-none disabled:opacity-50",index===activeIndex?"border-brand-800 bg-gradient-to-br from-[#322E53] to-[#49426E] font-medium text-white shadow-sm after:absolute after:inset-x-4 after:bottom-0 after:h-0.5 after:bg-[#EEC293]":index<activeIndex?"border-brand-200 bg-brand-100/40 text-brand-800 hover:bg-brand-100/70":"border-gray-200 bg-white text-gray-500 hover:border-brand-300 hover:bg-brand-100/30")}><span className={cn("flex size-6 items-center justify-center rounded-full text-[11px] font-medium",index===activeIndex?"bg-[#EEC293] text-[#322E53] ring-2 ring-white/10":index<activeIndex?"bg-brand-800 text-white":"bg-gray-100 text-gray-500")}>{index<activeIndex?<Check className="size-3"/>:index+1}</span>{step.name}</button>)}</div></nav>;
 }
 
 export default function OnboardPage() {
@@ -1212,7 +1106,7 @@ export default function OnboardPage() {
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+    <div className="space-y-4 bg-white py-2 font-sidebar [&_input]:rounded-none [&_textarea]:rounded-none [&_button:not([role=switch])]:rounded-none [&_[role=combobox]]:rounded-none">
       <Dialog open={readinessModalOpen} onOpenChange={open => { if (!open) setDismissedReadiness(readinessKey); }}>
         <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <DialogHeader className="border-b bg-muted/50 px-6 py-4">
@@ -1254,11 +1148,11 @@ export default function OnboardPage() {
         {(readinessHasIssues || readiness.isError) && <Button size="sm" variant="outline" onClick={() => setDismissedReadiness("")}>View issues</Button>}
       </div>}
 
-      <div className="border-b bg-brand-900 px-5 py-4 text-white">
+      <div className="bg-white pb-0 text-brand-900">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <h1 className="text-lg font-semibold">OnboardX Enrollment</h1>
-            <p className="text-xs text-brand-900/70">
+            <h1 className="text-2xl font-semibold tracking-tight text-brand-900">{isEditMode ? "Edit Employee" : "Employee Onboarding"}</h1>
+            <p className="mt-1 text-[13px] text-muted-foreground">
               {isEditMode
                 ? "Edit employee onboarding details"
                 : "Create new employee onboarding"}
@@ -1266,20 +1160,14 @@ export default function OnboardPage() {
           </div>
 
           <div className="flex flex-col gap-2 md:flex-row md:items-center">
-            {employeeUuid ? (
-              <Badge className="rounded-full bg-white/10 text-white">
-                UUID: {employeeUuid}
-              </Badge>
-            ) : null}
-
             <Tabs
               value={mode}
               onValueChange={(value) => setMode(value as "quick" | "detailed")}
               className="w-full md:w-auto"
             >
               <TabsList className="grid w-full grid-cols-2 md:w-[260px]">
-                <TabsTrigger value="quick">⚡ Quick Form</TabsTrigger>
-                <TabsTrigger value="detailed">⊞ Detailed Form</TabsTrigger>
+                <TabsTrigger value="quick">Quick Form</TabsTrigger>
+                <TabsTrigger value="detailed">Detailed Form</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
@@ -1287,43 +1175,7 @@ export default function OnboardPage() {
       </div>
 
       <div className="flex h-full flex-col">
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 md:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight">
-                Employee Enrollment
-              </h2>
-
-              <p className="mt-1 text-sm text-muted-foreground">
-                {meta?.total_steps ?? visibleSteps.length} steps •{" "}
-                {meta?.total_fields ?? totalFields.length} fields •{" "}
-                {meta?.total_required ?? requiredCount} required
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Badge
-                className={
-                  mode === "quick"
-                    ? "rounded-full border border-yellow-300 bg-yellow-100 px-3 py-1 text-yellow-900"
-                    : "rounded-full border border-sky-300 bg-sky-100 px-3 py-1 text-sky-900"
-                }
-              >
-                {mode === "quick" ? "Quick" : "Detailed"}
-              </Badge>
-
-              <Badge
-                className={
-                  isEditMode
-                    ? "rounded-full border border-purple-300 bg-purple-100 px-3 py-1 text-purple-900"
-                    : "rounded-full border border-green-300 bg-green-100 px-3 py-1 text-green-900"
-                }
-              >
-                {isEditMode ? "Edit Mode" : "Create Mode"}
-              </Badge>
-            </div>
-          </div>
-
+        <div className="min-w-0 flex-1 space-y-4">
           {error ? (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
@@ -1336,12 +1188,12 @@ export default function OnboardPage() {
             </div>
           ) : null}
 
-          <Card className="overflow-hidden border-border/70 shadow-sm">
-            <CardContent className="px-5">
+          <Card className="gap-0 overflow-hidden rounded-none border-gray-200 py-0 shadow-none">
+            <CardContent className="px-3">
              
 
               {loading ? (
-                <StepNavigatorSkeleton />
+                <AppLoader label="Loading employee form…" />
               ) : (
                 <StepNavigator
                   steps={visibleSteps}
@@ -1471,16 +1323,11 @@ export default function OnboardPage() {
           ) : null}
 
           {!loading && currentStep && !previewMode ? (
-            <Card className="overflow-hidden border-border/70 shadow-sm">
-              <CardHeader className="bg-muted/50">
+            <Card className="gap-0 overflow-hidden rounded-none border-gray-200 py-0 shadow-none">
+              <CardHeader className="border-b border-gray-200 bg-gray-50/60 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-800 text-white dark:bg-brand-300 dark:text-brand-900">
-                      {(() => {
-                        const Icon = getStepIcon(currentStep.icon);
-                        return <Icon className="h-5 w-5" />;
-                      })()}
-                    </div>
+
 
                     <div>
                       <CardTitle className="text-base">
@@ -1512,7 +1359,7 @@ export default function OnboardPage() {
 
               <CardContent className="p-4 md:p-5">
                 {currentFields.length ? (
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-5 md:grid-cols-12">
                     {currentFields.map((field) => (
                       <div
                         key={field.id}
@@ -1538,7 +1385,7 @@ export default function OnboardPage() {
           ) : null}
 
           {!previewMode ? (
-            <div className="flex items-center gap-3">
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 border border-gray-200 bg-white/95 p-3 backdrop-blur-sm [&_button]:h-9 [&_button]:text-[13px]">
               <Button
                 type="button"
                 variant="outline"
@@ -1555,7 +1402,7 @@ export default function OnboardPage() {
                 {visibleSteps.map((step, index) => (
                   <div
                     key={`${step.id}-${index}`}
-                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                    className={`h-1.5 rounded-full transition-colors duration-150 motion-reduce:transition-none ${
                       index === safeStepIndex
                         ? "w-6 bg-brand-800 dark:bg-brand-300"
                         : index < safeStepIndex
@@ -1565,17 +1412,6 @@ export default function OnboardPage() {
                   />
                 ))}
               </div>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                disabled={stepSubmitting}
-                className="text-muted-foreground"
-                onClick={() => console.log("draft values:", values)}
-              >
-                <Save className="h-4 w-4" />
-              </Button>
 
               {safeStepIndex === visibleSteps.length - 1 ? (
                 <Button

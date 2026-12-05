@@ -1,0 +1,9 @@
+"use client";
+import {useQuery} from "@tanstack/react-query";
+import {useAppSelector} from "@/store/hooks";
+import {auditTrailService} from "@/services/audit-trail.service";
+export function useAuditDashboard(){
+ const company=useAppSelector(state=>state.auth.company?.id);
+ const user=useAppSelector(state=>state.auth.user?.id);
+ return useQuery({queryKey:["audit-trail","dashboard",user,company],queryFn:({signal})=>auditTrailService.getDashboard(signal),enabled:Boolean(user&&company),retry:false,placeholderData:undefined,staleTime:0,gcTime:0});
+}

@@ -1,0 +1,12 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {cleanup,renderHook,waitFor} from "@testing-library/react";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import type {ReactNode} from "react";
+import {useNotifyDashboard} from "./useNotifyDashboard";
+import {notifyProService} from "@/services/notify-pro.service";
+import type {NotifyDashboardSnapshot} from "@/types/notify-pro";
+const session=vi.hoisted(()=>({user:"user-a",company:"company-a"}));
+vi.mock("@/store/hooks",()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{company:{id:session.company},user:{id:session.user}}})}));
+vi.mock("@/services/notify-pro.service",()=>({notifyProService:{getDashboard:vi.fn()}}));
+afterEach(()=>{cleanup();vi.resetAllMocks();session.company="company-a";});
+it("clears the old company data while loading the next scope",async()=>{const data={kpi:{sent_24h:5,failed_24h:0,pending:0,unread:0,delivery_rate_7d:100,active_campaigns:0}} as NotifyDashboardSnapshot;vi.mocked(notifyProService.getDashboard).mockResolvedValueOnce(data).mockImplementationOnce(()=>new Promise(()=>{}));const client=new QueryClient();const wrapper=({children}:{children:ReactNode})=><QueryClientProvider client={client}>{children}</QueryClientProvider>;const hook=renderHook(()=>useNotifyDashboard(),{wrapper});await waitFor(()=>expect(hook.result.current.data).toEqual(data));expect(client.getQueryData(["notify-pro","dashboard-snapshot","user-a","company-a"])).toEqual(data);expect(notifyProService.getDashboard).toHaveBeenCalledWith(expect.any(AbortSignal));session.company="company-b";hook.rerender();expect(hook.result.current.data).toBeUndefined();await waitFor(()=>expect(notifyProService.getDashboard).toHaveBeenCalledTimes(2));hook.unmount();client.clear();});

@@ -1,3 +1,4 @@
+import {unwrapDashboard,type DashboardSnapshot,type DashboardFilters} from "@/types/module-dashboard";
 /**
  * services/expense-hub.ts
  * ExpenseHub (Expense Management & Travel) — API client.
@@ -77,7 +78,7 @@ export interface TravelPayload {
 
 export const expenseHubService = {
   // ── Dashboard + reports ─────────────────────────────────────────────────────
-  dashboard: (): Promise<ExpenseDashboard> => api.get(`${BASE}/dashboard`).then(unwrap),
+  dashboard: (params?: DashboardFilters, signal?: AbortSignal): Promise<ExpenseDashboard & DashboardSnapshot> => api.get(`${BASE}/dashboard`, {params,signal}).then(response=>unwrapDashboard<ExpenseDashboard & DashboardSnapshot>(response.data)),
   reportSummary: (params?: Record<string, unknown>): Promise<{ group_by: string; rows: unknown[] }> =>
     api.get(`${BASE}/reports/summary`, { params }).then(unwrap),
   reportBudgetVsActual: (): Promise<unknown[]> => api.get(`${BASE}/reports/budget-vs-actual`).then(unwrap),

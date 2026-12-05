@@ -89,7 +89,26 @@ function stripEmpty(
 
 // ── Service ───────────────────────────────────────────────────────────────────
 
+export interface AuditDashboardData {
+ activity_24h?:number|null; security_events_24h?:number|null;
+ generated_at:string; timezone:string; reporting_date:string;
+ kpi:Record<"events_today"|"security_today"|"business_today"|"activity_today"|"high_risk_7d"|"completed_exports_24h",number|null>;
+ trend:{date:string;day:string;business:number|null;security:number|null;activity:number|null}[];
+ streams:{key:string;name:string;count:number|null;href:string}[];
+ modules:{key?:string;name:string;count:number|null}[];
+ risks:{key:string;name:string;count:number|null}[];
+ attention:{key:string;label:string;count:number|null;note:string|null;href:string;available:boolean}[];
+ exports:{id:string;name:string;stream:string;requested_by:string|null;requested_at:string;status:string;rows:number|null}[];
+ events:{id:string;description:string|null;actor:string|null;module:string|null;stream:string;risk:string|null;created_at:string}[];
+ availability:Record<string,{available:boolean;note:string|null}>;
+}
 export const auditTrailService = {
+ getDashboard:async(signal?:AbortSignal):Promise<AuditDashboardData>=>{
+  const {data}=await api.get<{success:boolean;data:AuditDashboardData}>(`${BASE}/dashboard`,{signal});
+  if(data.success===false)throw data;
+  if(!data.data)throw new Error("Audit dashboard data is unavailable.");
+  return data.data;
+ },
   /**
    * Kicks off an async CSV export of the security audit log.
    * Returns the export job UUID, which should be polled via getExportStatus().

@@ -35,7 +35,7 @@ export const modules: ModuleItem[] = [
       {
         id: 901,
         icon: "LayoutDashboard",
-        title: "Security Dashboard",
+        title: "Dashboard",
         pathname: "/connect-central/security",
       },
 
@@ -139,6 +139,12 @@ export const modules: ModuleItem[] = [
     admin: false,
     Menu: [
       {
+        id: 220000,
+        icon: "LayoutDashboard",
+        title: "Dashboard",
+        pathname: "/audit-trail/dashboard",
+      },
+      {
         id: 220100,
         icon: "Newspaper",
         title: "Combined Feed",
@@ -204,9 +210,9 @@ export const modules: ModuleItem[] = [
     Menu: [
       {
         id: 230500,
-        icon: "Cog",
+        icon: "LayoutDashboard",
         title: "Dashboard",
-        pathname: "/notify-pro/admin",
+        pathname: "/notify-pro",
       },
       {
         id: 230100,
@@ -2514,7 +2520,7 @@ const MODULE_LANDING_OVERRIDES: Record<number, string> = {
   9: "/connect-central", // Menu[0] is /connect-central/security; tile lands on the module root
   12: "/system-flex", // Menu[0] is a sub-route; tile lands on the module root
   14: "/flexi-meta", // Menu[0] is a sub-route; tile lands on the module root
-  23: "/notify-pro", // Menu[0] is a sub-route; tile lands on the module root
+  23: "/notify-pro", // Module tile opens the dashboard
 };
 
 export function getModuleLandingPath(id: number): string | undefined {

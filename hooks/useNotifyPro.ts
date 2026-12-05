@@ -295,7 +295,7 @@ export function useDeliveryLog(params: DeliveryLogParams = {}) {
 export function useDeliveryDashboard() {
   return useQuery<DeliveryDashboard>({
     queryKey:        notifyProKeys.dashboard(),
-    queryFn:         notifyProService.getDashboard,
+    queryFn:         ({signal}) => notifyProService.getDashboard(signal),
     staleTime:       15_000,
     refetchInterval: 60_000,
   });

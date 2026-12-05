@@ -1,3 +1,4 @@
+import type {DashboardSnapshot} from "@/types/module-dashboard";
 /**
  * types/expense-hub.ts
  * ExpenseHub (Expense Management & Travel) — shared DTOs.
@@ -200,7 +201,7 @@ export interface ExpenseReceipt {
   created_at?: string;
 }
 
-export interface ExpenseDashboard {
+export interface ExpenseDashboard extends DashboardSnapshot {
   employee?: {
     my_pending_claims: number;
     reimbursed_this_month: number;

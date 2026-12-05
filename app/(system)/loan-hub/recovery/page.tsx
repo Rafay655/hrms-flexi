@@ -21,7 +21,7 @@ const formatTooltipValue = (value: unknown): string => {
 };
 
 export default function RecoveryMonitor() {
-  const dashboard = useQuery({ queryKey: ["loan-hub", "dashboard"], queryFn: loanHubService.dashboard });
+  const dashboard = useQuery({ queryKey: ["loan-hub", "dashboard"], queryFn: ({signal}) => loanHubService.dashboard(undefined,signal) });
   const monthly = useQuery({ queryKey: ["loan-hub", "report", "monthly-recovery"], queryFn: () => loanHubService.report<MonthlyRow[]>("monthly-recovery") });
   const defaults = useQuery({ queryKey: ["loan-hub", "report", "default-risk"], queryFn: () => loanHubService.report<DefaultRow[]>("default-risk") });
 

@@ -1,0 +1,11 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {cleanup,renderHook,waitFor} from "@testing-library/react";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import type {ReactNode} from "react";
+import {useAuditDashboard} from "./useAuditDashboard";
+import {auditTrailService,type AuditDashboardData} from "@/services/audit-trail.service";
+const session=vi.hoisted(()=>({user:"user-a",company:"company-a"}));
+vi.mock("@/store/hooks",()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{company:{id:session.company},user:{id:session.user}}})}));
+vi.mock("@/services/audit-trail.service",()=>({auditTrailService:{getDashboard:vi.fn()}}));
+afterEach(()=>{cleanup();vi.resetAllMocks();session.company="company-a";});
+it("clears the old company data while loading the next scope",async()=>{const data={kpi:{events_today:5,security_today:1,business_today:2,activity_today:2,high_risk_7d:0,completed_exports_24h:0}} as AuditDashboardData;vi.mocked(auditTrailService.getDashboard).mockResolvedValueOnce(data).mockImplementationOnce(()=>new Promise(()=>{}));const client=new QueryClient();const wrapper=({children}:{children:ReactNode})=><QueryClientProvider client={client}>{children}</QueryClientProvider>;const hook=renderHook(()=>useAuditDashboard(),{wrapper});await waitFor(()=>expect(hook.result.current.data).toEqual(data));expect(client.getQueryData(["audit-trail","dashboard","user-a","company-a"])).toEqual(data);expect(auditTrailService.getDashboard).toHaveBeenCalledWith(expect.any(AbortSignal));session.company="company-b";hook.rerender();expect(hook.result.current.data).toBeUndefined();await waitFor(()=>expect(auditTrailService.getDashboard).toHaveBeenCalledTimes(2));hook.unmount();client.clear();});

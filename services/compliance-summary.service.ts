@@ -1,10 +1,11 @@
+import {unwrapDashboard,type DashboardSnapshot} from "@/types/module-dashboard";
 import { api } from "@/lib/api";
 
 export interface ComplianceSummary {
-  compliance_seal: number;
+  compliance_seal: number|null;
   metrics: {
     pending_remittances: number;
-    min_wage_violations: number;
+    min_wage_violations: number|null;
     missing_profiles: number;
     certificates_pending: number;
   };
@@ -14,10 +15,10 @@ export interface ComplianceSummary {
   area_status: { area: string; status: string; pending: number; amount: number; updated: string | null }[];
 }
 
-export async function getComplianceSummary(signal?: AbortSignal): Promise<ComplianceSummary> {
-  const { data } = await api.get<{ success: boolean; message: string; data: ComplianceSummary }>(
+export async function getComplianceSummary(signal?: AbortSignal, month?: string): Promise<ComplianceSummary & DashboardSnapshot> {
+  const { data } = await api.get<{ success: boolean; message: string; data: ComplianceSummary & DashboardSnapshot }>(
     "/compliance/dashboard/summary",
-    { signal },
+    { signal, ...(month ? {params:{month}} : {}) },
   );
-  return data.data;
+  return unwrapDashboard(data);
 }

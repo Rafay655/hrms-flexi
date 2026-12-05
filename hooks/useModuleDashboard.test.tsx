@@ -1,0 +1,11 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {cleanup,renderHook,waitFor} from "@testing-library/react";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import type {ReactNode} from "react";
+import {useModuleDashboard} from "./useModuleDashboard";
+import {getModuleDashboard} from "@/services/module-dashboards.service";
+const session=vi.hoisted(()=>({user:"user-a",company:"company-a"}));
+vi.mock("@/store/hooks",()=>({useAppSelector:(select:(value:unknown)=>unknown)=>select({auth:{user:{id:session.user},company:{id:session.company}}})}));
+vi.mock("@/services/module-dashboards.service",()=>({getModuleDashboard:vi.fn()}));
+afterEach(()=>{cleanup();vi.resetAllMocks();session.user="user-a";session.company="company-a";});
+it("clears old scope and cancels outstanding requests on company/user changes",async()=>{let pendingSignal:AbortSignal|undefined;vi.mocked(getModuleDashboard).mockResolvedValueOnce({kpi:{gross_pay:100}}).mockImplementation((_module,_filters,signal)=>{pendingSignal=signal;return new Promise(()=>{});});const client=new QueryClient();const wrapper=({children}:{children:ReactNode})=><QueryClientProvider client={client}>{children}</QueryClientProvider>;const hook=renderHook(()=>useModuleDashboard("pay",{month:"2026-12",period_id:"period-a"}),{wrapper});await waitFor(()=>expect(hook.result.current.data?.kpi?.gross_pay).toBe(100));expect(client.getQueryData(["module-dashboard","pay","user-a","company-a","2026-12","period-a"])).toBeDefined();session.company="company-b";hook.rerender();expect(hook.result.current.data).toBeUndefined();await waitFor(()=>expect(getModuleDashboard).toHaveBeenCalledTimes(2));const previous=pendingSignal;session.user="user-b";hook.rerender();await waitFor(()=>expect(previous?.aborted).toBe(true));expect(hook.result.current.data).toBeUndefined();hook.unmount();client.clear();});

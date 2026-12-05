@@ -1,0 +1,8 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {api} from "@/lib/api";
+import {getModuleDashboard,type DashboardModule} from "./module-dashboards.service";
+vi.mock("@/lib/api",()=>({api:{get:vi.fn()}}));
+afterEach(()=>vi.resetAllMocks());
+it.each([["expense","/expense-hub/dashboard"],["leave","/leave-ease/dashboard"],["loan","/loans/dashboard"],["compliance","/compliance/dashboard/summary"],["pay","/pay-edge/dashboard"]] as [DashboardModule,string][])("loads %s with scoped filters, cancellation and one envelope unwrap",async(module,path)=>{const snapshot={scope:{type:"company",label:"Company"},kpi:{amount:null,count:0},employee:{my_pending_claims:2},legacy_scopes:{employee:"self"}};vi.mocked(api.get).mockResolvedValue({data:{success:true,data:snapshot}});const signal=new AbortController().signal;expect(await getModuleDashboard(module,{month:"2026-11"},signal)).toEqual(snapshot);expect(api.get).toHaveBeenCalledWith(path,{params:{month:"2026-11"},signal});});
+it("passes PayEdge UUID and month without modifying them",async()=>{vi.mocked(api.get).mockResolvedValue({data:{success:true,data:{period:null}}});await getModuleDashboard("pay",{month:"2026-12",period_id:"period-uuid"});expect(api.get).toHaveBeenCalledWith("/pay-edge/dashboard",{params:{month:"2026-12",period_id:"period-uuid"},signal:undefined});});
+it.each(["expense","leave","loan","compliance","pay"] as DashboardModule[])("preserves denied envelopes for %s",async(module)=>{const denied={success:false,error:{status:403,message:"Company mismatch"}};vi.mocked(api.get).mockResolvedValue({data:denied});await expect(getModuleDashboard(module,{})).rejects.toEqual(denied);});

@@ -34,7 +34,7 @@ import type {
   QuietHoursPayload,
   DeliveryLogParams,
   DeliveryLogResponse,
-  DeliveryDashboard,
+  NotifyDashboardSnapshot,
   ExportJob,
   ExportJobStatus,
   Announcement,
@@ -176,9 +176,11 @@ export const notifyProService = {
    * company-wide unread in-app, and top 5 failing templates.
    * Backend caches this response for 60 s.
    */
-  getDashboard: async (): Promise<DeliveryDashboard> => {
-    const { data } = await api.get(`${BASE}/delivery-log/dashboard`);
-    return data.data as DeliveryDashboard;
+  getDashboard: async (signal?: AbortSignal): Promise<NotifyDashboardSnapshot> => {
+    const { data } = await api.get(`${BASE}/delivery-log/dashboard`, {signal});
+    if (data.success === false) throw data;
+    if (!data.data) throw new Error("Notification dashboard data is unavailable.");
+    return data.data as NotifyDashboardSnapshot;
   },
 
   /**

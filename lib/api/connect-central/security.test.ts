@@ -1,0 +1,8 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {api} from "@/lib/api";
+import {getSecurityOverview,getSecurityEvents} from "./security";
+vi.mock("@/lib/api",()=>({api:{get:vi.fn()}}));
+afterEach(()=>vi.resetAllMocks());
+it("unwraps extended and legacy fields intact and passes cancellation without filters",async()=>{const data={total_users:2,mfa_adoption_rate:.5,kpi:{failed_logins:null,two_factor_adoption:0},health:{score:null,checks:[{available:false,percentage:null,note:"Not measurable"}]},trend:[],trend_available:false,trend_note:"Logs unavailable",devices:[],activity:[],attention:[]};vi.mocked(api.get).mockResolvedValue({data:{success:true,data}});const signal=new AbortController().signal;expect(await getSecurityOverview(signal)).toEqual(data);expect(api.get).toHaveBeenCalledWith("/connect-central/security-dashboard/overview",{signal});});
+it("preserves backend authorization errors and rejects missing data",async()=>{const failure={success:false,error:{status:403,message:"Company mismatch"}};vi.mocked(api.get).mockResolvedValueOnce({data:failure}).mockResolvedValueOnce({data:{success:true,data:null}});await expect(getSecurityOverview()).rejects.toEqual(failure);await expect(getSecurityOverview()).rejects.toThrow("unavailable");});
+it("keeps the existing event listing contract unchanged",async()=>{const data={data:[{id:1,event:"login_success"}],meta:{current_page:1,total:1}};vi.mocked(api.get).mockResolvedValue({data});expect(await getSecurityEvents({page:1,per_page:10})).toEqual(data);expect(api.get).toHaveBeenCalledWith("/connect-central/security-dashboard/events",{params:{page:1,per_page:10}});});

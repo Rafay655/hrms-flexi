@@ -1,0 +1,11 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {cleanup,renderHook,waitFor} from "@testing-library/react";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import type {ReactNode} from "react";
+import {useSecurityDashboard} from "./useSecurityDashboard";
+import {getSecurityOverview,type SecurityOverview} from "@/lib/api/connect-central/security";
+const session=vi.hoisted(()=>({user:"user-a",company:"company-a"}));
+vi.mock("@/store/hooks",()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{company:{id:session.company},user:{id:session.user}}})}));
+vi.mock("@/lib/api/connect-central/security",()=>({getSecurityOverview:vi.fn()}));
+afterEach(()=>{cleanup();vi.resetAllMocks();session.company="company-a";});
+it("clears the old company data while loading the next scope",async()=>{const data={kpi:{total_users:5}} as SecurityOverview;vi.mocked(getSecurityOverview).mockResolvedValueOnce(data).mockImplementationOnce(()=>new Promise(()=>{}));const client=new QueryClient();const wrapper=({children}:{children:ReactNode})=><QueryClientProvider client={client}>{children}</QueryClientProvider>;const hook=renderHook(()=>useSecurityDashboard(),{wrapper});await waitFor(()=>expect(hook.result.current.data).toEqual(data));expect(client.getQueryData(["connect-central","security-dashboard","user-a","company-a"])).toEqual(data);expect(getSecurityOverview).toHaveBeenCalledWith(expect.any(AbortSignal));session.company="company-b";hook.rerender();expect(hook.result.current.data).toBeUndefined();await waitFor(()=>expect(getSecurityOverview).toHaveBeenCalledTimes(2));hook.unmount();client.clear();});

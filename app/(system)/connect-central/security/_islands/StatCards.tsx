@@ -148,7 +148,7 @@ function StatCardSkeleton() {
 export default function StatCards() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ["cc-security-overview"],
-    queryFn: getSecurityOverview,
+    queryFn: ({ signal }) => getSecurityOverview(signal),
     refetchInterval: 60_000,
     staleTime: 30_000,
   });

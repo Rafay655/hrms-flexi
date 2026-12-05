@@ -23,7 +23,28 @@ export type SecurityOverview = {
   failed_logins_24h?: number; // cumulative unresolved failed-login counter
   failed_logins_unresolved?: number;
   generated_at: string; // ISO timestamp of when this snapshot was cached
-  sessions_by_device: Partial<Record<"web" | "mobile" | "api" | "cli", number>>;
+  sessions_by_device: Partial<Record<"web" | "mobile" | "api" | "cli" | "other", number>>;
+  timezone: string;
+  reporting_date: string;
+  kpi: {
+    total_users: number;
+    active_sessions: number;
+    locked_accounts: number;
+    failed_logins: number | null;
+    two_factor_adoption: number | null;
+    suspicious_sessions: number;
+  };
+  health: {
+    score: number | null;
+    method: string;
+    checks: { key: string; name: string; percentage: number | null; note: string; available: boolean }[];
+  };
+  devices: { key: string; name: string; count: number }[];
+  trend: { date: string; day: string; success: number; failed: number }[];
+  trend_available: boolean;
+  trend_note: string | null;
+  attention: { key: string; label: string; count: number | null; note: string; href: string; available: boolean }[];
+  activity: { id: string | number; name: string | null; email: string | null; event_key: string; event: string; device: string | null; created_at: string; status: "Success" | "Failed" | "Warning" }[];
 };
 
 export type SecurityEvent = {
@@ -55,10 +76,13 @@ export type SecurityEventsParams = {
 };
 
 
-export async function getSecurityOverview(): Promise<SecurityOverview> {
+export async function getSecurityOverview(signal?: AbortSignal): Promise<SecurityOverview> {
   const { data } = await api.get<{ success: boolean; data: SecurityOverview }>(
-    "/connect-central/security-dashboard/overview"
+    "/connect-central/security-dashboard/overview",
+    { signal }
   );
+  if (data.success === false) throw data;
+  if (!data.data) throw new Error("Security dashboard data is unavailable.");
   return data.data;
 }
 

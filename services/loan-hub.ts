@@ -1,3 +1,4 @@
+import {unwrapDashboard,type DashboardSnapshot,type DashboardFilters} from "@/types/module-dashboard";
 /**
  * services/loan-hub.ts
  * LoanHub (Loan & Advance Management) — API client.
@@ -34,7 +35,7 @@ function unwrap(res: { data: { data: any } }): any {
 
 export const loanHubService = {
   // ── Dashboard ─────────────────────────────────────────────────────────────
-  dashboard: (): Promise<LoanDashboard> => api.get(`${BASE}/dashboard`).then(unwrap),
+  dashboard: (params?: DashboardFilters, signal?: AbortSignal): Promise<LoanDashboard & DashboardSnapshot> => api.get(`${BASE}/dashboard`, {params,signal}).then(response=>unwrapDashboard<LoanDashboard & DashboardSnapshot>(response.data)),
 
   // ── Loan types ────────────────────────────────────────────────────────────
   getTypes: (params?: Record<string, unknown>): Promise<LoanType[]> =>

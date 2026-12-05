@@ -180,6 +180,20 @@ export interface DeliveryDashboard {
   top_failed_templates: Array<{ template_key: string; failure_count: number }>;
 }
 
+export interface NotifyDashboardSnapshot extends DeliveryDashboard {
+ generated_at:string; timezone:string; reporting_date:string;
+ kpi:Record<"sent_24h"|"failed_24h"|"pending"|"unread"|"delivery_rate_7d"|"active_campaigns",number|null>;
+ trend:{date:string;day:string;sent:number|null;failed:number|null}[];
+ channels:{key:string;name:string;count:number|null}[];
+ attention:{key:string;label:string;count:number|null;note:string|null;href:string;available:boolean}[];
+ failures:{key:string;name:string;count:number|null}[];
+ campaigns:{id:string;name:string;channel:string;status:string;total:number|null;delivered:number|null}[];
+ announcements:{id:string;title:string;audience:string;scheduled_at:string|null;status:string}[];
+ deliveries:{id:string;template:string|null;recipient:string|null;channel:string;created_at:string;status:string}[];
+ availability:Record<string,{available:boolean;note:string|null}>;
+ metric_notes:Record<string,string|null>;
+}
+
 /** Response from POST /api/v1/notify-pro/delivery-log/export. */
 export interface ExportJob {
   job_uuid: string;

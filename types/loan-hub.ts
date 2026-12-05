@@ -1,3 +1,4 @@
+import type {DashboardSnapshot} from "@/types/module-dashboard";
 /**
  * types/loan-hub.ts
  * LoanHub (Loan & Advance Management) — shared DTOs.
@@ -241,7 +242,7 @@ export interface EmiCalcResult {
   }>;
 }
 
-export interface LoanDashboard {
+export interface LoanDashboard extends DashboardSnapshot {
   active_count: number;
   total_outstanding: number;
   avg_emi: number;

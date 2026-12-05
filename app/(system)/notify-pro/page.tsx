@@ -1,7 +1,12 @@
-import { redirect } from "next/navigation";
+"use client";
+import dynamic from "next/dynamic";
+import { AppLoader } from "@/components/ui/app-loader";
 
-// NotifyPro has no standalone landing page; the module's real screens live under
-// /notify-pro/{inbox,preferences,announcements,log,admin}. Land on the Inbox.
+const NotifyDashboard = dynamic(() => import("./dashboard"), {
+  ssr: false,
+  loading: () => <AppLoader variant="page" label="Loading Notify Pro dashboard…" />,
+});
+
 export default function Page() {
-  redirect("/notify-pro/inbox");
+  return <NotifyDashboard />;
 }

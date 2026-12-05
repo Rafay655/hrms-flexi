@@ -41,3 +41,18 @@ it("continues navigation when local storage is unavailable", () => {
   expect(savedModuleDestination()).toEqual(moduleDestination(1));
   expect(sidebar({ activeModuleId: 1, openDropdowns: [] }, setActiveModuleId(letterForge)).activeModuleId).toBe(letterForge);
 });
+
+it("opens Audit Trail on its dashboard while preserving the combined feed", () => {
+  expect(moduleDestination(22)).toEqual({ id: 22, path: "/audit-trail/dashboard" });
+  expect(moduleRoute("/audit-trail/dashboard")?.id).toBe(22);
+  expect(activeModuleLink("/audit-trail/dashboard", 22)).toBe("/audit-trail/dashboard");
+  expect(activeModuleLink("/audit-trail", 22)).toBe("/audit-trail");
+  expect(activeModuleLink("/audit-trail/security", 22)).toBe("/audit-trail/security");
+});
+
+it("opens Notify Pro on its dashboard and keeps Inbox as a separate screen", () => {
+  expect(moduleDestination(23)).toEqual({ id: 23, path: "/notify-pro" });
+  expect(activeModuleLink("/notify-pro", 23)).toBe("/notify-pro");
+  expect(activeModuleLink("/notify-pro/inbox", 23)).toBe("/notify-pro/inbox");
+  expect(moduleRoute("/notify-pro/inbox")?.id).toBe(23);
+});

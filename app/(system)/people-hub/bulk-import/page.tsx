@@ -7,27 +7,20 @@ import {
   FileSpreadsheet,
   Download,
   History,
-  SearchIcon,
+  SlidersHorizontal,
+  ChevronDown,
   Eye,
   RefreshCw,
-  CheckCircle2,
-  AlertCircle,
-  Clock3,
-  Users,
-  FileUp,
-  Sparkles,
-  ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Loader2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {ListingTable,ListingToolbar,ListingPagination,ListingActions,listingButton,type ListingColumn} from '@/components/shared/listing-ui';
+import {Popover,PopoverContent,PopoverTrigger} from '@/components/ui/popover';
+import SearchableSelect from '@/components/ui/searchable-select';
+import {Label} from '@/components/ui/label';
 import { Progress } from "@/components/ui/progress";
 import {
   Tabs,
@@ -54,7 +47,7 @@ import {
 /*  Constants                                                                  */
 /* -------------------------------------------------------------------------- */
 
-const DEFAULT_PER_PAGE = 10;
+const DEFAULT_PER_PAGE = 20;
 
 const ENTITIES = [
   "Bata Pakistan Ltd",
@@ -236,7 +229,6 @@ const EmployeeBulkImportPage: React.FC = () => {
   const [importMode, setImportMode] = useState<ImportMode>("Create + Update");
   const [validateOnly, setValidateOnly] = useState(false);
   const [sendWelcomeEmail, setSendWelcomeEmail] = useState(true);
-  const [isImporting, setIsImporting] = useState(false);
 
   const [history, setHistory] = useState<ImportHistoryRow[]>(() => makeDummyHistory(16));
   const [search, setSearch] = useState("");
@@ -244,38 +236,23 @@ const EmployeeBulkImportPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(DEFAULT_PER_PAGE);
 
+  const [tab, setTab] = useState("history");
+  const [historyStatus,setHistoryStatus] = useState("all");
+  const [historyEntity,setHistoryEntity] = useState("all");
   const [viewingJob, setViewingJob] = useState<ImportHistoryRow | null>(null);
 
-  React.useEffect(() => {
-    setPage(1);
-  }, [q, perPage]);
-
   const filteredHistory = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return history;
-
-    return history.filter((item) => {
-      const hay =
-        `${item.job_id} ${item.file_name} ${item.imported_by} ${item.entity} ${item.mode} ${item.status}`.toLowerCase();
-      return hay.includes(needle);
-    });
-  }, [history, q]);
+    const needle=q.trim().toLowerCase();
+    return history.filter(item => (historyStatus === "all" || item.status === historyStatus) && (historyEntity === "all" || item.entity === historyEntity) && `${item.job_id} ${item.file_name} ${item.imported_by} ${item.entity} ${item.mode} ${item.status}`.toLowerCase().includes(needle));
+  },[history,q,historyStatus,historyEntity]);
 
   const totalEntries = filteredHistory.length;
   const totalPages = Math.max(1, Math.ceil(totalEntries / perPage));
   const currentPage = Math.min(page, totalPages);
-  const showingFrom = totalEntries > 0 ? (currentPage - 1) * perPage + 1 : 0;
-  const showingTo = totalEntries > 0 ? Math.min(currentPage * perPage, totalEntries) : 0;
-
   const paginatedHistory = useMemo(() => {
     const start = (currentPage - 1) * perPage;
     return filteredHistory.slice(start, start + perPage);
   }, [filteredHistory, currentPage, perPage]);
-
-  const completedCount = history.filter((x) => x.status === "Completed").length;
-  const processingCount = history.filter((x) => x.status === "Processing").length;
-  const failedCount = history.filter((x) => x.status === "Failed").length;
-  const totalImportedRecords = history.reduce((sum, x) => sum + x.success_count, 0);
 
   const selectedFileEstimatedRows = selectedFile
     ? Math.max(20, Math.min(500, Math.floor(selectedFile.size / 180)))
@@ -362,97 +339,6 @@ const EmployeeBulkImportPage: React.FC = () => {
     });
   };
 
-  const handleValidate = () => {
-    if (!selectedFile) {
-      toast.error("No file selected", {
-        description: "Please choose an Excel or CSV file first.",
-      });
-      return;
-    }
-
-    const newRow: ImportHistoryRow = {
-      id: Date.now(),
-      job_id: `IMP-${Date.now().toString().slice(-5)}`,
-      file_name: selectedFile.name,
-      imported_by: "Current User",
-      imported_at: new Date().toISOString(),
-      entity,
-      mode: importMode,
-      status: "Validated",
-      total_records: selectedFileEstimatedRows,
-      success_count: 0,
-      failed_count: selectedFileEstimatedErrors,
-    };
-
-    setHistory((prev) => [newRow, ...prev]);
-
-    toast.success("Validation completed", {
-      description: `${selectedFileEstimatedValid} valid rows and ${selectedFileEstimatedErrors} issue(s) detected.`,
-    });
-  };
-
-  const handleStartImport = () => {
-    if (!selectedFile) {
-      toast.error("No file selected", {
-        description: "Please choose an Excel or CSV file first.",
-      });
-      return;
-    }
-
-    setIsImporting(true);
-
-    const tempId = Date.now();
-
-    const processingRow: ImportHistoryRow = {
-      id: tempId,
-      job_id: `IMP-${tempId.toString().slice(-5)}`,
-      file_name: selectedFile.name,
-      imported_by: "Current User",
-      imported_at: new Date().toISOString(),
-      entity,
-      mode: importMode,
-      status: validateOnly ? "Validated" : "Processing",
-      total_records: selectedFileEstimatedRows,
-      success_count: validateOnly ? 0 : 0,
-      failed_count: validateOnly ? selectedFileEstimatedErrors : 0,
-    };
-
-    setHistory((prev) => [processingRow, ...prev]);
-
-    if (validateOnly) {
-      setIsImporting(false);
-      toast.success("Validation-only run completed", {
-        description: "No records were imported. File was only validated.",
-      });
-      return;
-    }
-
-    toast.success("Import started", {
-      description: "Your employee import job is now processing.",
-    });
-
-    window.setTimeout(() => {
-      setHistory((prev) =>
-        prev.map((item) =>
-          item.id === tempId
-            ? {
-                ...item,
-                status: "Completed",
-                success_count: selectedFileEstimatedValid,
-                failed_count: selectedFileEstimatedErrors,
-              }
-            : item
-        )
-      );
-
-      setIsImporting(false);
-
-      toast.success("Import completed", {
-        description: `${selectedFileEstimatedValid} records imported successfully.`,
-      });
-    }, 1800);
-  };
-
   const handleReRun = (row: ImportHistoryRow) => {
     const rerun: ImportHistoryRow = {
       ...row,
@@ -486,176 +372,52 @@ const EmployeeBulkImportPage: React.FC = () => {
     }, 1600);
   };
 
-  return (
-    <div className="min-h-screen bg-white p-3">
-      <div className="space-y-6">
-      
-        <Card className="overflow-hidden bg-linear-to-r from-brand-900 via-[#3D355D] to-[#8379ad] border border-gray-200 shadow-sm">
-          <div className="relative h-full  p-6 text-white">
-            {/* <div className="absolute h-full inset-0 opacity-20 bg-[radial-gradient(circle_at_top_right,_white,_transparent_35%)]" /> */}
-            <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-start gap-4">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/12 backdrop-blur-sm">
-                  <FileUp className="h-7 w-7 text-white" />
-                </div>
-
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-2xl font-bold tracking-tight">Employee Bulk Import</h1>
-                    <Badge className="border-white/20 bg-white/10 text-white hover:bg-white/10">
-                      Beautiful UI
-                    </Badge>
-                  </div>
-                  <p className="mt-1 max-w-2xl text-sm text-white/80">
-                    Upload employee records in bulk, validate them before import, and track every import job with a clean history view.
-                  </p>
-
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Badge className="border-white/15 bg-white/10 text-white hover:bg-white/10">
-                      <Sparkles className="mr-1 h-3 w-3" />
-                      Smart import workflow
-                    </Badge>
-                    <Badge className="border-white/15 bg-white/10 text-white hover:bg-white/10">
-                      <ShieldCheck className="mr-1 h-3 w-3" />
-                      Validation-ready
-                    </Badge>
-                    <Badge className="border-white/15 bg-white/10 text-white hover:bg-white/10">
-                      <History className="mr-1 h-3 w-3" />
-                      Full import history
-                    </Badge>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-                  onClick={handleDownloadTemplate}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  Download Template
-                </Button>
-
-                <Button
-                  className="bg-white text-brand-900 hover:bg-white/90"
-                  onClick={handleChooseFile}
-                >
-                  <UploadCloud className="mr-2 h-4 w-4" />
-                  Upload File
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        {/* ------------------------------------------------------------------ */}
-        {/* Summary Cards                                                      */}
-        {/* ------------------------------------------------------------------ */}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Card className="border border-gray-200 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-brand-700">
-                    Completed Imports
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-brand-900">{completedCount}</p>
-                </div>
-                <div className="rounded-xl bg-brand-100 p-3">
-                  <CheckCircle2 className="h-5 w-5 text-brand-800" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border border-gray-200 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-brand-700">
-                    Processing Jobs
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-brand-900">{processingCount}</p>
-                </div>
-                <div className="rounded-xl bg-brand-100 p-3">
-                  <Clock3 className="h-5 w-5 text-brand-800" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border border-gray-200 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-brand-700">
-                    Failed Jobs
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-brand-900">{failedCount}</p>
-                </div>
-                <div className="rounded-xl bg-brand-100 p-3">
-                  <AlertCircle className="h-5 w-5 text-brand-700" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border border-gray-200 shadow-sm">
-            <CardContent className="p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-brand-700">
-                    Records Imported
-                  </p>
-                  <p className="mt-2 text-3xl font-bold text-brand-900">
-                    {totalImportedRecords.toLocaleString()}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-brand-100 p-3">
-                  <Users className="h-5 w-5 text-brand-800" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* ------------------------------------------------------------------ */}
-        {/* Tabs                                                               */}
-        {/* ------------------------------------------------------------------ */}
-        <Tabs defaultValue="import" className="space-y-4">
-          <TabsList className="h-auto rounded-xl bg-brand-100 p-1">
+  const columns:ListingColumn<ImportHistoryRow>[] = [
+    {key:"sr",label:"SR",className:"w-16",render:(_,index)=>(currentPage-1)*perPage+index+1},
+    {key:"job",label:"Job",render:row=><div className="min-w-40"><p className="font-medium text-brand-900">{row.job_id}</p><p className="mt-1 text-xs text-gray-500">{formatDateTime(row.imported_at)}</p></div>},
+    {key:"file",label:"File",render:row=><div className="min-w-48"><p title={row.file_name} className="max-w-64 truncate font-medium text-brand-900">{row.file_name}</p><p className="mt-1 text-xs text-gray-500">{row.mode}</p></div>},
+    {key:"entity",label:"Entity",render:row=><span className="block max-w-48 truncate" title={row.entity}>{row.entity}</span>},
+    {key:"user",label:"Imported by",render:row=>row.imported_by},
+    {key:"status",label:"Status",render:row=><span className={`inline-block whitespace-nowrap border px-2 py-1 text-xs ${getStatusClass(row.status)}`}>{row.status}</span>},
+    {key:"records",label:"Records",className:"text-right tabular-nums",render:row=>row.total_records.toLocaleString()},
+    {key:"result",label:"Result",render:row=><div className="whitespace-nowrap text-xs"><p className="text-emerald-700">{row.success_count.toLocaleString()} successful</p><p className="mt-1 text-red-600">{row.failed_count.toLocaleString()} failed</p></div>},
+    {key:"actions",label:"Actions",className:"w-20 text-center",render:row=><ListingActions label={row.job_id} actions={[{label:"View details",icon:<Eye className="size-4"/>,onSelect:()=>setViewingJob(row)},{label:"Re-run import",icon:<RefreshCw className="size-4"/>,onSelect:()=>handleReRun(row)},...(row.failed_count>0?[{label:"Download errors",icon:<Download className="size-4"/>,onSelect:()=>handleDownloadErrors(row)}]:[])]}/>},
+  ];
+  return <div className="space-y-4 bg-white py-2 font-sidebar [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_[role=combobox]]:rounded-none"><div className="space-y-4">
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight text-brand-900">Bulk Import</h1>{tab==="import"&&<p className="mt-1 text-[13px] text-gray-500">Upload a spreadsheet and configure your employee import.</p>}</div>{tab==="history"?<div className="w-full sm:w-72"><Input aria-label="Search import history" value={search} onChange={event=>{setSearch(event.target.value);setPage(1);}} placeholder="Search jobs, files or users…" className="h-8 rounded-none text-[13px] shadow-none"/></div>:<Button variant="outline" className={listingButton} onClick={handleDownloadTemplate}><Download className="size-4"/>Download template</Button>}</header>
+        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+          <TabsList className="h-auto gap-1 rounded-none bg-gray-100/70 p-1">
             <TabsTrigger
               value="import"
-              className="rounded-lg px-4 py-2 text-sm data-[state=active]:bg-brand-800 data-[state=active]:text-white"
+              className="rounded-none px-3 py-1.5 text-[13px] data-[state=active]:bg-white data-[state=active]:text-brand-900 data-[state=active]:shadow-sm"
             >
               <UploadCloud className="mr-2 h-4 w-4" />
               Bulk Import
             </TabsTrigger>
             <TabsTrigger
               value="history"
-              className="rounded-lg px-4 py-2 text-sm data-[state=active]:bg-brand-800 data-[state=active]:text-white"
+              className="rounded-none px-3 py-1.5 text-[13px] data-[state=active]:bg-white data-[state=active]:text-brand-900 data-[state=active]:shadow-sm"
             >
               <History className="mr-2 h-4 w-4" />
               Import History
             </TabsTrigger>
           </TabsList>
 
-          {/* ---------------------------------------------------------------- */}
-          {/* Import Tab                                                       */}
-          {/* ---------------------------------------------------------------- */}
+          
+          
+          
           <TabsContent value="import" className="space-y-6">
-            <div className="grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
-              {/* Upload + Preview */}
+            <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
+              
               <div className="space-y-6">
-                <Card className="overflow-hidden border border-gray-200 shadow-sm">
+                <Card className="gap-0 overflow-hidden rounded-none border border-gray-200 py-0 shadow-none">
                   <CardHeader className="border-b border-gray-200">
                     <div className="flex items-center gap-3">
                       <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-800">
                         <FileSpreadsheet className="h-5 w-5 text-white" />
                       </div>
                       <div>
-                        <CardTitle className="text-xl font-bold text-brand-900">
+                        <CardTitle className="text-base font-semibold text-brand-900">
                           Upload Employee File
                         </CardTitle>
                         <CardDescription className="text-brand-700">
@@ -665,7 +427,7 @@ const EmployeeBulkImportPage: React.FC = () => {
                     </div>
                   </CardHeader>
 
-                  <CardContent className="p-6">
+                  <CardContent className="p-4">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -780,7 +542,7 @@ const EmployeeBulkImportPage: React.FC = () => {
                   </CardContent>
                 </Card>
 
-                <Card className="border border-gray-200 shadow-sm">
+                <Card className="gap-0 rounded-none border border-gray-200 py-0 shadow-none">
                   <CardHeader className="border-b border-gray-200">
                     <CardTitle className="text-lg font-semibold text-brand-900">
                       Preview Sample Rows
@@ -832,9 +594,9 @@ const EmployeeBulkImportPage: React.FC = () => {
                 </Card>
               </div>
 
-              {/* Settings + CTA */}
+              
               <div className="space-y-6">
-                <Card className="border border-gray-200 shadow-sm">
+                <Card className="gap-0 rounded-none border border-gray-200 py-0 shadow-none">
                   <CardHeader className="border-b border-gray-200">
                     <CardTitle className="text-lg font-semibold text-brand-900">
                       Import Settings
@@ -844,7 +606,7 @@ const EmployeeBulkImportPage: React.FC = () => {
                     </CardDescription>
                   </CardHeader>
 
-                  <CardContent className="space-y-5 p-6">
+                  <CardContent className="space-y-4 p-4">
                     <div className="space-y-2">
                       <label className="text-sm font-medium text-brand-800">Entity</label>
                       <Select value={entity} onValueChange={setEntity}>
@@ -945,498 +707,27 @@ const EmployeeBulkImportPage: React.FC = () => {
                   </CardContent>
                 </Card>
 
-                {/* <Card className="overflow-hidden border border-gray-200 shadow-sm">
-                  <div className="bg-linear-to-br from-brand-800 via-[#4D446E] to-brand-900 p-5 text-white">
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
-                        <Sparkles className="h-5 w-5 text-white" />
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-semibold">Ready to Import?</h3>
-                        <p className="mt-1 text-sm text-white/80">
-                          Validate your file first, then run the final import with confidence.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-5 space-y-2">
-                      <Button
-                        className="w-full bg-white text-brand-900 hover:bg-white/90"
-                        onClick={handleValidate}
-                      >
-                        <ShieldCheck className="mr-2 h-4 w-4" />
-                        Validate File
-                      </Button>
-
-                      <Button
-                        className="w-full border border-white/20 bg-white/10 text-white hover:bg-white/20"
-                        onClick={handleStartImport}
-                        disabled={isImporting}
-                      >
-                        {isImporting ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Processing Import...
-                          </>
-                        ) : (
-                          <>
-                            <UploadCloud className="mr-2 h-4 w-4" />
-                            {validateOnly ? "Run Validation Only" : "Start Import"}
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-
-                <Card className="border border-gray-200 shadow-sm">
-                  <CardHeader className="border-b border-gray-200">
-                    <CardTitle className="text-lg font-semibold text-brand-900">
-                      Import Flow
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4 p-6">
-                    {[
-                      "Download the employee import template",
-                      "Upload CSV or Excel file",
-                      "Validate records and review errors",
-                      "Run import and track the job in history",
-                    ].map((step, index) => (
-                      <div key={step} className="flex items-start gap-3">
-                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-800 text-xs font-bold text-white">
-                          {index + 1}
-                        </div>
-                        <p className="pt-1 text-sm text-brand-900">{step}</p>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card> */}
+                
               </div>
             </div>
           </TabsContent>
 
-          {/* ---------------------------------------------------------------- */}
-          {/* History Tab                                                      */}
-          {/* ---------------------------------------------------------------- */}
-          <TabsContent value="history" className="space-y-4">
-            <Card className="border border-gray-200 shadow-sm">
-              <CardHeader className="border-b border-gray-200">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div>
-                    <CardTitle className="text-xl font-bold text-brand-900">
-                      Bulk Import History
-                    </CardTitle>
-                    <CardDescription className="text-brand-700">
-                      Review all past import jobs, outcomes, and error exports.
-                    </CardDescription>
-                  </div>
-
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <div className="relative min-w-[280px]">
-                      <SearchIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-700" />
-                      <Input
-                        placeholder="Search by job, file, user, entity..."
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        className="border-gray-200 pl-10 text-brand-900 focus:border-brand-800 focus:ring-brand-800"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-brand-700">Show</span>
-                      <Select value={perPage.toString()} onValueChange={(v) => setPerPage(Number(v))}>
-                        <SelectTrigger className="w-20 border-gray-200 text-brand-800">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="bg-white">
-                          {[10, 25, 50, 100].map((n) => (
-                            <SelectItem key={n} value={n.toString()}>
-                              {n}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <span className="text-sm text-brand-700">entries</span>
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-4 p-6">
-                <div className="rounded-xl border border-gray-200 p-4">
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="text-sm">
-                      <span className="text-brand-700">Showing </span>
-                      <span className="font-semibold text-brand-900">{showingFrom.toLocaleString()}</span>
-                      <span className="text-brand-700"> to </span>
-                      <span className="font-semibold text-brand-900">{showingTo.toLocaleString()}</span>
-                      <span className="text-brand-700"> of </span>
-                      <span className="font-semibold text-brand-900">{totalEntries.toLocaleString()}</span>
-                      <span className="text-brand-700"> jobs</span>
-                    </div>
-
-                    <div className="hidden sm:flex items-center gap-3">
-                      <div className="text-xs text-brand-700">
-                        <span className="font-semibold text-brand-900">{completedCount}</span> Completed
-                      </div>
-                      <div className="h-3 w-px bg-brand-300" />
-                      <div className="text-xs text-brand-700">
-                        <span className="font-semibold text-brand-900">{processingCount}</span> Processing
-                      </div>
-                      <div className="h-3 w-px bg-brand-300" />
-                      <div className="text-xs text-brand-700">
-                        <span className="font-semibold text-brand-900">{failedCount}</span> Failed
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-gray-200">
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead className="border-b border-gray-200 ">
-                        <tr>
-                          {[
-                            "SR.",
-                            "Job ID",
-                            "File",
-                            "Imported By",
-                            
-                            "Status",
-                            "Records",
-                            "Result",
-                            "Actions",
-                          ].map((head) => (
-                            <th
-                              key={head}
-                              className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-brand-800"
-                            >
-                              {head}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-
-                      <tbody className="divide-y divide-brand-300/40 bg-white">
-                        {paginatedHistory.length === 0 ? (
-                          <tr>
-                            <td colSpan={9} className="py-16 text-center">
-                              <div className="flex flex-col items-center gap-2">
-                                <History className="h-10 w-10 text-brand-300" />
-                                <p className="font-medium text-brand-800">No import history found</p>
-                                <p className="text-sm text-brand-600">Try adjusting your search criteria</p>
-                              </div>
-                            </td>
-                          </tr>
-                        ) : (
-                          paginatedHistory.map((row,i) => (
-                            <tr key={row.id} className="align-top transition-colors hover:bg-brand-100/40">
-                              <td className="px-5 py-4">
-                               {i+1}
-                              </td>
-                              <td className="px-5 py-4">
-                                <div className="font-semibold text-brand-900">{row.job_id}</div>
-                                <div className="text-[11px] text-brand-700">
-                                  {formatDateTime(row.imported_at)}
-                                </div>
-                              </td>
-
-                              <td className="px-5 py-4">
-                                <div className="min-w-[220px]">
-                                  <div className="font-medium text-brand-900">{row.file_name}</div>
-                                  <div className="text-[11px] text-brand-700">Employee master batch</div>
-                                </div>
-                              </td>
-
-                              <td className="px-5 py-4 text-sm text-brand-900">
-                                {row.imported_by}
-                              </td>
-
-                              {/* <td className="px-5 py-4 text-sm text-brand-900">
-                                {row.entity}
-                              </td>
-
-                              <td className="px-5 py-4">
-                                <Badge className="border-gray-200 bg-brand-100 text-brand-800 hover:bg-brand-100">
-                                  {row.mode}
-                                </Badge>
-                              </td> */}
-
-                              <td className="px-5 py-4">
-                                <Badge className={getStatusClass(row.status)}>{row.status}</Badge>
-                              </td>
-
-                              <td className="px-5 py-4 text-sm font-medium text-brand-900">
-                                {row.total_records.toLocaleString()}
-                              </td>
-
-                              <td className="px-5 py-4">
-                                <div className="min-w-[120px]">
-                                  <div className="text-sm font-medium text-brand-900">
-                                    {row.success_count.toLocaleString()} success
-                                  </div>
-                                  <div className="text-[11px] text-brand-700">
-                                    {row.failed_count.toLocaleString()} failed
-                                  </div>
-                                </div>
-                              </td>
-
-                              <td className="px-5 py-4">
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="text-brand-800 hover:bg-brand-100 hover:text-brand-900"
-                                    onClick={() => setViewingJob(row)}
-                                    title="View"
-                                  >
-                                    <Eye className="h-4 w-4" />
-                                  </Button>
-
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="text-brand-700 hover:bg-brand-100 hover:text-brand-900"
-                                    onClick={() => handleReRun(row)}
-                                    title="Re-run"
-                                  >
-                                    <RefreshCw className="h-4 w-4" />
-                                  </Button>
-
-                                  {row.failed_count > 0 && (
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="text-brand-600 hover:bg-brand-100 hover:text-brand-900"
-                                      onClick={() => handleDownloadErrors(row)}
-                                      title="Download Errors"
-                                    >
-                                      <Download className="h-4 w-4" />
-                                    </Button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {paginatedHistory.length > 0 && (
-                    <div className="border-t border-gray-200 px-5 py-4">
-                      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                        <div className="text-sm text-brand-700">
-                          Page <span className="font-semibold text-brand-900">{currentPage}</span> of{" "}
-                          <span className="font-semibold text-brand-900">{totalPages}</span>
-                        </div>
-
-                        <div className="flex items-center space-x-1.5">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPage(1)}
-                            disabled={currentPage === 1}
-                            className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                          >
-                            <ChevronsLeft className="h-4 w-4" />
-                          </Button>
-
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPage((p) => Math.max(1, p - 1))}
-                            disabled={currentPage === 1}
-                            className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                          >
-                            <ChevronLeft className="h-4 w-4" />
-                          </Button>
-
-                          <div className="mx-1 flex items-center space-x-1">
-                            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                              let p: number;
-                              if (totalPages <= 5) p = i + 1;
-                              else if (currentPage <= 3) p = i + 1;
-                              else if (currentPage >= totalPages - 2) p = totalPages - 4 + i;
-                              else p = currentPage - 2 + i;
-
-                              return (
-                                <Button
-                                  key={p}
-                                  variant={currentPage === p ? "default" : "outline"}
-                                  size="sm"
-                                  onClick={() => setPage(p)}
-                                  className={
-                                    currentPage === p
-                                      ? "border-brand-800 bg-brand-800 text-white hover:bg-brand-900"
-                                      : "border-gray-200 text-brand-800 hover:bg-brand-200"
-                                  }
-                                >
-                                  {p}
-                                </Button>
-                              );
-                            })}
-                          </div>
-
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                            disabled={currentPage === totalPages}
-                            className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                          >
-                            <ChevronRight className="h-4 w-4" />
-                          </Button>
-
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPage(totalPages)}
-                            disabled={currentPage === totalPages}
-                            className="border-gray-200 text-brand-800 hover:bg-brand-200"
-                          >
-                            <ChevronsRight className="h-4 w-4" />
-                          </Button>
-                        </div>
-
-                        <div className="text-sm text-brand-700">
-                          <span className="font-semibold text-brand-900">{showingFrom.toLocaleString()}</span>
-                          {" – "}
-                          <span className="font-semibold text-brand-900">{showingTo.toLocaleString()}</span>
-                          {" of "}
-                          <span className="font-semibold text-brand-900">{totalEntries.toLocaleString()}</span>
-                          {" jobs"}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
+          
+          
+          
+          <TabsContent value="history" className="space-y-4"><div className="border border-gray-200 bg-white"><ListingToolbar filters={<Popover><PopoverTrigger asChild><Button variant="outline" className={listingButton}><SlidersHorizontal className="size-3.5"/>Filter{(historyStatus!=="all"||historyEntity!=="all")&&<span className="bg-brand-100 px-1.5 text-xs">{Number(historyStatus!=="all")+Number(historyEntity!=="all")}</span>}<ChevronDown className="size-3"/></Button></PopoverTrigger><PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] space-y-4 rounded-none p-4 font-sidebar shadow-sm"><h2 className="text-[13px] font-semibold">Filter import history</h2><div className="space-y-1.5"><Label className="block text-xs">Status</Label><SearchableSelect aria-label="Import history status" widthClass="w-full" value={historyStatus} allowAll={false} onChange={value=>{setHistoryStatus(value);setPage(1);}} options={[{value:"all",label:"All statuses"},...HISTORY_STATUSES.map(value=>({value,label:value}))]}/></div><div className="space-y-1.5"><Label className="block text-xs">Entity</Label><SearchableSelect aria-label="Import history entity" widthClass="w-full" value={historyEntity} allowAll={false} onChange={value=>{setHistoryEntity(value);setPage(1);}} options={[{value:"all",label:"All entities"},...ENTITIES.map(value=>({value,label:value}))]}/></div><Button variant="outline" className={listingButton} onClick={()=>{setHistoryStatus("all");setHistoryEntity("all");setPage(1);}}>Clear filters</Button></PopoverContent></Popover>} actions={<><Button variant="outline" className={listingButton} onClick={handleDownloadTemplate}><Download className="size-4"/>Download template</Button><Button className={`${listingButton} bg-brand-800 text-white`} onClick={()=>setTab("import")}><UploadCloud className="size-4"/>New import</Button></>}/>
+          <ListingTable columns={columns} rows={paginatedHistory} rowKey={row=>String(row.id)} empty="No import jobs match your search and filters."/>
+          <ListingPagination page={currentPage} pages={totalPages} total={totalEntries} count={paginatedHistory.length} size={perPage} onPage={setPage} onSize={value=>{setPerPage(value);setPage(1);}}/>
+          </div></TabsContent>
         </Tabs>
 
-        {/* ------------------------------------------------------------------ */}
-        {/* View Job Dialog                                                    */}
-        {/* ------------------------------------------------------------------ */}
-        <Dialog open={!!viewingJob} onOpenChange={() => setViewingJob(null)}>
-          <DialogContent className="max-w-2xl border border-gray-200 bg-white p-0 overflow-hidden">
-            {viewingJob && (
-              <>
-                <div className="bg-brand-900 px-6 py-5">
-                  <DialogHeader>
-                    <DialogTitle className="flex items-center gap-2 text-white">
-                      <History className="h-4 w-4 opacity-80" />
-                      Import Job Details
-                    </DialogTitle>
-                    <DialogDescription className="text-brand-300">
-                      Review summary and outcome of the selected import job.
-                    </DialogDescription>
-                  </DialogHeader>
-                </div>
-
-                <div className="space-y-5 p-6">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-brand-700">Job ID</p>
-                      <p className="mt-1 font-semibold text-brand-900">{viewingJob.job_id}</p>
-                    </div>
-                    <div className="rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-brand-700">Status</p>
-                      <div className="mt-2">
-                        <Badge className={getStatusClass(viewingJob.status)}>
-                          {viewingJob.status}
-                        </Badge>
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-brand-700">File Name</p>
-                      <p className="mt-1 font-semibold text-brand-900">{viewingJob.file_name}</p>
-                    </div>
-                    <div className="rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-brand-700">Imported By</p>
-                      <p className="mt-1 font-semibold text-brand-900">{viewingJob.imported_by}</p>
-                    </div>
-                    <div className="rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-brand-700">Entity</p>
-                      <p className="mt-1 font-semibold text-brand-900">{viewingJob.entity}</p>
-                    </div>
-                    <div className="rounded-xl border border-gray-200 p-4">
-                      <p className="text-xs text-brand-700">Mode</p>
-                      <p className="mt-1 font-semibold text-brand-900">{viewingJob.mode}</p>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <div className="rounded-xl bg-brand-100 p-4 text-center">
-                      <p className="text-xs text-brand-700">Total Records</p>
-                      <p className="mt-1 text-2xl font-bold text-brand-900">
-                        {viewingJob.total_records.toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-brand-100 p-4 text-center">
-                      <p className="text-xs text-brand-700">Successful</p>
-                      <p className="mt-1 text-2xl font-bold text-brand-900">
-                        {viewingJob.success_count.toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-brand-100 p-4 text-center">
-                      <p className="text-xs text-brand-700">Failed</p>
-                      <p className="mt-1 text-2xl font-bold text-brand-900">
-                        {viewingJob.failed_count.toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-gray-200 p-4">
-                    <div className="mb-2 flex items-center justify-between text-sm">
-                      <span className="text-brand-700">Success Ratio</span>
-                      <span className="font-semibold text-brand-900">
-                        {viewingJob.total_records > 0
-                          ? Math.round(
-                              (viewingJob.success_count / viewingJob.total_records) * 100
-                            )
-                          : 0}
-                        %
-                      </span>
-                    </div>
-                    <Progress
-                      value={
-                        viewingJob.total_records > 0
-                          ? (viewingJob.success_count / viewingJob.total_records) * 100
-                          : 0
-                      }
-                      className="h-2"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {viewingJob.failed_count > 0 && (
-                      <Button
-                        variant="outline"
-                        className="border-gray-200 text-brand-800 hover:bg-brand-100"
-                        onClick={() => handleDownloadErrors(viewingJob)}
-                      >
-                        <Download className="mr-2 h-4 w-4" />
-                        Download Errors
-                      </Button>
-                    )}
-                    <Button
-                      className="bg-brand-800 text-white hover:bg-brand-900"
-                      onClick={() => handleReRun(viewingJob)}
-                    >
-                      <RefreshCw className="mr-2 h-4 w-4" />
-                      Re-run Import
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-          </DialogContent>
-        </Dialog>
+        
+        
+        
+        <Dialog open={!!viewingJob} onOpenChange={()=>setViewingJob(null)}><DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-none border-gray-200 bg-white p-0 font-sidebar sm:max-w-[560px] data-[state=open]:animate-none data-[state=closed]:animate-none"><DialogHeader className="border-b border-gray-200 px-5 py-4 text-left"><DialogTitle className="text-base font-semibold text-brand-900">Import job details</DialogTitle><DialogDescription className="text-xs text-gray-500">{viewingJob?.job_id}</DialogDescription></DialogHeader>{viewingJob&&<div className="min-h-0 space-y-5 overflow-y-auto p-5"><dl className="grid gap-5 text-sm sm:grid-cols-2">{Object.entries({File:viewingJob.file_name,Status:viewingJob.status,"Imported by":viewingJob.imported_by,"Imported at":formatDateTime(viewingJob.imported_at),Entity:viewingJob.entity,Mode:viewingJob.mode}).map(([label,value])=><div key={label}><dt className="mb-1 text-xs text-gray-500">{label}</dt><dd className="break-words leading-6 text-brand-900">{value}</dd></div>)}</dl><div className="grid grid-cols-3 divide-x divide-gray-200 border border-gray-200">{[{label:"Total",value:viewingJob.total_records},{label:"Successful",value:viewingJob.success_count},{label:"Failed",value:viewingJob.failed_count}].map(item=><div key={item.label} className="p-3"><p className="text-xs text-gray-500">{item.label}</p><p className="mt-1 text-lg font-semibold text-brand-900">{item.value.toLocaleString()}</p></div>)}</div></div>}<div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 bg-gray-50/60 px-5 py-3">{viewingJob&&viewingJob.failed_count>0&&<Button variant="outline" className={listingButton} onClick={()=>handleDownloadErrors(viewingJob)}>Download errors</Button>}{viewingJob&&<Button className={`${listingButton} bg-brand-800 text-white`} onClick={()=>{handleReRun(viewingJob);setViewingJob(null);}}>Re-run import</Button>}<Button variant="outline" className={listingButton} onClick={()=>setViewingJob(null)}>Close</Button></div></DialogContent></Dialog>
       </div>
     </div>
-  );
+  ;
 };
 
 export default EmployeeBulkImportPage;

@@ -41,7 +41,7 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   {
     id: "security",
-    label: "Security Dashboard",
+    label: "Dashboard",
     icon: ShieldCheck,
     href: "/connect-central/security",
   },
@@ -138,7 +138,7 @@ export default function CCNav() {
           const active = isGroupActive(item);
 
           if (!item.children) {
-            // Leaf item (Security Dashboard)
+            // Leaf item (Dashboard)
             return (
               <Link
                 key={item.id}
