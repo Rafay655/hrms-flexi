@@ -75,10 +75,12 @@ export type OwnSession = {
 };
 
 /** GET /api/v1/connect-central/sessions/active — own active sessions */
-export async function getMyActiveSessions(): Promise<OwnSession[]> {
+export async function getMyActiveSessions(signal?: AbortSignal): Promise<OwnSession[]> {
   const { data } = await api.get<{ success: boolean; data: OwnSession[] }>(
-    "/connect-central/sessions/active"
+    "/connect-central/sessions/active", {signal}
   );
+  if (data.success === false) throw data;
+  if (!Array.isArray(data.data)) throw new Error("Active sessions could not be read. Please retry.");
   return data.data;
 }
 
@@ -110,7 +112,8 @@ export type CompanySession = {
 
 /** GET /api/v1/connect-central/company-sessions — company-wide active sessions */
 export async function getCompanySessions(
-  filters: CompanySessionFilters = {}
+  filters: CompanySessionFilters = {},
+  signal?: AbortSignal
 ): Promise<CompanySessionsPage> {
   // CompanySessionController::index() returns
   // success(CompanySessionResource::collection($paginator)). Because ApiResponse wraps
@@ -119,8 +122,9 @@ export async function getCompanySessions(
   // (it maps over the result), so extract the array here; tolerate a plain array too
   // in case the envelope shape changes.
   const { data } = await api.get("/connect-central/company-sessions", {
-    params: filters,
+    params: filters, signal,
   });
+  if (data.success === false) throw data;
   const payload = data.data;
   const rows = Array.isArray(payload) ? payload : payload?.data;
   const meta = data.meta ?? payload?.meta;

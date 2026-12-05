@@ -1,0 +1,11 @@
+import {afterEach,expect,it,vi} from "vitest";
+import {cleanup,fireEvent,render,screen} from "@testing-library/react";
+import type {ReactNode} from "react";
+import NotificationBell from "./AnnouncementBell";
+const mock=vi.hoisted(()=>({push:vi.fn(),refetch:vi.fn()}));
+vi.mock("next/navigation",()=>({useRouter:()=>({push:mock.push})}));
+vi.mock("@tanstack/react-query",()=>({useQuery:()=>({data:[{id:1,uuid:"n1",title:"Sample notification",body:"Sample text",is_read:false,created_at:"2026-12-05T10:00:00Z",category:"general",action_url:"/another-page"}],refetch:mock.refetch})}));
+vi.mock("@/components/ui/dropdown-menu",()=>{const Box=({children}:{children:ReactNode})=><div>{children}</div>;return {DropdownMenu:Box,DropdownMenuContent:Box,DropdownMenuTrigger:Box};});
+afterEach(()=>{cleanup();vi.clearAllMocks();});
+it.each(["View all","View all notifications"])("opens Notify Pro Inbox from %s",label=>{render(<NotificationBell/>);fireEvent.click(screen.getByRole("button",{name:label}));expect(mock.push).toHaveBeenCalledWith("/notify-pro/inbox");});
+it("keeps individual notification clicks from navigating",()=>{render(<NotificationBell/>);fireEvent.click(screen.getByText("Sample notification"));expect(mock.push).not.toHaveBeenCalled();});

@@ -1,5 +1,6 @@
 /* Shared screen-table presentation. Data, column widths and text alignment stay owned by each table. */
 :root {
+  --ui-control-size: 0.8125rem;
   --data-table-body-size: 0.875rem;
   --data-table-detail-size: 0.75rem;
   --data-table-cell-x: 1rem;

@@ -81,10 +81,12 @@ export type ConnectionTestResult = {
 // ── API functions ─────────────────────────────────────────────────────────────
 
 /** GET /api/v1/connect-central/oauth */
-export async function getOAuthConfigs(): Promise<OAuthConfig[]> {
+export async function getOAuthConfigs(signal?: AbortSignal): Promise<OAuthConfig[]> {
   const { data } = await api.get<{ success: boolean; data: OAuthConfig[] }>(
-    "/connect-central/oauth"
+    "/connect-central/oauth", {signal}
   );
+  if (data.success === false) throw data;
+  if (!Array.isArray(data.data)) throw new Error("Sign-in providers could not be read.");
   return data.data;
 }
 
@@ -155,7 +157,7 @@ export type LdapSyncStatus = {
 };
 
 /** GET /api/v1/connect-central/oauth/{uuid}/sync-status — LDAP only */
-export async function syncStatusLdap(uuid: string): Promise<LdapSyncStatus> {
+export async function syncStatusLdap(uuid: string, signal?: AbortSignal): Promise<LdapSyncStatus> {
   // Preserve the worker's recorded state; a timestamp alone is not proof of completion.
   const { data } = await api.get<{
     success: boolean;
@@ -165,7 +167,7 @@ export async function syncStatusLdap(uuid: string): Promise<LdapSyncStatus> {
       users_synced: number;
       error: string | null;
     };
-  }>(`/connect-central/oauth/${uuid}/sync-status`);
+  }>(`/connect-central/oauth/${uuid}/sync-status`, {signal});
 
   const d = data.data;
   return {

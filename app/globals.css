@@ -17,6 +17,7 @@
   --popover-foreground: oklch(0.145 0 0);
 
   /* ✅ FLEXI OFFICIAL BRAND PALETTE */
+  --brand-contrast: #ffffff;
   --brand-900: #1E1A3A;   /* deepest purple — shadows, overlays */
   --brand-800: #322E53;   /* Flexi dark purple — PRIMARY brand color */
   --brand-700: #49426E;   /* Flexi mid purple — active states, hover */
@@ -54,6 +55,7 @@
   --accent-foreground: var(--brand-900);
 
   --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: #ffffff;
 
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
@@ -157,6 +159,7 @@
   --color-border: var(--border);
 
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
 
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
@@ -178,6 +181,7 @@
 
   /* ✅ Full palette exposed as Tailwind utilities */
   /* Usage: bg-brand-900, text-brand-500, border-brand-300, etc. */
+  --color-brand-contrast: var(--brand-contrast);
   --color-brand-900: var(--brand-900); /* #1E1A3A - deepest purple   */
   --color-brand-800: var(--brand-800); /* #322E53 - Flexi dark purple*/
   --color-brand-700: var(--brand-700); /* #49426E - Flexi mid purple */

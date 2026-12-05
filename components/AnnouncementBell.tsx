@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import {useRouter} from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import toast from "react-hot-toast";
@@ -71,6 +72,7 @@ const fetchInbox = async (): Promise<Notification[]> => {
 // instance and keeps a single source of truth for the connection.
 
 export default function NotificationBell() {
+  const router=useRouter();
   const [open, setOpen] = useState(false);
 
   const {
@@ -158,6 +160,7 @@ export default function NotificationBell() {
 
   const handleViewAll = () => {
     setOpen(false);
+    router.push("/notify-pro/inbox");
   };
 
   const BellIcon = unreadCount > 0 ? BellDot : Bell;

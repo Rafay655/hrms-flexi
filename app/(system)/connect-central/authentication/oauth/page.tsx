@@ -28,35 +28,31 @@
 import { showApiError } from "@/lib/error-toast";
 import React, { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion, AnimatePresence }                from "framer-motion";
+import { motion, AnimatePresence, MotionConfig, useReducedMotion }                from "framer-motion";
 import {
   Globe,
   Plus,
-  Star,
   CheckCircle2,
   AlertTriangle,
   XCircle,
   Circle,
   RefreshCw,
   PlayCircle,
-  Loader2,
   Eye,
   EyeOff,
   Copy,
   Check,
-  Trash2,
-  Zap,
-  Clock,
-  TrendingUp,
-  ShieldCheck,
   Server,
   Activity,
-  Settings2,
-  BookOpen,
   Unplug,
-  ChevronRight,
-  Wifi,
 } from "lucide-react";
+import {parseApiError} from "@/lib/api-error";
+import {useAppSelector} from "@/store/hooks";
+import {AppLoader} from "@/components/ui/app-loader";
+import {ListingPage,ListingToolbar,ListingTable,ListingPagination,ListingActions,listingButton} from "@/components/shared/listing-ui";
+import SearchableSelect from "@/components/ui/searchable-select";
+import {Popover,PopoverContent,PopoverTrigger} from "@/components/ui/popover";
+import {SlidersHorizontal,ChevronDown} from "lucide-react";
 import { Button }   from "@/components/ui/button";
 import { Input }    from "@/components/ui/input";
 import { Label }    from "@/components/ui/label";
@@ -93,10 +89,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Tooltip,
-  TooltipContent,
   TooltipProvider,
-  TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { toast } from "react-hot-toast";
 import type {
@@ -119,7 +112,7 @@ import {
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
 
-const CC_ACCENT = "#6366F1";
+const CC_ACCENT = "var(--primary)";
 
 // ── Extended types ─────────────────────────────────────────────────────────────
 
@@ -140,33 +133,26 @@ type OAuthConfigEx = OAuthConfig & {
 type ProviderMeta = { letter: string; color: string; bg: string; fullName: string };
 
 const PROVIDER_META: Record<string, ProviderMeta> = {
-  google:    { letter: "G", color: "#EA4335", bg: "#FEE2E2", fullName: "Google Workspace"    },
-  microsoft: { letter: "M", color: "#0078D4", bg: "#DBEAFE", fullName: "Azure Active Directory" },
-  okta:      { letter: "O", color: "#007DC1", bg: "#E0F2FE", fullName: "Okta SSO"            },
-  ldap:      { letter: "L", color: "#059669", bg: "#D1FAE5", fullName: "LDAP Directory"      },
-  saml:      { letter: "S", color: "#7C3AED", bg: "#EDE9FE", fullName: "SAML 2.0"            },
-  custom:    { letter: "C", color: "#6B7280", bg: "#F3F4F6", fullName: "Custom OAuth 2.0"    },
+  google:    { letter: "G", color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", fullName: "Google Workspace"    },
+  microsoft: { letter: "M", color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", fullName: "Azure Active Directory" },
+  okta:      { letter: "O", color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", fullName: "Okta SSO"            },
+  ldap:      { letter: "L", color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", fullName: "LDAP Directory"      },
+  saml:      { letter: "S", color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", fullName: "SAML 2.0"            },
+  custom:    { letter: "C", color: "var(--muted-foreground)", bg: "var(--muted)", fullName: "Custom OAuth 2.0"    },
 };
 
 // ── Status config ──────────────────────────────────────────────────────────────
 
 const STATUS_CFG: Record<ProviderStatus, { label: string; bg: string; text: string; Icon: React.ElementType }> = {
-  connected:      { label: "Connected",      bg: "#D1FAE5", text: "#065F46", Icon: CheckCircle2  },
-  sync_warning:   { label: "Sync Warning",   bg: "#FEF3C7", text: "#92400E", Icon: AlertTriangle  },
-  needs_review:   { label: "Needs Review",   bg: "#FEE2E2", text: "#991B1B", Icon: XCircle        },
-  not_configured: { label: "Not Configured", bg: "#F3F4F6", text: "#6B7280", Icon: Circle         },
+  connected:      { label: "Active",      bg: "color-mix(in srgb, var(--primary) 7%, transparent)", text: "var(--primary)", Icon: CheckCircle2  },
+  sync_warning:   { label: "Sync Warning",   bg: "color-mix(in srgb, var(--accent) 20%, transparent)", text: "var(--accent-foreground)", Icon: AlertTriangle  },
+  needs_review:   { label: "Inactive",   bg: "color-mix(in srgb, var(--destructive) 6%, transparent)", text: "var(--destructive)", Icon: XCircle        },
+  not_configured: { label: "Inactive", bg: "var(--muted)", text: "var(--muted-foreground)", Icon: Circle         },
 };
 
 // ── API → UI mappers ─────────────────────────────────────────────────────────
 
-function deriveStatus(c: OAuthConfig): ProviderStatus {
-  if (c.is_active) return "connected";
-  const configured =
-    c.provider === "ldap" ? !!c.ldap_base_dn
-    : c.provider === "saml" ? !!c.saml_idp_metadata_url
-    : !!c.client_id;
-  return configured ? "needs_review" : "not_configured";
-}
+function deriveStatus(c:OAuthConfig):ProviderStatus{return c.is_active?"connected":"needs_review";}
 
 /** Map a server OAuthConfig into the UI-extended shape the cards/panels consume.
  *  The API returns null for unset URLs; coerce to "" so the string-typed UI is safe.
@@ -208,26 +194,6 @@ function toUpdatePayload(c: Partial<OAuthConfigEx>): UpdateOAuthConfigPayload {
 
 // ── Spark bar (inline, no Recharts) ───────────────────────────────────────────
 
-function SparkBar({ data, color = "#F59E0B" }: { data: number[]; color?: string }) {
-  const max = Math.max(...data, 1);
-  return (
-    <div className="flex items-end gap-px h-6" aria-hidden>
-      {data.map((v, i) => (
-        <div
-          key={i}
-          className="flex-1 rounded-sm min-h-[3px] transition-all"
-          style={{
-            height:          `${Math.max((v / max) * 100, 8)}%`,
-            backgroundColor: v > 0 ? color : "#E5E7EB",
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-// ── Copy-field row ─────────────────────────────────────────────────────────────
-
 function CopyRow({
   label,
   value,
@@ -254,20 +220,20 @@ function CopyRow({
 
   return (
     <div className="space-y-1">
-      <Label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+      <Label className="text-xs font-medium text-foreground">
         {label}
       </Label>
       <div className="flex items-center gap-2">
         <div
-          className="flex-1 px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-xs truncate"
+          className="flex-1 px-3 py-2 rounded-lg border border-border bg-muted/40 text-xs truncate"
           style={{ fontFamily: mono ? "monospace" : undefined }}
         >
-          {display || <span className="text-gray-400 italic">Not set</span>}
+          {display || <span className="text-muted-foreground italic">Not set</span>}
         </div>
         {masked && (
           <button
             onClick={() => setShown((v) => !v)}
-            className="h-8 w-8 rounded-lg border border-gray-200 flex items-center justify-center hover:bg-gray-100 text-gray-500 transition-colors"
+            className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-muted-foreground transition-colors"
             title={shown ? "Hide" : "Reveal"}
           >
             {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -276,11 +242,11 @@ function CopyRow({
         <button
           onClick={handleCopy}
           disabled={!value}
-          className="h-8 w-8 rounded-lg border border-gray-200 flex items-center justify-center hover:bg-gray-100 text-gray-500 transition-colors disabled:opacity-40"
+          className="h-8 w-8 rounded-lg border border-border flex items-center justify-center hover:bg-muted text-muted-foreground transition-colors disabled:opacity-40"
           title="Copy"
         >
           {copied ? (
-            <Check className="h-3.5 w-3.5 text-emerald-500" />
+            <Check className="h-3.5 w-3.5 text-primary" />
           ) : (
             <Copy className="h-3.5 w-3.5" />
           )}
@@ -298,7 +264,7 @@ function ProviderIcon({ provider, size = "md" }: { provider: string; size?: "sm"
 
   return (
     <div
-      className={`${dims[size]} rounded-xl flex items-center justify-center font-bold shrink-0`}
+      className={`${dims[size]} rounded-md flex items-center justify-center font-bold shrink-0`}
       style={{ backgroundColor: meta.bg, color: meta.color }}
     >
       {meta.letter}
@@ -313,7 +279,7 @@ function StatusBadge({ status }: { status: ProviderStatus }) {
   const Icon = cfg.Icon;
   return (
     <span
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold"
       style={{ backgroundColor: cfg.bg, color: cfg.text }}
     >
       <Icon className="h-2.5 w-2.5" />
@@ -324,222 +290,10 @@ function StatusBadge({ status }: { status: ProviderStatus }) {
 
 // ── OAuthProviderCard ──────────────────────────────────────────────────────────
 
-function OAuthProviderCard({
-  config,
-  isSelected,
-  onSelect,
-  onTest,
-  onActivate,
-  isTesting,
-  testPassed,
-  isActivating,
-}: {
-  config:      OAuthConfigEx;
-  isSelected:  boolean;
-  onSelect:    (uuid: string) => void;
-  onTest:      (uuid: string) => void;
-  onActivate:  (uuid: string) => void;
-  isTesting:   boolean;
-  testPassed:  boolean;
-  isActivating: boolean;
-}) {
-  const meta = PROVIDER_META[config.provider] ?? PROVIDER_META.custom;
-
-  return (
-    <motion.div
-      layout
-      onClick={() => onSelect(config.uuid)}
-      className="min-w-[190px] flex-shrink-0 rounded-2xl border-2 p-4 cursor-pointer transition-all"
-      style={{
-        borderColor:     isSelected ? CC_ACCENT : "#E5E7EB",
-        backgroundColor: isSelected ? "#F5F3FF" : "#fff",
-        boxShadow:       isSelected ? `0 0 0 1px ${CC_ACCENT}20, 0 4px 12px ${CC_ACCENT}15` : undefined,
-      }}
-      whileHover={{ scale: 1.015 }}
-      transition={{ type: "spring", stiffness: 400, damping: 30 }}
-    >
-      {/* Header row */}
-      <div className="flex items-start justify-between mb-3">
-        <ProviderIcon provider={config.provider} />
-        <div className="flex items-center gap-1">
-          {config.is_default && (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Star
-                    className="h-4 w-4"
-                    style={{ color: "#F59E0B", fill: "#F59E0B" }}
-                  />
-                </TooltipTrigger>
-                <TooltipContent>Primary provider</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )}
-        </div>
-      </div>
-
-      {/* Name + status */}
-      <p className="text-sm font-semibold text-gray-900 truncate mb-1">
-        {config.display_name}
-      </p>
-      <p className="text-[10px] text-gray-400 capitalize mb-2">{meta.fullName}</p>
-      <StatusBadge status={config.status} />
-
-      {/* Actions */}
-      <div className="flex gap-1.5 mt-3" onClick={(e) => e.stopPropagation()}>
-        <button
-          className="flex-1 text-[11px] font-medium py-1.5 rounded-lg border border-gray-200 flex items-center justify-center gap-1 hover:bg-gray-50 transition-colors disabled:opacity-50"
-          onClick={() => onTest(config.uuid)}
-          disabled={isTesting}
-          title="Test connection"
-        >
-          {isTesting ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : testPassed ? (
-            <Check className="h-3 w-3 text-emerald-500" />
-          ) : (
-            <PlayCircle className="h-3 w-3" />
-          )}
-          {isTesting ? "…" : testPassed ? "OK" : "Test"}
-        </button>
-
-        {!config.is_active && (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  className="flex-1 text-[11px] font-medium py-1.5 rounded-lg flex items-center justify-center gap-1 transition-colors disabled:opacity-40"
-                  style={
-                    testPassed
-                      ? { backgroundColor: "#10B981", color: "#fff" }
-                      : { backgroundColor: "#F3F4F6", color: "#9CA3AF" }
-                  }
-                  onClick={() => testPassed && onActivate(config.uuid)}
-                  disabled={!testPassed || isActivating}
-                  title={testPassed ? "Activate provider" : "Run a test first"}
-                >
-                  {isActivating ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Zap className="h-3 w-3" />
-                  )}
-                  Activate
-                </button>
-              </TooltipTrigger>
-              {!testPassed && (
-                <TooltipContent>Test connection first</TooltipContent>
-              )}
-            </Tooltip>
-          </TooltipProvider>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
-// ── ConnectionHealthPanel ─────────────────────────────────────────────────────
-
-function deriveHealthMetrics(cfg: OAuthConfigEx) {
-  return { lastSync: cfg.lastSync ?? "Not recorded", successRate: "Not measured",
-    uptime: "Not measured", failedThisWeek: "Not recorded" };
-}
-
-function HealthMetricRow({
-  icon: Icon,
-  iconColor,
-  iconBg,
-  label,
-  value,
-  extra,
-}: {
-  icon:      React.ElementType;
-  iconColor: string;
-  iconBg:    string;
-  label:     string;
-  value:     string;
-  extra?:    React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3 py-2.5 border-b border-gray-50 last:border-0">
-      <div
-        className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0"
-        style={{ backgroundColor: iconBg }}
-      >
-        <Icon className="h-3.5 w-3.5" style={{ color: iconColor }} />
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-[11px] text-gray-400">{label}</p>
-        <p className="text-sm font-semibold text-gray-900">{value}</p>
-      </div>
-      {extra && <div className="shrink-0">{extra}</div>}
-    </div>
-  );
-}
-
-function ConnectionHealthPanel({ config }: { config: OAuthConfigEx }) {
-  const m = deriveHealthMetrics(config);
-  const meta = PROVIDER_META[config.provider] ?? PROVIDER_META.custom;
-
-  return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 h-fit">
-      {/* Panel title */}
-      <div className="mb-4">
-        <p className="text-sm font-semibold text-gray-900">Connection Health</p>
-        <p className="text-[11px] text-gray-400 mt-0.5">{config.display_name}</p>
-      </div>
-
-      {/* Provider uptime chip */}
-      <div
-        className="rounded-xl px-3 py-2.5 mb-4 flex items-center gap-2"
-        style={{ backgroundColor: `${meta.bg}80` }}
-      >
-        <div
-          className="h-2 w-2 rounded-full"
-          style={{
-            backgroundColor: config.status === "connected" ? "#10B981" : "#F59E0B",
-            boxShadow:       `0 0 6px ${config.status === "connected" ? "#10B981" : "#F59E0B"}`,
-          }}
-        />
-        <span className="text-xs font-medium" style={{ color: meta.color }}>
-          {config.status === "connected" ? "Provider enabled" : "Provider not enabled"}
-        </span>
-      </div>
-
-      {/* Metrics */}
-      <div className="space-y-0">
-        <HealthMetricRow
-          icon={Clock}
-          iconColor="#059669" iconBg="#D1FAE5"
-          label="Last Sync" value={m.lastSync}
-        />
-        <HealthMetricRow
-          icon={TrendingUp}
-          iconColor="#0078D4" iconBg="#DBEAFE"
-          label="Success Rate" value={m.successRate}
-        />
-        <HealthMetricRow
-          icon={AlertTriangle}
-          iconColor="#D97706" iconBg="#FEF3C7"
-          label="Failed Attempts" value={m.failedThisWeek}
-        />
-        <HealthMetricRow
-          icon={ShieldCheck}
-          iconColor="#7C3AED" iconBg="#EDE9FE"
-          label="Provider Uptime" value={m.uptime}
-        />
-      </div>
-
-      {/* Synced users */}
-      {(config.syncedUsers ?? 0) > 0 && (
-        <div className="mt-4 pt-3 border-t border-gray-100">
-          <p className="text-[11px] text-gray-400 mb-1">Users synced</p>
-          <p className="text-2xl font-bold text-gray-900">
-            {config.syncedUsers?.toLocaleString()}
-          </p>
-        </div>
-      )}
-    </div>
-  );
+function ConnectionHealthPanel({config}:{config:OAuthConfigEx}){
+ const timezone=useAppSelector(state=>state.auth.company?.timezone)||"Asia/Karachi";
+ function date(value:string|undefined){if(!value)return "Not recorded";try{return new Intl.DateTimeFormat("en-GB",{timeZone:timezone,dateStyle:"medium",timeStyle:"short"}).format(new Date(value));}catch{return "Not recorded";}}
+ return <section className="h-fit rounded-lg border border-primary/10 bg-gradient-to-br from-card to-primary/5 p-5 shadow-sm"><div className="mb-5 flex items-center gap-3"><ProviderIcon provider={config.provider}/><div><h3 className="text-sm font-semibold text-brand-900">Provider overview</h3><p className="mt-1 text-xs text-muted-foreground">Saved configuration, not live uptime.</p></div></div><dl className="divide-y divide-border/60">{[{label:"Provider",value:PROVIDER_META[config.provider]?.fullName??config.provider},{label:"Status",value:config.is_active?"Active":"Inactive"},{label:"Default provider",value:config.is_default?"Yes":"No"},...(config.provider==="ldap"?[{label:"Last recorded sync",value:date(config.lastSync)},{label:"Users synced",value:config.last_synced_users==null?"Not recorded":String(config.last_synced_users)}]:[])].map(item=><div key={item.label} className="space-y-1 py-3"><dt className="text-xs text-muted-foreground">{item.label}</dt><dd className="break-words text-[13px] font-medium text-brand-900">{item.value}</dd></div>)}</dl></section>;
 }
 
 // ── ProviderDetailPanel ────────────────────────────────────────────────────────
@@ -548,7 +302,7 @@ type ProviderDetailPanelProps = {
   config:      OAuthConfigEx;
   onDisconnect: (uuid: string) => void;
   onSyncNow:   (uuid: string) => void;
-  onSave:      (uuid: string, changes: Partial<OAuthConfigEx>) => void;
+  onSave:      (uuid: string, changes: Partial<OAuthConfigEx>) => Promise<void>;
   isSyncing:   boolean;
   isSaving:    boolean;
 };
@@ -562,12 +316,14 @@ function ProviderDetailPanel({
   isSaving,
 }: ProviderDetailPanelProps) {
   // Local editable state — reset via key={config.uuid} on parent
+  const [saveFailure,setSaveFailure]=useState<string|null>(null);
   const [dirty, setDirty] = useState<Partial<OAuthConfigEx>>({});
   const local = { ...config, ...dirty };
   const isDirty = Object.keys(dirty).length > 0;
 
   const patch = useCallback(
     <K extends keyof OAuthConfigEx>(k: K, v: OAuthConfigEx[K]) => {
+      setSaveFailure(null);
       setDirty((d) => ({ ...d, [k]: v }));
     },
     [],
@@ -581,31 +337,31 @@ function ProviderDetailPanel({
       initial={{ opacity: 0, x: 16 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 16 }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className="bg-white rounded-2xl border border-gray-100 shadow-sm flex flex-col"
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      className="bg-card rounded-lg border border-border shadow-sm flex flex-col"
     >
       {/* ── Panel header ──────────────────────────────────────────────────── */}
       <div
-        className="flex items-center gap-3 p-5 border-b border-gray-100 rounded-t-2xl"
-        style={{ backgroundColor: `${meta.bg}50` }}
+        className="flex items-center gap-3 p-5 border-b border-border rounded-t-2xl"
+        style={{ backgroundColor: meta.bg }}
       >
         <ProviderIcon provider={config.provider} />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-gray-900 truncate">{config.display_name}</p>
-          <p className="text-[11px] text-gray-500 capitalize">{meta.fullName}</p>
+          <p className="text-sm font-bold text-brand-900 truncate">{config.display_name}</p>
+          <p className="text-xs text-muted-foreground capitalize">{meta.fullName}</p>
         </div>
         <StatusBadge status={config.status} />
       </div>
 
       {/* ── Scrollable body ────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5">
+      <fieldset disabled={isSaving} className="min-w-0 flex-1 overflow-y-auto border-0 p-5 space-y-5">
 
         {/* Display name */}
         <div className="space-y-1.5">
-          <Label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+          <Label className="text-xs font-medium text-foreground">
             Display Name
           </Label>
-          <Input
+          <Input aria-label="Display Name"
             value={local.display_name}
             onChange={(e) => patch("display_name", e.target.value)}
             className="h-9 text-sm"
@@ -630,15 +386,15 @@ function ProviderDetailPanel({
             {/* Scopes */}
             {local.scopes && local.scopes.length > 0 && (
               <div className="space-y-1.5">
-                <Label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+                <Label className="text-xs font-medium text-foreground">
                   Scopes
                 </Label>
                 <div className="flex flex-wrap gap-1.5">
                   {local.scopes.map((s) => (
                     <span
                       key={s}
-                      className="px-2.5 py-0.5 rounded-full text-[11px] font-medium"
-                      style={{ backgroundColor: "#EEF2FF", color: CC_ACCENT }}
+                      className="px-2.5 py-0.5 rounded-full text-xs font-medium"
+                      style={{ backgroundColor: "color-mix(in srgb, var(--primary) 7%, transparent)", color: CC_ACCENT }}
                     >
                       {s}
                     </span>
@@ -652,14 +408,14 @@ function ProviderDetailPanel({
         {/* LDAP-specific fields */}
         {isLdap && (
           <div className="space-y-3">
-            <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1.5">
+            <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
               <Server className="h-3.5 w-3.5" /> LDAP Configuration
             </p>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-[11px] text-gray-500">Host</Label>
-                <Input
+                <Label className="text-xs text-muted-foreground">Host</Label>
+                <Input aria-label="Ldap Host"
                   value={local.ldap_host ?? ""}
                   onChange={(e) => patch("ldap_host", e.target.value)}
                   className="h-8 text-xs font-mono"
@@ -667,8 +423,8 @@ function ProviderDetailPanel({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-[11px] text-gray-500">Port</Label>
-                <Input
+                <Label className="text-xs text-muted-foreground">Port</Label>
+                <Input aria-label="Ldap Port"
                   type="number"
                   value={local.ldap_port ?? 389}
                   onChange={(e) => patch("ldap_port", Number(e.target.value))}
@@ -678,8 +434,8 @@ function ProviderDetailPanel({
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-[11px] text-gray-500">Base DN</Label>
-              <Input
+              <Label className="text-xs text-muted-foreground">Base DN</Label>
+              <Input aria-label="Ldap Base Dn"
                 value={local.ldap_base_dn ?? ""}
                 onChange={(e) => patch("ldap_base_dn", e.target.value)}
                 className="h-8 text-xs font-mono"
@@ -688,8 +444,8 @@ function ProviderDetailPanel({
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-[11px] text-gray-500">Bind DN</Label>
-              <Input
+              <Label className="text-xs text-muted-foreground">Bind DN</Label>
+              <Input aria-label="Ldap Bind Dn"
                 value={local.ldap_bind_dn ?? ""}
                 onChange={(e) => patch("ldap_bind_dn", e.target.value)}
                 className="h-8 text-xs font-mono"
@@ -703,21 +459,21 @@ function ProviderDetailPanel({
                 onCheckedChange={(v) => patch("ldap_use_tls", v)}
                 size="sm"
               />
-              <Label className="text-sm text-gray-700 cursor-pointer">
+              <Label className="text-sm text-foreground cursor-pointer">
                 Use TLS / LDAPS
               </Label>
             </div>
           </div>
         )}
 
-        <p className="text-xs text-gray-500">Group mapping and just-in-time provisioning are not supported by this screen.</p>
+        <p className="text-xs text-muted-foreground">Group mapping and just-in-time provisioning are not supported by this screen.</p>
 
         {/* Active status */}
-        <div className="flex items-start justify-between gap-3 pt-1 border-t border-gray-100">
+        <div className="flex items-start justify-between gap-3 pt-1 border-t border-border">
           <div>
-            <p className="text-sm text-gray-800 font-medium">Provider Active</p>
-            <p className="text-[11px] text-gray-400">
-              To enable, test and activate the saved configuration from its provider card.
+            <p className="text-sm text-foreground font-medium">Provider Active</p>
+            <p className="text-xs text-muted-foreground">
+              To enable, test and activate the saved configuration from its action menu.
             </p>
           </div>
           <Switch
@@ -727,10 +483,11 @@ function ProviderDetailPanel({
             size="sm"
           />
         </div>
-      </div>
+      </fieldset>
 
+      {saveFailure&&<p role="alert" className="mx-5 mb-3 rounded-sm border border-destructive/25 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">{saveFailure}</p>}
       {/* ── Footer actions ─────────────────────────────────────────────────── */}
-      <div className="p-5 border-t border-gray-100 flex flex-wrap gap-2">
+      <div className="p-5 border-t border-border flex flex-wrap gap-2">
         {isLdap && (
           <Button
             size="sm"
@@ -740,7 +497,7 @@ function ProviderDetailPanel({
             disabled={isSyncing}
           >
             {isSyncing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/>
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
@@ -751,7 +508,7 @@ function ProviderDetailPanel({
         <Button
           size="sm"
           variant="outline"
-          className="text-xs gap-1.5 text-red-600 border-red-200 hover:bg-red-50"
+          className="text-xs gap-1.5 text-destructive border-destructive/25 hover:bg-destructive/5"
           onClick={() => onDisconnect(config.uuid)}
         >
           <Unplug className="h-3.5 w-3.5" />
@@ -762,14 +519,14 @@ function ProviderDetailPanel({
           size="sm"
           className="ml-auto text-xs gap-1.5"
           style={{
-            backgroundColor: isDirty ? CC_ACCENT : "#E5E7EB",
-            color:           isDirty ? "#fff" : "#9CA3AF",
+            backgroundColor: isDirty ? CC_ACCENT : "var(--border)",
+            color:           isDirty ? "var(--primary-foreground)" : "var(--muted-foreground)",
             cursor:          isDirty ? "pointer" : "not-allowed",
           }}
           disabled={!isDirty || isSaving}
-          onClick={() => onSave(config.uuid, dirty)}
+          onClick={async()=>{setSaveFailure(null);try{await onSave(config.uuid,dirty);setDirty({});}catch(error){setSaveFailure(parseApiError(error).message);}}}
         >
-          {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+          {isSaving ? <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/> : <Check className="h-3.5 w-3.5" />}
           Save Configuration
         </Button>
       </div>
@@ -820,16 +577,19 @@ function AddProviderModal({
 }: {
   open:         boolean;
   onOpenChange: (v: boolean) => void;
-  onAdd:        (payload: CreateOAuthConfigPayload) => void;
+  onAdd:        (payload: CreateOAuthConfigPayload) => Promise<void>;
 }) {
   const [form,       setForm]       = useState<AddFormState>(EMPTY_FORM);
   const [testing,    setTesting]    = useState(false);
   const [testPassed, setTestPassed] = useState(false);
   const [testError,  setTestError]  = useState<string | null>(null);
   const [showPwd,    setShowPwd]    = useState(false);
+  const [saveFailure,setSaveFailure]=useState<string|null>(null);
   const [saving,     setSaving]     = useState(false);
 
   const resetAndClose = () => {
+    if(saving)return;
+    setSaveFailure(null);
     setForm(EMPTY_FORM);
     setTesting(false);
     setTestPassed(false);
@@ -842,6 +602,7 @@ function AddProviderModal({
     setForm((f) => ({ ...f, [k]: v }));
     setTestPassed(false); // reset test when form changes
     setTestError(null);
+    setSaveFailure(null);
   };
 
   const handleTest = async () => {
@@ -859,13 +620,14 @@ function AddProviderModal({
     if (valid) {
       setTestPassed(true);
     } else {
-      setTestError("Complete the required fields before saving. Test the saved provider from its card.");
+      setTestError("Complete the required fields before saving. Test the saved provider from its action menu.");
     }
     setTesting(false);
   };
 
-  const handleSave = () => {
-    if (!form.provider) return;
+  const handleSave = async () => {
+    if (!form.provider||saving) return;
+    setSaving(true);setSaveFailure(null);
     const provider = form.provider as OAuthProvider;
     const meta = PROVIDER_META[provider];
 
@@ -889,8 +651,7 @@ function AddProviderModal({
     if (provider === "ldap")        payload.ldap_use_tls          = form.ldap_use_tls;
     if (form.saml_idp_metadata_url) payload.saml_idp_metadata_url = form.saml_idp_metadata_url;
 
-    onAdd(payload);
-    resetAndClose();
+    try{await onAdd(payload);setForm(EMPTY_FORM);setTestPassed(false);setTestError(null);onOpenChange(false);}catch(error){setSaveFailure(parseApiError(error).message);}finally{setSaving(false);}
   };
 
   const isLdap  = form.provider === "ldap";
@@ -904,7 +665,7 @@ function AddProviderModal({
 
   return (
     <Dialog open={open} onOpenChange={resetAndClose}>
-      <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-full max-h-[90dvh] overflow-y-auto rounded-sm border-border bg-background p-5 font-sidebar sm:max-w-2xl sm:p-6 [&[data-state]]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Globe className="h-5 w-5" style={{ color: CC_ACCENT }} />
@@ -915,10 +676,10 @@ function AddProviderModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-2">
+        <fieldset disabled={saving} className="min-w-0 space-y-5 border-0 py-2">
           {/* ── Step 1: Provider type ───────────────────────────────────── */}
           <div>
-            <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 block">
+            <Label className="text-xs font-medium text-foreground mb-3 block">
               Provider Type
             </Label>
             <div className="grid grid-cols-3 gap-2">
@@ -928,16 +689,16 @@ function AddProviderModal({
                   <button
                     key={p}
                     onClick={() => patchForm("provider", p)}
-                    className="p-3 rounded-xl border-2 flex flex-col items-center gap-2 transition-all hover:border-gray-300"
+                    className="p-3 rounded-md border-2 flex flex-col items-center gap-2 transition-colors hover:bg-primary/5 hover:border-primary/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     style={{
-                      borderColor:     form.provider === p ? CC_ACCENT : "#E5E7EB",
-                      backgroundColor: form.provider === p ? "#F5F3FF" : "#fff",
+                      borderColor:     form.provider === p ? CC_ACCENT : "var(--border)",
+                      backgroundColor: form.provider === p ? "var(--muted)" : "var(--primary-foreground)",
                     }}
                   >
                     <ProviderIcon provider={p} size="sm" />
                     <span
-                      className="text-[11px] font-medium"
-                      style={{ color: form.provider === p ? CC_ACCENT : "#374151" }}
+                      className="text-xs font-medium"
+                      style={{ color: form.provider === p ? CC_ACCENT : "var(--foreground)" }}
                     >
                       {meta.fullName.split(" ")[0]}
                     </span>
@@ -957,7 +718,7 @@ function AddProviderModal({
               {/* Display name */}
               <div className="space-y-1.5">
                 <Label htmlFor="dn" className="text-sm">Display Name</Label>
-                <Input
+                <Input aria-label="Display Name"
                   id="dn"
                   placeholder={PROVIDER_META[form.provider].fullName}
                   value={form.display_name}
@@ -969,8 +730,8 @@ function AddProviderModal({
               {isOAuth && (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor="cid" className="text-sm">Client ID <span className="text-red-500">*</span></Label>
-                    <Input
+                    <Label htmlFor="cid" className="text-sm">Client ID <span className="text-destructive">*</span></Label>
+                    <Input aria-label="Client Id"
                       id="cid"
                       value={form.client_id}
                       onChange={(e) => patchForm("client_id", e.target.value)}
@@ -981,7 +742,7 @@ function AddProviderModal({
                   <div className="space-y-1.5">
                     <Label htmlFor="csec" className="text-sm">Client Secret</Label>
                     <div className="relative">
-                      <Input
+                      <Input aria-label="Client Secret"
                         id="csec"
                         type={showPwd ? "text" : "password"}
                         value={form.client_secret}
@@ -991,7 +752,7 @@ function AddProviderModal({
                       />
                       <button
                         type="button"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
                         onClick={() => setShowPwd((v) => !v)}
                       >
                         {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1001,7 +762,7 @@ function AddProviderModal({
 
                   <div className="space-y-1.5">
                     <Label htmlFor="ruri" className="text-sm">Redirect URI</Label>
-                    <Input
+                    <Input aria-label="Redirect Uri"
                       id="ruri"
                       value={form.redirect_uri}
                       onChange={(e) => patchForm("redirect_uri", e.target.value)}
@@ -1010,13 +771,13 @@ function AddProviderModal({
 
                   <div className="space-y-1.5">
                     <Label htmlFor="scopes" className="text-sm">Scopes</Label>
-                    <Input
+                    <Input aria-label="Scopes"
                       id="scopes"
                       value={form.scopes}
                       onChange={(e) => patchForm("scopes", e.target.value)}
                       placeholder="openid email profile"
                     />
-                    <p className="text-[10px] text-gray-400">Space or comma separated</p>
+                    <p className="text-xs text-muted-foreground">Space or comma separated</p>
                   </div>
                 </>
               )}
@@ -1026,8 +787,8 @@ function AddProviderModal({
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-sm">LDAP Host <span className="text-red-500">*</span></Label>
-                      <Input
+                      <Label className="text-sm">LDAP Host <span className="text-destructive">*</span></Label>
+                      <Input aria-label="Ldap Host"
                         value={form.ldap_host}
                         onChange={(e) => patchForm("ldap_host", e.target.value)}
                         placeholder="ldap.example.com"
@@ -1036,7 +797,7 @@ function AddProviderModal({
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-sm">Port</Label>
-                      <Input
+                      <Input aria-label="Ldap Port"
                         type="number"
                         value={form.ldap_port}
                         onChange={(e) => patchForm("ldap_port", e.target.value)}
@@ -1047,7 +808,7 @@ function AddProviderModal({
 
                   <div className="space-y-1.5">
                     <Label className="text-sm">Base DN</Label>
-                    <Input
+                    <Input aria-label="Ldap Base Dn"
                       value={form.ldap_base_dn}
                       onChange={(e) => patchForm("ldap_base_dn", e.target.value)}
                       placeholder="dc=example,dc=com"
@@ -1057,7 +818,7 @@ function AddProviderModal({
 
                   <div className="space-y-1.5">
                     <Label className="text-sm">Bind DN</Label>
-                    <Input
+                    <Input aria-label="Ldap Bind Dn"
                       value={form.ldap_bind_dn}
                       onChange={(e) => patchForm("ldap_bind_dn", e.target.value)}
                       placeholder="cn=svc-account,dc=example,dc=com"
@@ -1068,7 +829,7 @@ function AddProviderModal({
                   <div className="space-y-1.5">
                     <Label className="text-sm">Bind Password</Label>
                     <div className="relative">
-                      <Input
+                      <Input aria-label="Ldap Bind Password"
                         type={showPwd ? "text" : "password"}
                         value={form.ldap_bind_password}
                         onChange={(e) => patchForm("ldap_bind_password", e.target.value)}
@@ -1077,7 +838,7 @@ function AddProviderModal({
                       />
                       <button
                         type="button"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
                         onClick={() => setShowPwd((v) => !v)}
                       >
                         {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1099,8 +860,8 @@ function AddProviderModal({
               {/* SAML fields */}
               {isSaml && (
                 <div className="space-y-1.5">
-                  <Label className="text-sm">IDP Metadata URL <span className="text-red-500">*</span></Label>
-                  <Input
+                  <Label className="text-sm">IDP Metadata URL <span className="text-destructive">*</span></Label>
+                  <Input aria-label="Saml Idp Metadata Url"
                     value={form.saml_idp_metadata_url}
                     onChange={(e) => patchForm("saml_idp_metadata_url", e.target.value)}
                     placeholder="https://idp.example.com/metadata.xml"
@@ -1115,8 +876,8 @@ function AddProviderModal({
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
-                    className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm"
-                    style={{ backgroundColor: "#D1FAE5", color: "#065F46" }}
+                    className="flex items-center gap-2 px-3 py-2.5 rounded-md text-sm"
+                    style={{ backgroundColor: "color-mix(in srgb, var(--primary) 7%, transparent)", color: "var(--primary)" }}
                   >
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     Required fields complete. Save, then test the saved provider.
@@ -1127,8 +888,8 @@ function AddProviderModal({
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
-                    className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm"
-                    style={{ backgroundColor: "#FEE2E2", color: "#991B1B" }}
+                    className="flex items-center gap-2 px-3 py-2.5 rounded-md text-sm"
+                    style={{ backgroundColor: "color-mix(in srgb, var(--destructive) 6%, transparent)", color: "var(--destructive)" }}
                   >
                     <XCircle className="h-4 w-4 shrink-0" />
                     {testError}
@@ -1137,10 +898,11 @@ function AddProviderModal({
               </AnimatePresence>
             </motion.div>
           )}
-        </div>
+        </fieldset>
 
+        {saveFailure&&<p role="alert" className="rounded-sm border border-destructive/25 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">{saveFailure}</p>}
         <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={resetAndClose}>Cancel</Button>
+          <Button variant="outline" disabled={saving} onClick={resetAndClose}>Cancel</Button>
 
           <Button
             variant="outline"
@@ -1149,7 +911,7 @@ function AddProviderModal({
             disabled={!canTest || testing || saving}
           >
             {testing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/>
             ) : (
               <PlayCircle className="h-4 w-4" />
             )}
@@ -1160,9 +922,9 @@ function AddProviderModal({
             onClick={handleSave}
             disabled={!canSave || saving}
             className="gap-1.5"
-            style={{ backgroundColor: canSave ? CC_ACCENT : undefined, color: canSave ? "#fff" : undefined }}
+            style={{ backgroundColor: canSave ? CC_ACCENT : undefined, color: canSave ? "var(--primary-foreground)" : undefined }}
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            {saving ? <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/> : <Plus className="h-4 w-4" />}
             {saving ? "Adding…" : "Add Provider"}
           </Button>
         </DialogFooter>
@@ -1201,12 +963,12 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
   };
 
   return (
-    <div className="space-y-4 max-w-xl">
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
-        <p className="text-sm font-semibold text-gray-900">Connection Testing</p>
+    <div className="w-full space-y-4">
+      <div className="bg-card rounded-lg border border-border shadow-sm p-5 space-y-4">
+        <p className="text-sm font-semibold text-brand-900">Connection Testing</p>
 
         <div className="space-y-1.5">
-          <Label className="text-xs text-gray-500">Select provider to test</Label>
+          <Label className="text-xs text-muted-foreground">Select provider to test</Label>
           <Select value={selectedUuid} onValueChange={setSelectedUuid}>
             <SelectTrigger className="h-9">
               <SelectValue placeholder="Choose a provider…" />
@@ -1225,10 +987,10 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
           onClick={runTest}
           disabled={!selectedUuid || running}
           className="gap-2 w-full"
-          style={{ backgroundColor: CC_ACCENT, color: "#fff" }}
+          style={{ backgroundColor: CC_ACCENT, color: "var(--primary-foreground)" }}
         >
           {running ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/>
           ) : (
             <Activity className="h-4 w-4" />
           )}
@@ -1241,9 +1003,9 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="space-y-2.5 pt-3 border-t border-gray-100"
+              className="space-y-2.5 pt-3 border-t border-border"
             >
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+              <p className="text-xs font-medium text-foreground">
                 Test Results
               </p>
 
@@ -1270,10 +1032,10 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
                 },
               ].map(({ label, ok, value }) => (
                 <div key={label} className="flex items-center justify-between text-sm">
-                  <span className="text-gray-600">{label}</span>
+                  <span className="text-foreground">{label}</span>
                   <span
                     className="flex items-center gap-1 font-medium"
-                    style={{ color: value === "Not checked" ? "#6B7280" : ok ? "#059669" : "#DC2626" }}
+                    style={{ color: value === "Not checked" ? "var(--muted-foreground)" : ok ? "var(--primary)" : "var(--destructive)" }}
                   >
                     {ok ? (
                       <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1294,42 +1056,27 @@ function OAuthTestingPanel({ providers }: { providers: OAuthConfigEx[] }) {
 
 // ── ComingSoon placeholder ─────────────────────────────────────────────────────
 
-function ComingSoon({ title }: { title: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 text-center">
-      <div
-        className="h-16 w-16 rounded-2xl flex items-center justify-center mb-4"
-        style={{ backgroundColor: "#F5F3FF" }}
-      >
-        <Settings2 className="h-8 w-8" style={{ color: CC_ACCENT }} />
-      </div>
-      <p className="text-base font-semibold text-gray-900">{title}</p>
-      <p className="text-sm text-gray-400 mt-1">
-        This section is being built and will be available soon.
-      </p>
-    </div>
-  );
-}
-
 // ── LdapSyncPanel ─────────────────────────────────────────────────────────────
 
 const SYNC_STATUS_CFG: Record<
   LdapSyncStatus["status"],
   { label: string; color: string; bg: string; dot: string }
 > = {
-  idle:      { label: "Idle",       color: "#6B7280", bg: "#F3F4F6", dot: "#9CA3AF" },
-  running:   { label: "Syncing…",   color: "#0078D4", bg: "#DBEAFE", dot: "#3B82F6" },
-  completed: { label: "Completed",  color: "#065F46", bg: "#D1FAE5", dot: "#10B981" },
-  failed:    { label: "Failed",     color: "#991B1B", bg: "#FEE2E2", dot: "#EF4444" },
+  idle:      { label: "Idle",       color: "var(--muted-foreground)", bg: "var(--muted)", dot: "var(--muted-foreground)" },
+  running:   { label: "Syncing…",   color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", dot: "var(--primary)" },
+  completed: { label: "Completed",  color: "var(--primary)", bg: "color-mix(in srgb, var(--primary) 7%, transparent)", dot: "var(--primary)" },
+  failed:    { label: "Failed",     color: "var(--destructive)", bg: "color-mix(in srgb, var(--destructive) 6%, transparent)", dot: "var(--destructive)" },
 };
 
 function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
   const queryClient = useQueryClient();
 
   // Poll sync status; refetch every 5 s while the job is running
-  const { data: syncStatus, isError: statusError, refetch: refetchStatus } = useQuery<LdapSyncStatus>({
-    queryKey: ["ldap-sync-status", config.uuid],
-    queryFn:  () => syncStatusLdap(config.uuid),
+  const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);
+  const { data: syncStatus, isPending:statusLoading,isError: statusError, refetch: refetchStatus } = useQuery<LdapSyncStatus>({
+    queryKey: ["ldap-sync-status", user,company,config.uuid],
+    queryFn:  ({signal}) => syncStatusLdap(config.uuid,signal),
+    gcTime:0,placeholderData:undefined,retry:false,
     refetchInterval: (query) =>
       query.state.data?.status === "running" ? 5_000 : false,
   });
@@ -1338,35 +1085,36 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
     mutationFn: () => syncLdap(config.uuid),
     onSuccess:  () => {
       toast.success("LDAP sync queued successfully.");
-      queryClient.invalidateQueries({ queryKey: ["ldap-sync-status", config.uuid] });
+      queryClient.invalidateQueries({ queryKey: ["ldap-sync-status", user,company,config.uuid] });
     },
     onError: (apiFailure) =>
       showApiError(apiFailure, { fallbackMessage: "Failed to queue LDAP sync — check LDAP connectivity." }),
   });
 
-  if (statusError) return <div role="alert" className="rounded-2xl border bg-white p-5 text-sm text-red-600">{config.display_name}: sync status could not be loaded. <button onClick={() => void refetchStatus()} className="underline">Retry</button></div>;
+  if(statusLoading)return <AppLoader label="Loading directory sync status…"/>;
+  if (statusError) return <div role="alert" className="rounded-lg border bg-card p-5 text-sm text-destructive">{config.display_name}: sync status could not be loaded. <button onClick={() => void refetchStatus()} className="underline">Retry</button></div>;
   const isRunning = syncStatus?.status === "running";
   const isBusy    = syncMutation.isPending || isRunning;
   const scfg      = syncStatus ? SYNC_STATUS_CFG[syncStatus.status] : SYNC_STATUS_CFG.idle;
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-col gap-4">
+    <div className="bg-card rounded-lg border border-border shadow-sm p-5 flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-center gap-3">
         <ProviderIcon provider="ldap" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-gray-900 truncate">{config.display_name}</p>
-          <p className="text-[11px] text-gray-500 font-mono truncate">
+          <p className="text-sm font-bold text-brand-900 truncate">{config.display_name}</p>
+          <p className="text-xs text-muted-foreground font-mono truncate">
             {config.ldap_host ?? (config.has_ldap_host ? "Directory host stored privately" : "No host configured")}
           </p>
         </div>
         {syncStatus && (
           <span
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold shrink-0"
             style={{ backgroundColor: scfg.bg, color: scfg.color }}
           >
             {isRunning ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
+              <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/>
             ) : (
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: scfg.dot }} />
             )}
@@ -1377,9 +1125,9 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
 
       {/* Metrics */}
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-          <p className="text-[11px] text-gray-400">Last completed</p>
-          <p className="text-sm font-semibold text-gray-900 mt-0.5">
+        <div className="rounded-md border border-border bg-muted/40 p-3">
+          <p className="text-xs text-muted-foreground">Last completed</p>
+          <p className="text-sm font-semibold text-brand-900 mt-0.5">
             {syncStatus?.completed_at
               ? new Date(syncStatus.completed_at).toLocaleString("en-US", {
                   month: "short",
@@ -1390,9 +1138,9 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
               : config.lastSync ?? "Never"}
           </p>
         </div>
-        <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-          <p className="text-[11px] text-gray-400">Users synced</p>
-          <p className="text-sm font-semibold text-gray-900 mt-0.5">
+        <div className="rounded-md border border-border bg-muted/40 p-3">
+          <p className="text-xs text-muted-foreground">Users synced</p>
+          <p className="text-sm font-semibold text-brand-900 mt-0.5">
             {syncStatus?.synced_users ?? config.syncedUsers ?? 0}
           </p>
         </div>
@@ -1400,7 +1148,7 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
 
       {/* Error */}
       {syncStatus?.status === "failed" && syncStatus.error_message && (
-        <div className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-xs text-red-700">
+        <div className="flex items-start gap-2 rounded-md bg-destructive/5 px-3 py-2.5 text-xs text-destructive">
           <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
           <span>{syncStatus.error_message}</span>
         </div>
@@ -1409,12 +1157,12 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
       {/* Running progress bar */}
       {isRunning && (
         <div>
-          <div className="flex items-center justify-between text-[11px] text-blue-600 mb-1.5">
+          <div className="flex items-center justify-between text-xs text-primary mb-1.5">
             <span>Sync in progress</span>
             <span className="font-medium">polling every 5 s</span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-blue-100 overflow-hidden">
-            <div role="progressbar" aria-label="Directory sync running" aria-valuetext="Percentage not available" className="h-full w-full rounded-full bg-blue-500 animate-pulse" />
+          <div className="h-1.5 w-full rounded-full bg-primary/10 overflow-hidden">
+            <div role="progressbar" aria-label="Directory sync running" aria-valuetext="Percentage not available" className="h-full w-full rounded-full bg-primary animate-pulse" />
           </div>
         </div>
       )}
@@ -1428,14 +1176,14 @@ function LdapSyncCard({ config }: { config: OAuthConfigEx }) {
         disabled={isBusy || !config.is_active}
       >
         {isBusy ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <AppLoader variant="inline" label="Working…" className="text-inherit [&>span]:sr-only"/>
         ) : (
           <RefreshCw className="h-3.5 w-3.5" />
         )}
         {isBusy ? "Syncing…" : "Sync Now"}
       </Button>
       {!config.is_active && (
-        <p className="text-center text-[10px] text-gray-400 -mt-3">
+        <p className="text-center text-xs text-muted-foreground -mt-3">
           Activate this provider before syncing
         </p>
       )}
@@ -1449,11 +1197,11 @@ function LdapSyncPanel({ providers }: { providers: OAuthConfigEx[] }) {
   if (ldapProviders.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
-        <div className="h-16 w-16 rounded-2xl flex items-center justify-center mb-4 bg-emerald-50">
-          <Server className="h-8 w-8 text-emerald-600" />
+        <div className="h-16 w-16 rounded-lg flex items-center justify-center mb-4 bg-primary/5">
+          <Server className="h-8 w-8 text-primary" />
         </div>
-        <p className="text-base font-semibold text-gray-900">No LDAP providers configured</p>
-        <p className="text-sm text-gray-400 mt-1">
+        <p className="text-base font-semibold text-brand-900">No LDAP providers configured</p>
+        <p className="text-sm text-muted-foreground mt-1">
           Add an LDAP provider from the Providers tab to manage directory sync.
         </p>
       </div>
@@ -1463,8 +1211,8 @@ function LdapSyncPanel({ providers }: { providers: OAuthConfigEx[] }) {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-sm font-semibold text-gray-900">LDAP Directory Sync</p>
-        <p className="text-xs text-gray-400 mt-0.5">
+        <p className="text-sm font-semibold text-brand-900">LDAP Directory Sync</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
           Trigger a manual sync or monitor an in-progress job. Status refreshes every 5 seconds
           while a sync is running.
         </p>
@@ -1480,324 +1228,50 @@ function LdapSyncPanel({ providers }: { providers: OAuthConfigEx[] }) {
 
 // ── Tab bar config ─────────────────────────────────────────────────────────────
 
-type TabId = "providers" | "ldap-sync" | "testing" | "advanced" | "audit-logs";
+type TabId = "providers" | "ldap-sync" | "testing";
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "providers",   label: "Providers",         icon: Globe       },
   { id: "ldap-sync",   label: "LDAP Sync",          icon: RefreshCw   },
   { id: "testing",     label: "Testing",            icon: Activity    },
-  { id: "advanced",    label: "Advanced Settings",  icon: Settings2   },
-  { id: "audit-logs",  label: "Audit Logs",         icon: BookOpen    },
 ];
 
 // ── Page ───────────────────────────────────────────────────────────────────────
 
-export default function OAuthConfigPage() {
-  const qc = useQueryClient();
-
-  // ── Providers (live) ─────────────────────────────────────────────────────────
-  const { data: rawConfigs = [] } = useQuery({
-    queryKey: ["cc-oauth"],
-    queryFn:  getOAuthConfigs,
-  });
-  const providers: OAuthConfigEx[] = rawConfigs.map(toEx);
-
-  const [selectedUuid,  setSelectedUuid]  = useState<string | null>(null);
-  const [activeTab,     setActiveTab]     = useState<TabId>("providers");
-  const [addModalOpen,  setAddModalOpen]  = useState(false);
-  const [disconnectUuid, setDisconnectUuid] = useState<string | null>(null);
-
-  // Per-card test state (uuid → passed)
-  const [testState, setTestState] = useState<Record<string, { testing: boolean; passed: boolean }>>({});
-  const [syncingUuid, setSyncingUuid] = useState<string | null>(null);
-  const [activatingUuid, setActivatingUuid] = useState<string | null>(null);
-
-  // ── Derived ────────────────────────────────────────────────────────────────
-  const selectedConfig = providers.find((p) => p.uuid === selectedUuid) ?? null;
-
-  // ── Handlers ───────────────────────────────────────────────────────────────
-
-  const handleSelectProvider = (uuid: string) => {
-    setSelectedUuid((prev) => (prev === uuid ? null : uuid));
-  };
-
-  const handleTest = async (uuid: string) => {
-    setTestState((s) => ({ ...s, [uuid]: { testing: true, passed: false } }));
-    try {
-      const res = await testOAuthConnection(uuid);
-      setTestState((s) => ({ ...s, [uuid]: { testing: false, passed: res.success } }));
-      if (res.success) toast.success(res.message || "Required fields complete!");
-      else toast.error(res.message || "Connection test failed.");
-    } catch (apiFailure) {
-      setTestState((s) => ({ ...s, [uuid]: { testing: false, passed: false } }));
-      showApiError(apiFailure, { fallbackMessage: "Connection test failed." });
-    }
-  };
-
-  const handleActivate = async (uuid: string) => {
-    setActivatingUuid(uuid);
-    try {
-      await activateOAuthConfig(uuid);
-      await qc.invalidateQueries({ queryKey: ["cc-oauth"] });
-      toast.success("Provider activated successfully.");
-    } catch (e) {
-      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      showApiError(e, { fallbackMessage: msg || "Activation failed. Run a successful connection test first." });
-    } finally {
-      setActivatingUuid(null);
-    }
-  };
-
-  const handleSyncNow = async (uuid: string) => {
-    setSyncingUuid(uuid);
-    try {
-      await syncLdap(uuid);
-      toast.success("LDAP sync queued successfully.");
-    } catch (apiFailure) {
-      showApiError(apiFailure, { fallbackMessage: "Failed to queue LDAP sync." });
-    } finally {
-      setSyncingUuid(null);
-    }
-  };
-
-  const handleSaveConfig = async (uuid: string, changes: Partial<OAuthConfigEx>) => {
-    try {
-      await updateOAuthConfig(uuid, toUpdatePayload(changes));
-      await qc.invalidateQueries({ queryKey: ["cc-oauth"] });
-      toast.success("Configuration saved.");
-    } catch (apiFailure) {
-      showApiError(apiFailure, { fallbackMessage: "Failed to save configuration." });
-    }
-  };
-
-  const handleDisconnect = async () => {
-    if (!disconnectUuid) return;
-    try {
-      await deleteOAuthConfig(disconnectUuid);
-      await qc.invalidateQueries({ queryKey: ["cc-oauth"] });
-      if (selectedUuid === disconnectUuid) setSelectedUuid(null);
-      toast.success("Provider disconnected.");
-    } catch (apiFailure) {
-      showApiError(apiFailure, { fallbackMessage: "Failed to disconnect provider." });
-    } finally {
-      setDisconnectUuid(null);
-    }
-  };
-
-  const handleAddProvider = async (payload: CreateOAuthConfigPayload) => {
-    try {
-      const created = await createOAuthConfig(payload);
-      await qc.invalidateQueries({ queryKey: ["cc-oauth"] });
-      setSelectedUuid(created.uuid);
-      setActiveTab("providers");
-      toast.success(`${created.display_name} added successfully.`);
-    } catch (apiFailure) {
-      showApiError(apiFailure, { fallbackMessage: "Failed to add provider." });
-    }
-  };
-
-  const disconnectTarget = providers.find((p) => p.uuid === disconnectUuid);
-
-  // ── Render ─────────────────────────────────────────────────────────────────
-
-  return (
-    <TooltipProvider>
-      <div className="space-y-5">
-
-        {/* ── Page header ──────────────────────────────────────────────────── */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <Globe className="h-5 w-5" style={{ color: CC_ACCENT }} />
-              OAuth / SSO Configuration
-            </h1>
-            <p className="text-sm text-gray-500 mt-0.5 max-w-xl">
-              Connect and manage external identity providers for secure sign-in.
-            </p>
-          </div>
-
-          <Button
-            size="sm"
-            className="gap-1.5 text-sm shrink-0"
-            style={{ backgroundColor: CC_ACCENT, color: "#fff" }}
-            onClick={() => setAddModalOpen(true)}
-          >
-            <Plus className="h-4 w-4" />
-            Add Provider
-          </Button>
-        </div>
-
-        {/* ── Provider card strip ───────────────────────────────────────────── */}
-        <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 snap-x snap-mandatory scrollbar-thin">
-          {providers.map((cfg) => {
-            const ts = testState[cfg.uuid] ?? { testing: false, passed: false };
-            return (
-              <OAuthProviderCard
-                key={cfg.uuid}
-                config={cfg}
-                isSelected={selectedUuid === cfg.uuid}
-                onSelect={handleSelectProvider}
-                onTest={handleTest}
-                onActivate={handleActivate}
-                isTesting={ts.testing}
-                testPassed={ts.passed}
-                isActivating={activatingUuid === cfg.uuid}
-              />
-            );
-          })}
-
-          {/* Add placeholder card */}
-          <button
-            onClick={() => setAddModalOpen(true)}
-            className="min-w-[160px] flex-shrink-0 rounded-2xl border-2 border-dashed border-gray-300 flex flex-col items-center justify-center gap-2 p-6 text-gray-400 hover:border-indigo-400 hover:text-indigo-500 hover:bg-indigo-50 transition-colors snap-start"
-          >
-            <Plus className="h-6 w-6" />
-            <span className="text-xs font-medium">Add Provider</span>
-          </button>
-        </div>
-
-        {/* ── Tabs ─────────────────────────────────────────────────────────── */}
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabId)}>
-          <TabsList className="h-auto p-1 w-full justify-start overflow-x-auto">
-            {TABS.map(({ id, label, icon: Icon }) => (
-              <TabsTrigger
-                key={id}
-                value={id}
-                className="gap-1.5 text-xs whitespace-nowrap"
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-
-          {/* ── Providers tab ──────────────────────────────────────────────── */}
-          <TabsContent value="providers" className="mt-4">
-            <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
-
-              {/* Left: health panel */}
-              {selectedConfig ? (
-                <ConnectionHealthPanel config={selectedConfig} />
-              ) : (
-                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col items-center justify-center text-center gap-3 h-64">
-                  <div
-                    className="h-12 w-12 rounded-2xl flex items-center justify-center"
-                    style={{ backgroundColor: "#F5F3FF" }}
-                  >
-                    <Wifi className="h-6 w-6" style={{ color: CC_ACCENT }} />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-gray-700">
-                      Select a provider
-                    </p>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      Click a provider card above to view health metrics
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Right: detail panel */}
-              <AnimatePresence mode="wait">
-                {selectedConfig ? (
-                  <ProviderDetailPanel
-                    key={selectedConfig.uuid}
-                    config={selectedConfig}
-                    onDisconnect={(uuid) => setDisconnectUuid(uuid)}
-                    onSyncNow={handleSyncNow}
-                    onSave={handleSaveConfig}
-                    isSyncing={syncingUuid === selectedConfig.uuid}
-                    isSaving={false}
-                  />
-                ) : (
-                  <motion.div
-                    key="empty-detail"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="bg-white rounded-2xl border border-dashed border-gray-200 p-6 flex flex-col items-center justify-center text-center gap-3 h-64"
-                  >
-                    <div
-                      className="h-12 w-12 rounded-2xl flex items-center justify-center"
-                      style={{ backgroundColor: "#F5F3FF" }}
-                    >
-                      <ChevronRight className="h-6 w-6" style={{ color: CC_ACCENT }} />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-gray-700">
-                        No provider selected
-                      </p>
-                      <p className="text-xs text-gray-400 mt-0.5">
-                        Click a card above to configure, test, and manage a provider
-                      </p>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </TabsContent>
-
-          {/* ── LDAP Sync tab ───────────────────────────────────────────────── */}
-          <TabsContent value="ldap-sync" className="mt-4">
-            <LdapSyncPanel providers={providers} />
-          </TabsContent>
-
-          {/* ── Testing tab ─────────────────────────────────────────────────── */}
-          <TabsContent value="testing" className="mt-4">
-            <OAuthTestingPanel providers={providers} />
-          </TabsContent>
-
-          {/* ── Advanced Settings tab ───────────────────────────────────────── */}
-          <TabsContent value="advanced" className="mt-4">
-            <ComingSoon title="Advanced Settings" />
-          </TabsContent>
-
-          {/* ── Audit Logs tab ──────────────────────────────────────────────── */}
-          <TabsContent value="audit-logs" className="mt-4">
-            <ComingSoon title="OAuth Audit Logs" />
-          </TabsContent>
-        </Tabs>
-
-        {/* ── Add Provider modal ───────────────────────────────────────────── */}
-        <AddProviderModal
-          open={addModalOpen}
-          onOpenChange={setAddModalOpen}
-          onAdd={handleAddProvider}
-        />
-
-        {/* ── Disconnect confirmation ──────────────────────────────────────── */}
-        <AlertDialog
-          open={!!disconnectUuid}
-          onOpenChange={(v) => { if (!v) setDisconnectUuid(null); }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <div className="flex items-center gap-3 mb-1">
-                <div className="h-10 w-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-                  <Unplug className="h-5 w-5 text-red-600" />
-                </div>
-                <AlertDialogTitle>Disconnect Provider?</AlertDialogTitle>
-              </div>
-              <AlertDialogDescription>
-                This will permanently remove{" "}
-                <strong>{disconnectTarget?.display_name ?? "this provider"}</strong> from
-                your SSO configuration. Users will no longer be able to sign in
-                through this provider.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleDisconnect}
-                className="bg-red-600 text-white hover:bg-red-700"
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Disconnect
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
-    </TooltipProvider>
-  );
+export default function OAuthConfigPage(){const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);return <MotionConfig reducedMotion="user"><Providers key={`${user}-${company}`}/></MotionConfig>;}
+function Providers(){
+ const reduced=useReducedMotion();
+ const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);const qc=useQueryClient();
+ const query=useQuery({queryKey:["cc-oauth",user,company],queryFn:({signal})=>getOAuthConfigs(signal),enabled:Boolean(user&&company),retry:false,gcTime:0,placeholderData:undefined});
+ const providers=(query.data??[]).map(toEx);const [activeTab,setActiveTab]=useState<TabId>("providers");const [search,setSearch]=useState("");const [kind,setKind]=useState("all");const [status,setStatus]=useState("all");const [page,setPage]=useState(1);const [size,setSize]=useState(20);
+ const [selected,setSelected]=useState<string|null>(null);const [addOpen,setAddOpen]=useState(false);const [disconnect,setDisconnect]=useState<string|null>(null);const [disconnectError,setDisconnectError]=useState<string|null>(null);const [deleting,setDeleting]=useState(false);
+ const [testState,setTestState]=useState<Record<string,{testing:boolean;passed:boolean}>>({});const [activating,setActivating]=useState<string|null>(null);const [syncing,setSyncing]=useState<string|null>(null);const [saving,setSaving]=useState<string|null>(null);
+ const filtered=providers.filter(row=>(kind==="all"||row.provider===kind)&&(status==="all"||(status==="active"?row.is_active:!row.is_active))&&`${row.display_name} ${row.provider}`.toLowerCase().includes(search.trim().toLowerCase()));
+ const pages=Math.max(1,Math.ceil(filtered.length/size));const currentPage=Math.min(page,pages);const visible=filtered.slice((currentPage-1)*size,currentPage*size);const selectedConfig=providers.find(row=>row.uuid===selected);const disconnectTarget=providers.find(row=>row.uuid===disconnect);
+ async function refresh(){await Promise.all([qc.invalidateQueries({queryKey:["cc-oauth",user,company]}),qc.invalidateQueries({queryKey:["cc-auth-provider-summary",user,company]})]);}
+ async function test(uuid:string){if(testState[uuid]?.testing)return;setTestState(previous=>({...previous,[uuid]:{testing:true,passed:false}}));try{const result=await testOAuthConnection(uuid);setTestState(previous=>({...previous,[uuid]:{testing:false,passed:result.success}}));if(result.success)toast.success(result.message||"Provider test passed.");else toast.error(result.message||"Provider test failed.");}catch(error){setTestState(previous=>({...previous,[uuid]:{testing:false,passed:false}}));showApiError(error,{fallbackMessage:"Provider could not be tested."});}}
+ async function activate(uuid:string){if(!testState[uuid]?.passed||activating)return;setActivating(uuid);try{await activateOAuthConfig(uuid);await refresh();toast.success("Provider activated.");}catch(error){showApiError(error);}finally{setActivating(null);}}
+ async function sync(uuid:string){if(syncing)return;setSyncing(uuid);try{await syncLdap(uuid);void qc.invalidateQueries({queryKey:["ldap-sync-status"]});toast.success("Directory sync queued.");}catch(error){showApiError(error);}finally{setSyncing(null);}}
+ async function save(uuid:string,changes:Partial<OAuthConfigEx>){setSaving(uuid);try{await updateOAuthConfig(uuid,toUpdatePayload(changes));setTestState(previous=>({...previous,[uuid]:{testing:false,passed:false}}));await refresh();toast.success("Provider configuration saved.");}finally{setSaving(null);}}
+ async function add(payload:CreateOAuthConfigPayload){await createOAuthConfig(payload);await refresh();setActiveTab("providers");toast.success("Provider added. Test it before activation.");}
+ async function remove(){if(!disconnect||deleting)return;setDeleting(true);setDisconnectError(null);try{await deleteOAuthConfig(disconnect);await refresh();if(selected===disconnect)setSelected(null);setDisconnect(null);toast.success("Provider disconnected.");}catch(error){setDisconnectError(parseApiError(error).message);}finally{setDeleting(false);}}
+ if(!user||!company)return <p className="p-6 font-sidebar text-sm">Select your company to manage sign-in providers.</p>;
+ return <TooltipProvider><ListingPage title="OAuth / SSO configuration" search={search} onSearch={value=>{setSearch(value);setPage(1);}} searchPlaceholder="Search provider name or type…"><section className="relative isolate overflow-hidden rounded-lg border border-primary/10 bg-gradient-to-br from-primary/5 via-card to-accent/10 px-5 py-5 sm:px-6"><div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 -z-10 size-52 rounded-full border border-primary/5 bg-primary/[0.025]"/><div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-start gap-3"><div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-card text-primary shadow-sm"><Globe className="size-5"/></div><div><p className="text-sm font-semibold text-brand-900">One place for company sign-in</p><p className="mt-1 max-w-xl text-[13px] leading-6 text-muted-foreground">Configure identity providers, test saved connections and manage your directory sync.</p></div></div><div className="flex shrink-0 flex-wrap gap-2"><span className="rounded-md border border-border bg-card/80 px-3 py-2 text-xs text-muted-foreground"><strong className="mr-1.5 font-semibold tabular-nums text-brand-900">{query.isPending||query.isError?"—":providers.length}</strong>Providers</span><span className="rounded-md border border-primary/15 bg-primary/5 px-3 py-2 text-xs text-primary"><strong className="mr-1.5 font-semibold tabular-nums">{query.isPending||query.isError?"—":providers.filter(provider=>provider.is_active).length}</strong>Active</span></div></div></section>
+ <Tabs value={activeTab} onValueChange={value=>setActiveTab(value as TabId)}><TabsList className="flex h-auto w-full flex-wrap justify-start gap-2 rounded-none border-b border-border bg-transparent p-0 pb-3">{TABS.map(item=><TabsTrigger key={item.id} value={item.id} className="relative isolate flex-none rounded-md border border-transparent px-4 py-2.5 text-[13px] transition-colors duration-150 hover:bg-muted/40 data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none after:hidden motion-reduce:transition-none">{activeTab===item.id&&<motion.span aria-hidden="true" layoutId="oauth-active-tab" initial={false} className="absolute inset-0 -z-10 rounded-md border border-primary/15 bg-primary/5" transition={{type:"tween",duration:reduced?0:.22,ease:[.22,1,.36,1]}}/>}<span className="relative">{item.label}</span></TabsTrigger>)}</TabsList>
+ <TabsContent value="providers" className="mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"><div className="overflow-hidden border border-border bg-background shadow-sm"><div aria-hidden="true" className="h-0.5 bg-gradient-to-r from-primary/40 via-accent/60 to-transparent"/><ListingToolbar filters={<><Popover><PopoverTrigger asChild><Button variant="outline" className={`${listingButton} border-accent bg-accent text-accent-foreground`}><SlidersHorizontal className="size-3.5"/>Filter<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-72 space-y-4 rounded-none p-4 font-sidebar"><p className="text-[13px] font-semibold">Filter providers</p><label className="block text-xs">Provider type<div className="mt-2"><SearchableSelect aria-label="Filter provider type" widthClass="w-full" allowAll={false} value={kind} onChange={value=>{setKind(value);setPage(1);}} options={[{value:"all",label:"All providers"},...Object.entries(PROVIDER_META).map(([value,meta])=>({value,label:meta.fullName}))]}/></div></label><label className="block text-xs">Status<div className="mt-2"><SearchableSelect aria-label="Filter provider status" widthClass="w-full" allowAll={false} value={status} onChange={value=>{setStatus(value);setPage(1);}} options={[{value:"all",label:"All statuses"},{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]}/></div></label><Button variant="outline" className={listingButton} onClick={()=>{setKind("all");setStatus("all");setPage(1);}}>Clear filters</Button></PopoverContent></Popover><Button variant="ghost" size="icon" className="size-8 rounded-none" aria-label="Refresh providers" disabled={query.isFetching} onClick={()=>void refresh()}><RefreshCw className={`size-3.5 ${query.isFetching?"animate-spin":""}`}/></Button></>} actions={<Button className={`${listingButton} bg-primary text-primary-foreground hover:bg-primary/90`} onClick={()=>setAddOpen(true)}><Plus className="size-3.5"/>Add provider</Button>}/>
+ {query.isError?<div role="alert" className="space-y-3 p-6 text-sm"><p>{parseApiError(query.error).message}</p><Button variant="outline" className={listingButton} onClick={()=>void query.refetch()}>Try again</Button></div>:<ListingTable rows={visible} rowKey={row=>row.uuid} loading={query.isPending?<AppLoader label="Loading sign-in providers…"/>:undefined} empty="No providers match your company, search and filters." columns={[
+ {key:"sr",label:"Sr.",className:"w-14 text-muted-foreground",render:(_,index)=>(currentPage-1)*size+index+1},
+ {key:"name",label:"Provider",render:row=><span className="block max-w-64 truncate font-medium text-brand-900" title={row.display_name}>{row.display_name}</span>},
+ {key:"type",label:"Type",render:row=>PROVIDER_META[row.provider]?.fullName??row.provider},
+ {key:"status",label:"Status",render:row=><StatusBadge status={row.status}/>},
+ {key:"default",label:"Default",render:row=>row.is_default?"Yes":"No"},
+ {key:"test",label:"Session test",render:row=>testState[row.uuid]?.testing?<AppLoader variant="inline" label="Testing…"/>:testState[row.uuid]?.passed?"Passed":"Not tested"},
+ {key:"actions",label:"Actions",className:"w-20 text-right",render:row=><ListingActions label={row.display_name} actions={[{label:"Configure provider",onSelect:()=>setSelected(row.uuid)},{label:"Test connection",disabled:testState[row.uuid]?.testing||saving===row.uuid,onSelect:()=>void test(row.uuid)},...(!row.is_active?[{label:"Activate provider",disabled:!testState[row.uuid]?.passed||activating!==null,onSelect:()=>void activate(row.uuid)}]:[]),{label:"Disconnect provider",disabled:deleting,onSelect:()=>{setDisconnectError(null);setDisconnect(row.uuid);}}]}/>}
+ ]}/>}<ListingPagination page={currentPage} pages={pages} total={filtered.length} count={visible.length} size={size} disabled={query.isPending||query.isError} onPage={setPage} onSize={value=>{setSize(value);setPage(1);}}/></div><p className="mt-3 text-xs text-muted-foreground">Search and pagination apply to the providers returned for this company. Test a saved provider before activating it.</p></TabsContent>
+ <TabsContent value="ldap-sync" className="mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none">{query.isPending?<AppLoader label="Loading directory providers…"/>:query.isError?<p role="alert">Providers could not be loaded. Refresh and try again.</p>:<LdapSyncPanel providers={providers}/>}</TabsContent><TabsContent value="testing" className="mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none">{query.isPending?<AppLoader label="Loading providers…"/>:query.isError?<p role="alert">Providers could not be loaded. Refresh and try again.</p>:<OAuthTestingPanel providers={providers}/>}</TabsContent>
+ </Tabs>
+ <Dialog open={Boolean(selectedConfig)} onOpenChange={open=>{if(!open&&!saving)setSelected(null);}}><DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-sm p-0 font-sidebar sm:max-w-5xl [&[data-state]]:animate-none"><DialogHeader className="border-b border-border bg-gradient-to-r from-primary/5 to-accent/10 px-6 py-5"><DialogTitle className="text-base font-semibold text-brand-900">Configure provider</DialogTitle><DialogDescription className="text-xs">Review the saved setup and save changes before testing again.</DialogDescription></DialogHeader>{selectedConfig&&<div className="grid min-h-0 gap-4 overflow-y-auto p-5 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]"><ConnectionHealthPanel config={selectedConfig}/><ProviderDetailPanel key={selectedConfig.uuid} config={selectedConfig} onDisconnect={uuid=>{setDisconnectError(null);setDisconnect(uuid);}} onSyncNow={uuid=>void sync(uuid)} onSave={save} isSyncing={syncing===selectedConfig.uuid} isSaving={saving===selectedConfig.uuid}/></div>}</DialogContent></Dialog>
+ <AddProviderModal open={addOpen} onOpenChange={setAddOpen} onAdd={add}/>
+ <AlertDialog open={Boolean(disconnect)} onOpenChange={open=>{if(!open&&!deleting){setDisconnect(null);setDisconnectError(null);}}}><AlertDialogContent className="rounded-sm border-border bg-background p-5 font-sidebar [&[data-state]]:animate-none sm:p-6"><AlertDialogHeader><div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive"><Unplug className="size-5"/></div><AlertDialogTitle className="text-base font-semibold">Disconnect provider?</AlertDialogTitle><AlertDialogDescription className="text-[13px] leading-6">This removes <strong>{disconnectTarget?.display_name??"this provider"}</strong> from your company sign-in configuration. Users can no longer sign in through it.</AlertDialogDescription></AlertDialogHeader>{disconnectError&&<p role="alert" className="rounded-sm border border-destructive/25 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">{disconnectError}</p>}<AlertDialogFooter><AlertDialogCancel className={listingButton} disabled={deleting}>Cancel</AlertDialogCancel><AlertDialogAction disabled={deleting} className={`${listingButton} bg-destructive text-destructive-foreground hover:bg-destructive/90`} onClick={event=>{event.preventDefault();void remove();}}>{deleting?<AppLoader variant="inline" label="Disconnecting…" className="text-inherit"/>:"Disconnect"}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+ </ListingPage></TooltipProvider>;
 }

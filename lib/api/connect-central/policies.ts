@@ -60,9 +60,9 @@ export type UpdatePasswordPolicyPayload = Omit<
 // ── Session Policy API ────────────────────────────────────────────────────────
 
 /** GET /api/v1/connect-central/session-policies */
-export async function getSessionPolicies(): Promise<SessionPolicy[]> {
+export async function getSessionPolicies(signal?: AbortSignal): Promise<SessionPolicy[]> {
   const { data } = await api.get<{ success: boolean; data: SessionPolicy[] }>(
-    "/connect-central/session-policies"
+    "/connect-central/session-policies", {signal}
   );
   return data.data;
 }
@@ -90,9 +90,9 @@ export async function createSessionPolicy(payload: UpdateSessionPolicyPayload): 
 // ── Password Policy API ───────────────────────────────────────────────────────
 
 /** GET /api/v1/connect-central/password-policy */
-export async function getPasswordPolicy(): Promise<PasswordPolicy> {
+export async function getPasswordPolicy(signal?: AbortSignal): Promise<PasswordPolicy> {
   const { data } = await api.get<{ success: boolean; data: PasswordPolicy }>(
-    "/connect-central/password-policy"
+    "/connect-central/password-policy", {signal}
   );
   return data.data;
 }

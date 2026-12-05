@@ -47,10 +47,12 @@ export type RecoveryCodesPayload = {
 // ── API functions ─────────────────────────────────────────────────────────────
 
 /** GET /api/v1/connect-central/2fa/status */
-export async function get2FAStatus(): Promise<TwoFactorStatus> {
+export async function get2FAStatus(signal?: AbortSignal): Promise<TwoFactorStatus> {
   const { data } = await api.get<{ success: boolean; data: TwoFactorStatus }>(
-    "/connect-central/2fa/status"
+    "/connect-central/2fa/status", {signal}
   );
+  if (data.success === false) throw data;
+  if (!data.data) throw new Error("Authentication status is unavailable.");
   return data.data;
 }
 
@@ -87,13 +89,15 @@ export async function disable2FA(proof: MfaProof): Promise<void> {
 /** GET /api/v1/connect-central/2fa/recovery-codes
  *  Backend returns { remaining_count, codes: [masked] }. Normalise to the card's
  *  shape { count, masks }; plain codes only ever exist on regenerate. */
-export async function getRecoveryCodes(): Promise<RecoveryCodesPayload> {
+export async function getRecoveryCodes(signal?: AbortSignal): Promise<RecoveryCodesPayload> {
   // CC-D4: backend returns { remaining_count, codes } (codes already masked) —
   // map to the {count, masks} shape the 2FA hub consumes.
   const { data } = await api.get<{
     success: boolean;
     data: { remaining_count: number; codes: string[] };
-  }>("/connect-central/2fa/recovery-codes");
+  }>("/connect-central/2fa/recovery-codes", {signal});
+  if (data.success === false) throw data;
+  if (!data.data) throw new Error("Recovery code information is unavailable.");
   return { count: data.data.remaining_count, masks: data.data.codes ?? [] };
 }
 

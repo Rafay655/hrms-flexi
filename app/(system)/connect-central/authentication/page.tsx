@@ -1,21 +1,19 @@
 "use client";
 
-import { showApiError } from "@/lib/error-toast";
 import { parseApiError } from "@/lib/api-error";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import {
   ShieldCheck,
-  ShieldOff,
   KeyRound,
+  ShieldOff,
   Globe,
   RefreshCw,
   Copy,
   Download,
   AlertTriangle,
   Check,
-  Loader2,
   ChevronRight,
   CheckCircle2,
   Smartphone,
@@ -25,7 +23,10 @@ import {
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppLoader } from "@/components/ui/app-loader";
+import Image from "next/image";
+import {useAppSelector} from "@/store/hooks";
+import {getOAuthConfigs} from "@/lib/api/connect-central/oauth";
 import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
@@ -59,10 +60,11 @@ import type {
 } from "@/lib/api/connect-central/auth";
 import { useDispatch } from "react-redux";
 import { setAuth } from "@/store/authSlice";
+import {resolveMfaAuth} from "@/lib/connect-central/mfa-session";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
 
-const CC_ACCENT = "#6366F1";
+const CC_ACCENT = "var(--primary)";
 
 // ── Extend the type locally to match the actual API response ────────────────
 type TotpSetupPayload = OriginalTotpSetupPayload & {
@@ -75,133 +77,47 @@ type TotpSetupPayload = OriginalTotpSetupPayload & {
 
 const SETUP_STEPS = ["Scan QR", "Enter OTP"];
 const AUTH_APPS = [
-  { name: "Google Authenticator", platform: "iOS · Android", color: "#EA4335" },
-  { name: "Microsoft Authenticator", platform: "iOS · Android", color: "#0078D4" },
-  { name: "Authy", platform: "iOS · Android · Desktop", color: "#EC1C24" },
-  { name: "1Password", platform: "All platforms (built-in TOTP)", color: "#1A8CFF" },
-];
-
-// ── Provider palette for OAuth tab ───────────────────────────────────────────
-
-const PROVIDER_COLORS: Record<string, string> = {
-  google: "#EA4335",
-  microsoft: "#0078D4",
-  okta: "#007DC1",
-  ldap: "#34D399",
-  saml: "#818CF8",
-  custom: "#6B7280",
-};
-
-// ── Mock OAuth configs (replace with useQuery(getOAuthConfigs)) ──────────────
-
-const MOCK_OAUTH = [
-  { uuid: "oauth-1", provider: "google", display_name: "Google SSO", is_active: true },
-  { uuid: "oauth-2", provider: "microsoft", display_name: "Azure AD (Entra)", is_active: false },
-  { uuid: "oauth-3", provider: "okta", display_name: "Okta SAML", is_active: false },
+  {name:"Google Authenticator",platform:"iOS · Android"},
+  {name:"Microsoft Authenticator",platform:"iOS · Android"},
+  {name:"Authy",platform:"iOS · Android"},
+  {name:"1Password",platform:"Built-in TOTP support"},
 ];
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 /** Dark hero card shown when 2FA is active. */
-function TwoFactorEnabledBanner({ codesRemaining }: { codesRemaining: number }) {
-  const today = new Date().toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-
-  const metrics = [
-    { label: "Security Level", value: "High", color: "#34D399" },
-    { label: "Method", value: "TOTP", color: "#818CF8" },
-    { label: "Recovery Codes", value: `${codesRemaining} left`, color: "#FCD34D" },
-    { label: "Last Updated", value: today, color: "#818CF8" },
-  ];
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      className="rounded-2xl p-6 relative overflow-hidden"
-      style={{
-        background:
-          "linear-gradient(135deg, #1E2139 0%, #252845 40%, #2D3058 70%, #1E2139 100%)",
-      }}
-    >
-      <div
-        className="absolute top-0 right-0 w-72 h-72 rounded-full opacity-10 blur-3xl pointer-events-none"
-        style={{ backgroundColor: CC_ACCENT, transform: "translate(35%, -35%)" }}
-      />
-
-      <div className="flex items-start justify-between mb-5 relative">
-        <div className="flex items-center gap-3">
-          <div
-            className="h-12 w-12 rounded-2xl flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: "rgba(99,102,241,0.2)",
-              boxShadow: "0 0 20px rgba(99,102,241,0.4)",
-            }}
-          >
-            <ShieldCheck className="h-6 w-6" style={{ color: CC_ACCENT }} />
-          </div>
-          <div>
-            <p className="text-white font-bold text-lg leading-tight">2FA Enabled</p>
-            <p className="text-white/50 text-xs mt-0.5">
-              Your account is secured with TOTP authentication
-            </p>
-          </div>
-        </div>
-
-        <span
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold shrink-0"
-          style={{ backgroundColor: "rgba(16,185,129,0.2)", color: "#34D399" }}
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          Active
-        </span>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5 relative">
-        {metrics.map((m) => (
-          <div
-            key={m.label}
-            className="rounded-xl p-3"
-            style={{ backgroundColor: "rgba(255,255,255,0.06)" }}
-          >
-            <p className="text-[10px] uppercase tracking-wide text-white/40 mb-0.5">
-              {m.label}
-            </p>
-            <p className="text-sm font-semibold" style={{ color: m.color }}>
-              {m.value}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex items-center gap-1 relative">
-        {SETUP_STEPS.map((label, i) => (
-          <React.Fragment key={label}>
-            <div className="flex items-center gap-1">
-              <div
-                className="h-5 w-5 rounded-full flex items-center justify-center shrink-0"
-                style={{ backgroundColor: "rgba(99,102,241,0.3)" }}
-              >
-                <Check className="h-2.5 w-2.5" style={{ color: "#A5B4FC" }} />
-              </div>
-              <span className="text-[10px] text-white/50 hidden sm:inline">{label}</span>
-            </div>
-            {i < SETUP_STEPS.length - 1 && (
-              <div
-                className="flex-1 h-px mx-1"
-                style={{ backgroundColor: "rgba(99,102,241,0.3)" }}
-              />
-            )}
-          </React.Fragment>
-        ))}
-      </div>
-    </motion.div>
-  );
+function TwoFactorEnabledBanner({codesRemaining,method,confirmed}:{codesRemaining:number;method:string|null;confirmed:boolean}){
+ return <div className="relative isolate overflow-hidden rounded-xl bg-gradient-to-br from-brand-800 via-brand-700 to-brand-800 p-5 text-brand-contrast shadow-sm sm:p-7"><div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-24 -z-10 size-72 rounded-full border border-brand-contrast/10 bg-accent/5"/><div aria-hidden="true" className="pointer-events-none absolute -right-3 -top-14 -z-10 size-52 rounded-full border border-brand-contrast/10"/><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-start gap-3"><div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-brand-contrast/15 bg-brand-contrast/10"><ShieldCheck className="size-5 text-accent"/></div><div><h2 className="text-base font-semibold">Two-factor authentication is enabled</h2><p className="mt-1 text-xs leading-5 text-brand-contrast/65">An additional verification step protects your account when signing in.</p></div></div><span className="rounded-sm border border-brand-contrast/20 bg-brand-contrast/10 px-2 py-1 text-xs">Enabled</span></div><dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">{[{label:"Authentication method",value:method?.toUpperCase()??"—"},{label:"Recovery codes",value:`${codesRemaining} remaining`},{label:"Enrollment",value:confirmed?"Confirmed":"Awaiting confirmation"}].map(item=><div key={item.label} className="rounded-lg border border-brand-contrast/10 bg-brand-contrast/5 px-4 py-3"><dt className="text-[11px] text-brand-contrast/55">{item.label}</dt><dd className="mt-1 text-[13px] font-medium">{item.value}</dd></div>)}</dl></div>;
 }
+
+  function OTPCountdown({ active }: { active: boolean }) {
+    const [seconds, setSeconds] = useState(() => {
+      const epoch = Math.floor(Date.now() / 1000);
+      return 30 - (epoch % 30);
+    });
+
+    useEffect(() => {
+      if (!active) return;
+      const id = setInterval(() => {
+        const epoch = Math.floor(Date.now() / 1000);
+        setSeconds(30 - (epoch % 30));
+      }, 1000);
+      return () => clearInterval(id);
+    }, [active]);
+
+    const isUrgent = seconds <= 5;
+
+    return (
+      <p
+        className="text-xs text-center transition-colors"
+        style={{ color: isUrgent ? "var(--destructive)" : "var(--muted-foreground)" }}
+      >
+        {isUrgent ? "⚠ " : ""}Code refreshes in{" "}
+        <span className="font-semibold tabular-nums">{seconds}</span>s
+      </p>
+    );
+  }
+
 
 /** 2FA Setup Wizard - integrated inline. Two steps: scan QR, verify OTP.
  *  On successful OTP confirm, auth is updated and the wizard closes immediately —
@@ -216,12 +132,14 @@ function TwoFactorSetupWizard({
 }) {
   const qc = useQueryClient();
   const [step, setStep] = useState<1 | 2>(1);
+  const [setupFailure,setSetupFailure]=useState<string|null>(null);
   const [setup, setSetup] = useState<TotpSetupPayload | null>(null);
   const [showManualKey, setShowManualKey] = useState(false);
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const dispatch = useDispatch();
+  const existingToken=useAppSelector(state=>state.auth.token);
   const submitInFlight = useRef(false);
   const initRef = useRef(false);
 
@@ -241,20 +159,17 @@ function TwoFactorSetupWizard({
   const { mutate: startSetup, isPending: settingUp } = useMutation({
     mutationFn: setup2FA,
     onSuccess: (data) => {
+      setSetupFailure(null);
       setSetup(data as TotpSetupPayload);
     },
-    onError: (apiFailure) => showApiError(apiFailure, { fallbackMessage: "Failed to generate QR code. Please refresh and try again." }),
+    onError: (apiFailure) => setSetupFailure(parseApiError(apiFailure).message),
   });
 
   const { mutate: confirmOtp, isPending: confirming } = useMutation({
     mutationFn: (code: string) => confirm2FA(code),
     onSuccess: (data: Confirm2FAResponse) => {
-      dispatch(
-        setAuth({
-          token: data.token,
-          user: data.user,
-        })
-      );
+      try { dispatch(setAuth(resolveMfaAuth(data,existingToken))); }
+      catch (error) { submitInFlight.current=false;setOtpError(error instanceof Error?error.message:"Verification did not return a valid session.");return; }
 
       qc.invalidateQueries({ queryKey: ["cc-2fa-status"] });
       qc.invalidateQueries({ queryKey: ["cc-recovery-codes"] });
@@ -308,87 +223,11 @@ function TwoFactorSetupWizard({
 
   // ── OTPCountdown ──────────────────────────────────────────────────────────
 
-  function OTPCountdown({ active }: { active: boolean }) {
-    const [seconds, setSeconds] = useState(() => {
-      const epoch = Math.floor(Date.now() / 1000);
-      return 30 - (epoch % 30);
-    });
-
-    useEffect(() => {
-      if (!active) return;
-      const id = setInterval(() => {
-        const epoch = Math.floor(Date.now() / 1000);
-        setSeconds(30 - (epoch % 30));
-      }, 1000);
-      return () => clearInterval(id);
-    }, [active]);
-
-    const isUrgent = seconds <= 5;
-
-    return (
-      <p
-        className="text-xs text-center transition-colors"
-        style={{ color: isUrgent ? "#EF4444" : "#9CA3AF" }}
-      >
-        {isUrgent ? "⚠ " : ""}Code refreshes in{" "}
-        <span className="font-semibold tabular-nums">{seconds}</span>s
-      </p>
-    );
-  }
-
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <div className="space-y-5">
-      {/* Step progress */}
-      <div className="flex items-center">
-        {SETUP_STEPS.map((label, i) => {
-          const stepNum = (i + 1) as 1 | 2;
-          const done = step > stepNum;
-          const active = step === stepNum;
-
-          return (
-            <React.Fragment key={label}>
-              <div className="flex flex-col items-center shrink-0">
-                <motion.div
-                  animate={{
-                    backgroundColor: done || active ? CC_ACCENT : "#F3F4F6",
-                    scale: active ? 1.12 : 1,
-                  }}
-                  transition={{ duration: 0.25, ease: "easeOut" }}
-                  className="h-9 w-9 rounded-full flex items-center justify-center shadow-sm"
-                >
-                  {done ? (
-                    <Check className="h-4 w-4 text-white" />
-                  ) : (
-                    <span className="text-sm font-semibold" style={{ color: active ? "#fff" : "#9CA3AF" }}>
-                      {i + 1}
-                    </span>
-                  )}
-                </motion.div>
-                <span
-                  className="text-[10px] mt-1 font-medium whitespace-nowrap"
-                  style={{
-                    color: active ? CC_ACCENT : done ? "#6B7280" : "#9CA3AF",
-                  }}
-                >
-                  {label}
-                </span>
-              </div>
-              {i < SETUP_STEPS.length - 1 && (
-                <div className="flex-1 mx-2 mb-4 relative h-0.5 bg-gray-200 rounded overflow-hidden">
-                  <motion.div
-                    className="absolute inset-y-0 left-0 rounded"
-                    animate={{ width: step > stepNum ? "100%" : "0%" }}
-                    transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                    style={{ backgroundColor: CC_ACCENT }}
-                  />
-                </div>
-              )}
-            </React.Fragment>
-          );
-        })}
-      </div>
+      <div className="flex flex-wrap gap-2 border-b border-border pb-3">{SETUP_STEPS.map((name,index)=><div key={name} className={`flex items-center gap-2 border px-3 py-2 text-[13px] ${step===index+1?"border-primary bg-primary/5 text-primary":"border-border text-muted-foreground"}`}><span className="flex size-5 items-center justify-center bg-muted text-xs">{index+1}</span>{name}</div>)}</div>
 
       <AnimatePresence mode="wait">
         {/* Step 1: Scan QR */}
@@ -398,26 +237,26 @@ function TwoFactorSetupWizard({
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             className="space-y-5"
           >
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-              <p className="text-base font-semibold text-gray-900 mb-1">
+            <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+              <p className="text-base font-semibold text-brand-900 mb-1">
                 Scan the QR Code
               </p>
-              <p className="text-sm text-gray-500 leading-relaxed">
+              <p className="text-sm text-muted-foreground leading-relaxed">
                 Open your authenticator app, tap <strong>Add account</strong> or{" "}
                 <strong>+</strong>, then scan the code below.
               </p>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col items-center gap-4">
+              <div className="bg-card rounded-lg border border-border shadow-sm p-6 flex flex-col items-center gap-4">
                 {!setup ? (
-                  <Skeleton className="h-44 w-44 rounded-xl" />
+                  setupFailure?<div role="alert" className="space-y-3 text-center text-[13px]"><p className="text-destructive">{setupFailure}</p><Button variant="outline" size="sm" disabled={settingUp} onClick={()=>{setSetupFailure(null);startSetup();}}>Try again</Button></div>:<AppLoader label="Preparing your QR code…" className="min-h-44"/>
                 ) : (
-                  <div className="p-3 rounded-xl border-2 border-gray-100 bg-white">
-                    <img
+                  <div className="p-3 rounded-md border-2 border-border bg-brand-contrast">
+                    <Image unoptimized width={168} height={168}
                       src={setup.qr_code_uri}
                       alt="QR Code for 2FA setup"
                       className="w-[168px] h-[168px]"
@@ -445,30 +284,30 @@ function TwoFactorSetupWizard({
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: "auto" }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 overflow-hidden"
+                      className="bg-card rounded-lg border border-border shadow-sm p-4 overflow-hidden"
                     >
-                      <p className="text-xs font-semibold text-gray-600 mb-2">
+                      <p className="text-xs font-semibold text-foreground mb-2">
                         Manual entry key
                       </p>
                       {settingUp || !secret ? (
-                        <Skeleton className="h-10 w-full rounded-lg" />
+                        setupFailure?<p className="text-xs text-destructive">The manual key could not be loaded. Retry QR setup.</p>:<AppLoader variant="inline" label="Loading manual key…"/>
                       ) : (
                         <div className="flex items-center gap-2">
-                          <code className="flex-1 px-3 py-2.5 rounded-lg bg-gray-50 border border-gray-200 font-mono text-xs tracking-widest text-gray-700 break-all">
+                          <code className="flex-1 px-3 py-2.5 rounded-lg bg-muted/40 border border-border font-mono text-xs tracking-widest text-foreground break-all">
                             {formattedSecret}
                           </code>
-                          <button
+                          <button type="button" aria-label="Copy manual setup key"
                             onClick={async () => {
                               await navigator.clipboard.writeText(secret);
                               toast.success("Copied!");
                             }}
-                            className="h-9 w-9 rounded-lg border border-gray-200 flex items-center justify-center transition-colors hover:bg-gray-50 shrink-0"
+                            className="h-9 w-9 rounded-lg border border-border flex items-center justify-center transition-colors hover:bg-muted/40 shrink-0"
                           >
-                            <Copy className="h-3.5 w-3.5 text-gray-500" />
+                            <Copy className="h-3.5 w-3.5 text-muted-foreground" />
                           </button>
                         </div>
                       )}
-                      <p className="text-[10px] text-gray-400 mt-2">
+                      <p className="text-xs text-muted-foreground mt-2">
                         Type this key into your authenticator app if you cannot
                         scan the QR code.
                       </p>
@@ -476,25 +315,25 @@ function TwoFactorSetupWizard({
                   )}
                 </AnimatePresence>
 
-                <div className="rounded-xl border border-gray-100 bg-gray-50 p-4 space-y-2">
-                  <p className="text-xs font-semibold text-gray-600 mb-3 flex items-center gap-1.5">
+                <div className="rounded-md border border-border bg-muted/40 p-4 space-y-2">
+                  <p className="text-xs font-semibold text-foreground mb-3 flex items-center gap-1.5">
                     <Smartphone className="h-3.5 w-3.5" style={{ color: CC_ACCENT }} />
                     Recommended authenticator apps
                   </p>
                   {AUTH_APPS.map((app) => (
                     <div
                       key={app.name}
-                      className="flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-gray-100 text-xs"
+                      className="flex items-center gap-2.5 p-2.5 rounded-lg bg-card border border-border text-xs"
                     >
                       <div
                         className="h-7 w-7 rounded-lg flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: `${app.color}18` }}
+                        style={{ backgroundColor: "color-mix(in srgb, var(--primary) 8%, transparent)" }}
                       >
-                        <Smartphone className="h-3.5 w-3.5" style={{ color: app.color }} />
+                        <Smartphone className="h-3.5 w-3.5" style={{ color: CC_ACCENT }} />
                       </div>
                       <div>
-                        <p className="font-medium text-gray-800">{app.name}</p>
-                        <p className="text-gray-400 text-[10px]">{app.platform}</p>
+                        <p className="font-medium text-foreground">{app.name}</p>
+                        <p className="text-muted-foreground text-[10px]">{app.platform}</p>
                       </div>
                     </div>
                   ))}
@@ -511,14 +350,14 @@ function TwoFactorSetupWizard({
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           >
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-6">
+            <div className="bg-card rounded-lg border border-border shadow-sm p-6 space-y-6">
               <div>
-                <p className="text-base font-semibold text-gray-900">
+                <p className="text-base font-semibold text-brand-900">
                   Verify with your authenticator app
                 </p>
-                <p className="text-sm text-gray-500 mt-1 leading-relaxed">
+                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
                   Enter the 6-digit code shown in your authenticator to confirm
                   the account link. The code auto-submits when all digits are filled.
                 </p>
@@ -540,12 +379,12 @@ function TwoFactorSetupWizard({
                     onChange={handleOtpChange}
                     disabled={confirming}
                   >
-                    <InputOTPGroup className="gap-2">
+                    <InputOTPGroup className="gap-1 sm:gap-2">
                       {[0, 1, 2, 3, 4, 5].map((i) => (
                         <InputOTPSlot
                           key={i}
                           index={i}
-                          className="h-14 w-12 text-2xl font-mono rounded-xl border-2 border-gray-200 data-[active=true]:border-indigo-500 data-[active=true]:ring-indigo-200"
+                          className="h-11 w-8 text-xl font-mono rounded-sm sm:h-12 sm:w-11 border-2 border-border data-[active=true]:border-primary data-[active=true]:ring-primary/20"
                         />
                       ))}
                     </InputOTPGroup>
@@ -560,10 +399,9 @@ function TwoFactorSetupWizard({
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
-                      className="flex items-center gap-2 text-xs text-gray-500"
+                      className="flex items-center gap-2 text-xs text-muted-foreground"
                     >
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: CC_ACCENT }} />
-                      Verifying code…
+                      <AppLoader variant="inline" label="Verifying code…"/>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -575,7 +413,7 @@ function TwoFactorSetupWizard({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
                       className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs"
-                      style={{ backgroundColor: "#FEE2E2", color: "#991B1B" }}
+                      style={{ backgroundColor: "color-mix(in srgb, var(--destructive) 6%, transparent)", color: "var(--destructive)" }}
                     >
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       {otpError}
@@ -585,8 +423,8 @@ function TwoFactorSetupWizard({
               </div>
 
               <div
-                className="rounded-xl p-3 text-xs text-gray-500 flex items-start gap-2"
-                style={{ backgroundColor: "#F5F3FF" }}
+                className="rounded-md p-3 text-xs text-muted-foreground flex items-start gap-2"
+                style={{ backgroundColor: "var(--muted)" }}
               >
                 <Smartphone className="h-4 w-4 shrink-0 mt-0.5" style={{ color: CC_ACCENT }} />
                 <span>
@@ -616,7 +454,7 @@ function TwoFactorSetupWizard({
           <Button
             size="sm"
             className="gap-1.5 text-sm"
-            style={{ backgroundColor: CC_ACCENT, color: "#fff" }}
+            style={{ backgroundColor: CC_ACCENT, color: "var(--primary-foreground)" }}
             onClick={handleContinue}
             disabled={!setup}
           >
@@ -626,7 +464,7 @@ function TwoFactorSetupWizard({
         )}
 
         {step === 2 && (
-          <p className="text-xs text-gray-400 italic">
+          <p className="text-xs text-muted-foreground italic">
             Enter all 6 digits to verify
           </p>
         )}
@@ -642,9 +480,9 @@ function RecoveryCodeChip({ value, isPlain }: { value: string; isPlain: boolean 
     <code
       className="block px-3 py-2.5 rounded-lg text-[11px] text-center tracking-widest font-mono border transition-colors"
       style={{
-        backgroundColor: isPlain ? "#F0FDF4" : "#F9FAFB",
-        borderColor: isPlain ? "#86EFAC" : "#E5E7EB",
-        color: isPlain ? "#15803D" : "#374151",
+        backgroundColor: isPlain ? "color-mix(in srgb, var(--primary) 5%, transparent)" : "var(--muted)",
+        borderColor: isPlain ? "color-mix(in srgb, var(--primary) 20%, transparent)" : "var(--border)",
+        color: isPlain ? "var(--primary)" : "var(--foreground)",
       }}
     >
       {display}
@@ -654,30 +492,9 @@ function RecoveryCodeChip({ value, isPlain }: { value: string; isPlain: boolean 
 
 // ── Recovery Codes Section ─────────────────────────────────────────────────────
 
-function MfaProofFields({ proof, onChange, disabled }: {
-  proof: MfaProof;
-  onChange: (proof: MfaProof) => void;
-  disabled: boolean;
-}) {
-  const recovery = proof.recovery_code !== undefined;
-  return (
-    <div className="space-y-3">
-      <Input type="password" autoComplete="current-password" aria-label="Current password"
-        placeholder="Current password" value={proof.password} disabled={disabled}
-        maxLength={1024} onChange={(event) => onChange({ ...proof, password: event.target.value })} />
-      <Input aria-label={recovery ? "Recovery code" : "Authenticator code"}
-        placeholder={recovery ? "Recovery code" : "Authenticator code"} autoComplete="one-time-code"
-        inputMode={recovery ? "text" : "numeric"} maxLength={recovery ? 128 : 6}
-        value={(recovery ? proof.recovery_code : proof.code) ?? ""} disabled={disabled}
-        onChange={(event) => onChange(recovery
-          ? { password: proof.password, recovery_code: event.target.value }
-          : { password: proof.password, code: event.target.value.replace(/\D/g, "") })} />
-      <button type="button" className="text-sm underline" disabled={disabled}
-        onClick={() => onChange(recovery ? { password: proof.password, code: "" } : { password: proof.password, recovery_code: "" })}>
-        {recovery ? "Use authenticator code" : "Use recovery code"}
-      </button>
-    </div>
-  );
+function MfaProofFields({proof,onChange,disabled}:{proof:MfaProof;onChange:(proof:MfaProof)=>void;disabled:boolean}){
+ const recovery=proof.recovery_code!==undefined;
+ return <div className="space-y-4"><label className="block text-[13px] font-medium text-foreground">Current password<Input className="mt-2 rounded-none" type="password" autoComplete="current-password" aria-label="Current password" placeholder="Enter your current password" value={proof.password} disabled={disabled} maxLength={1024} onChange={event=>onChange({...proof,password:event.target.value})}/></label><label className="block text-[13px] font-medium text-foreground">{recovery?"Recovery code":"Authenticator code"}<Input className="mt-2 rounded-none" aria-label={recovery?"Recovery code":"Authenticator code"} placeholder={recovery?"Enter a recovery code":"Enter the 6-digit code"} autoComplete="one-time-code" inputMode={recovery?"text":"numeric"} maxLength={recovery?128:6} value={(recovery?proof.recovery_code:proof.code)??""} disabled={disabled} onChange={event=>onChange(recovery?{password:proof.password,recovery_code:event.target.value}:{password:proof.password,code:event.target.value.replace(/\D/g,"")})}/></label><button type="button" className="text-xs font-medium text-primary underline underline-offset-4" disabled={disabled} onClick={()=>onChange(recovery?{password:proof.password,code:""}:{password:proof.password,recovery_code:""})}>{recovery?"Use authenticator code":"Use recovery code"}</button></div>;
 }
 
 function isValidMfaProof(proof: MfaProof) {
@@ -695,6 +512,7 @@ function RecoveryCodesSection({
   onRegenerate,
   isRegenerating,
 }: RecoveryCodesSectionProps) {
+  const [regenFailure,setRegenFailure]=useState<string|null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [regenProof, setRegenProof] = useState<MfaProof>({ password: "", code: "" });
@@ -733,11 +551,11 @@ function RecoveryCodesSection({
 
   return (
     <>
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
+      <div className="overflow-hidden rounded-lg border border-border bg-gradient-to-br from-card to-muted/25 p-5 shadow-sm space-y-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-gray-900">Recovery Codes</p>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <div className="flex items-center gap-2"><div className="flex size-7 items-center justify-center rounded-md bg-primary/5 text-primary"><KeyRound className="size-3.5"/></div><p className="text-sm font-semibold text-brand-900">Recovery Codes</p></div>
+            <p className="text-xs text-muted-foreground mt-0.5">
               {hasPlain
                 ? "Save these now — they will not be shown again."
                 : `${payload.count} codes available · use one if you lose your authenticator app`}
@@ -753,7 +571,7 @@ function RecoveryCodesSection({
               disabled={!hasPlain}
             >
               {copied ? (
-                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                <Check className="h-3.5 w-3.5 text-primary" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
@@ -776,18 +594,18 @@ function RecoveryCodesSection({
               variant="outline"
               className="text-xs h-8 gap-1.5"
               style={{
-                color: "#92400E",
-                borderColor: "#FDE68A",
+                color: "var(--foreground)",
+                borderColor: "var(--border)",
               }}
-              onClick={() => setConfirmOpen(true)}
+              onClick={() => {setRegenFailure(null);setConfirmOpen(true);}}
               disabled={isRegenerating}
             >
               {isRegenerating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <AppLoader variant="inline" label="Regenerating…" className="text-inherit"/>
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Regenerate
+              {!isRegenerating&&"Regenerate"}
             </Button>
           </div>
         </div>
@@ -798,9 +616,9 @@ function RecoveryCodesSection({
               initial={{ opacity: 0, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"
+              className="rounded-md border border-primary/20 bg-primary/5 p-3"
             >
-              <p className="text-xs font-semibold text-emerald-700 mb-2.5 flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-primary mb-2.5 flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 New codes generated — save them immediately!
               </p>
@@ -822,8 +640,8 @@ function RecoveryCodesSection({
         )}
 
         <div
-          className="flex items-start gap-2.5 p-3 rounded-xl text-xs leading-relaxed"
-          style={{ backgroundColor: "#FEF3C7", color: "#92400E" }}
+          className="flex items-start gap-2.5 p-3 rounded-md text-xs leading-relaxed"
+          style={{ backgroundColor: "color-mix(in srgb, var(--accent) 15%, transparent)", color: "var(--foreground)" }}
         >
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <p>
@@ -839,11 +657,11 @@ function RecoveryCodesSection({
         if (!open) setRegenProof({ password: "", code: "" });
         setConfirmOpen(open);
       }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-sm border-border bg-background p-5 font-sidebar [&[data-state]]:animate-none sm:p-6 [&_button]:rounded-none [&_button]:text-[13px]">
           <AlertDialogHeader>
             <div className="flex items-center gap-3 mb-1">
-              <div className="h-10 w-10 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
-                <RefreshCw className="h-5 w-5 text-amber-600" />
+              <div className="h-10 w-10 rounded-full bg-accent/20 flex items-center justify-center shrink-0">
+                <RefreshCw className="h-5 w-5 text-accent-foreground" />
               </div>
               <AlertDialogTitle>Regenerate Recovery Codes?</AlertDialogTitle>
             </div>
@@ -855,7 +673,7 @@ function RecoveryCodesSection({
           </AlertDialogHeader>
 
           <div className="px-1 pb-1">
-            <MfaProofFields proof={regenProof} onChange={setRegenProof} disabled={isRegenerating} />
+            <MfaProofFields proof={regenProof} onChange={value=>{setRegenProof(value);setRegenFailure(null);}} disabled={isRegenerating} />{regenFailure&&<p role="alert" className="mt-3 text-[13px] text-destructive">{regenFailure}</p>}
           </div>
 
           <AlertDialogFooter>
@@ -868,12 +686,12 @@ function RecoveryCodesSection({
                   await onRegenerate(regenProof);
                   setRegenProof({ password: "", code: "" });
                   setConfirmOpen(false);
-                } catch {
-                  // The mutation reports the error while the dialog stays open.
+                } catch (error) {
+                  setRegenFailure(parseApiError(error).message);
                 }
               }}
               disabled={!isValidMfaProof(regenProof) || isRegenerating}
-              className="bg-amber-600 text-white hover:bg-amber-700"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               Yes, Regenerate
             </AlertDialogAction>
@@ -922,11 +740,11 @@ function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FA
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="rounded-sm border-border bg-background p-5 font-sidebar [&[data-state]]:animate-none sm:p-6 [&_button]:rounded-none [&_button]:text-[13px]">
         <AlertDialogHeader>
           <div className="flex items-center gap-3 mb-1">
-            <div className="h-10 w-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-              <ShieldOff className="h-5 w-5 text-red-600" />
+            <div className="h-10 w-10 rounded-full bg-destructive/10 flex items-center justify-center shrink-0">
+              <ShieldOff className="h-5 w-5 text-destructive" />
             </div>
             <AlertDialogTitle>Disable Two-Factor Authentication</AlertDialogTitle>
           </div>
@@ -937,7 +755,7 @@ function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FA
 
         <div className="px-1 pb-2">
           <MfaProofFields proof={proof} disabled={loading} onChange={(value) => { setProof(value); setFailure(null); }} />
-          {failure && <p role="alert" className="mt-2 text-sm text-red-700">{failure}</p>}
+          {failure && <p role="alert" className="mt-2 text-sm text-destructive">{failure}</p>}
         </div>
 
         <AlertDialogFooter>
@@ -945,13 +763,10 @@ function Disable2FADialog({ open, onOpenChange, onConfirm, loading }: Disable2FA
           <AlertDialogAction
             onClick={handleConfirm}
             disabled={!isValidMfaProof(proof) || loading}
-            className="bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/40"
           >
             {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Disabling…
-              </>
+              <AppLoader variant="inline" label="Disabling…" className="text-inherit"/>
             ) : (
               "Disable 2FA"
             )}
@@ -968,249 +783,25 @@ type Tab = "2fa" | "oauth";
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function AuthenticationPage() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const qc = useQueryClient();
-
-  const [tab, setTab] = useState<Tab>("2fa");
-  const [disableDialogOpen, setDisableDialogOpen] = useState(false);
-  const [showSetup, setShowSetup] = useState(searchParams.get("setup") === "true");
-
-  // ── Queries ────────────────────────────────────────────────────────────────
-
-  const { data: status, isLoading: statusLoading } = useQuery({
-    queryKey: ["cc-2fa-status"],
-    queryFn: get2FAStatus,
-    staleTime: 30_000,
-  });
-
-  const { data: codesPayload, isLoading: codesLoading } = useQuery({
-    queryKey: ["cc-recovery-codes"],
-    queryFn: getRecoveryCodes,
-    enabled: !!status?.enabled,
-    staleTime: 30_000,
-  });
-
-  // ── Mutations ──────────────────────────────────────────────────────────────
-
-  const { mutateAsync: regen, isPending: regenerating } = useMutation({
-    mutationFn: regenerateRecoveryCodes,
-    onSuccess: (data) => {
-      qc.setQueryData(["cc-recovery-codes"], data);
-      toast.success("Recovery codes regenerated. Save them immediately!");
-    },
-    onError: (apiFailure) => showApiError(apiFailure, { fallbackMessage: "Failed to regenerate codes. Please try again." }),
-  });
-
-  const { mutateAsync: doDisable, isPending: disabling } = useMutation({
-    mutationFn: disable2FA,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["cc-2fa-status"] });
-      qc.removeQueries({ queryKey: ["cc-recovery-codes"] });
-      setDisableDialogOpen(false);
-      toast.success("Two-factor authentication has been disabled.");
-    },
-
-  });
-
-  const isEnabled = status?.enabled ?? false;
-
-  const handleSetupComplete = () => {
-    setShowSetup(false);
-    qc.invalidateQueries({ queryKey: ["cc-2fa-status"] });
-    qc.invalidateQueries({ queryKey: ["cc-recovery-codes"] });
-    toast.success("Two-factor authentication has been enabled!");
-    // Remove the setup query param
-    router.replace("/connect-central/authentication");
-  };
-
-  const handleSetupCancel = () => {
-    setShowSetup(false);
-    // Remove the setup query param
-    router.replace("/connect-central/authentication");
-  };
-
-  // ── Render ─────────────────────────────────────────────────────────────────
-
-  return (
-    <div className="space-y-5 max-w-3xl">
-
-      {/* ── Page header ──────────────────────────────────────────────────────── */}
-      <div>
-        <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-          <KeyRound className="h-5 w-5" style={{ color: CC_ACCENT }} />
-          Authentication
-        </h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Manage two-factor authentication and OAuth / SSO providers
-        </p>
-      </div>
-
-      {/* ── Tab switcher ─────────────────────────────────────────────────────── */}
-      <div className="flex gap-1 p-1 rounded-xl bg-gray-100 w-fit">
-        {(["2fa", "oauth"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-5 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
-              tab === t
-                ? "bg-white shadow-sm text-gray-900"
-                : "text-gray-500 hover:text-gray-700"
-            }`}
-          >
-            {t === "2fa" ? "Two-Factor Auth" : "OAuth / SSO"}
-          </button>
-        ))}
-      </div>
-
-      {/* ── Tab content ──────────────────────────────────────────────────────── */}
-      <AnimatePresence mode="wait">
-
-        {/* ── 2FA tab ────────────────────────────────────────────────────────── */}
-        {tab === "2fa" && (
-          <motion.div
-            key="2fa-tab"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="space-y-4"
-          >
-            {statusLoading ? (
-              <Skeleton className="h-52 w-full rounded-2xl" />
-            ) : showSetup || !isEnabled ? (
-              /* ── Show setup wizard (when explicitly requested OR 2FA disabled) ── */
-              <TwoFactorSetupWizard
-                onComplete={handleSetupComplete}
-                onCancel={handleSetupCancel}
-              />
-            ) : (
-              /* ── 2FA is enabled → show status + management ────────────── */
-              <>
-                <TwoFactorEnabledBanner codesRemaining={status?.recovery_codes_count ?? 0} />
-
-                {codesLoading ? (
-                  <Skeleton className="h-56 w-full rounded-2xl" />
-                ) : codesPayload ? (
-                  <RecoveryCodesSection
-                    payload={codesPayload}
-                    onRegenerate={regen}
-                    isRegenerating={regenerating}
-                  />
-                ) : null}
-
-                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                  <p className="text-sm font-semibold text-gray-900 mb-1">Manage 2FA</p>
-                  <p className="text-xs text-gray-400 mb-4 leading-relaxed">
-                    Reconfigure your authenticator if you have switched devices, or
-                    disable two-factor authentication entirely.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      className="text-xs gap-1.5"
-                      style={{ backgroundColor: CC_ACCENT, color: "#fff" }}
-                      onClick={() => {
-                        setShowSetup(true);
-                        router.push("/connect-central/authentication?setup=true");
-                      }}
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      Reconfigure 2FA
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-xs gap-1.5 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
-                      onClick={() => setDisableDialogOpen(true)}
-                    >
-                      <ShieldOff className="h-3.5 w-3.5" />
-                      Disable 2FA
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-          </motion.div>
-        )}
-
-        {/* ── OAuth tab ──────────────────────────────────────────────────────── */}
-        {tab === "oauth" && (
-          <motion.div
-            key="oauth-tab"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="space-y-3"
-          >
-            {MOCK_OAUTH.map((cfg) => {
-              const color = PROVIDER_COLORS[cfg.provider] ?? "#6B7280";
-              return (
-                <div
-                  key={cfg.uuid}
-                  className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex items-center gap-3"
-                >
-                  <div
-                    className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: `${color}18` }}
-                  >
-                    <Globe className="h-5 w-5" style={{ color }} />
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 truncate">
-                      {cfg.display_name}
-                    </p>
-                    <p className="text-xs text-gray-400 capitalize">{cfg.provider}</p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
-                      style={
-                        cfg.is_active
-                          ? { backgroundColor: "#D1FAE5", color: "#065F46" }
-                          : { backgroundColor: "#F3F4F6", color: "#6B7280" }
-                      }
-                    >
-                      {cfg.is_active ? "Active" : "Inactive"}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-xs h-8"
-                      onClick={() => router.push("/connect-central/authentication/oauth")}
-                    >
-                      Manage
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-
-            <Button
-              size="sm"
-              className="gap-1.5 text-xs mt-1"
-              style={{ backgroundColor: CC_ACCENT, color: "#fff" }}
-              onClick={() => router.push("/connect-central/authentication/oauth")}
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-              Manage All OAuth Providers
-            </Button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── Disable 2FA dialog ───────────────────────────────────────────────── */}
-      <Disable2FADialog
-        key={String(disableDialogOpen)}
-        open={disableDialogOpen}
-        onOpenChange={setDisableDialogOpen}
-        onConfirm={doDisable}
-        loading={disabling}
-      />
-    </div>
-  );
+export default function AuthenticationPage(){
+ const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);
+ return <MotionConfig reducedMotion="user"><Authentication key={`${user}-${company}`}/></MotionConfig>;
+}
+function Authentication(){
+ const router=useRouter();const params=useSearchParams();const qc=useQueryClient();const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);
+ const [tab,setTab]=useState<Tab>("2fa");const [disableOpen,setDisableOpen]=useState(false);const [showSetup,setShowSetup]=useState(params.get("setup")==="true");
+ const statusKey=["cc-2fa-status",user,company];const codesKey=["cc-recovery-codes",user,company];
+ const status=useQuery({queryKey:statusKey,queryFn:({signal})=>get2FAStatus(signal),enabled:Boolean(user&&company),staleTime:30000,gcTime:0,retry:false,placeholderData:undefined});
+ const codes=useQuery({queryKey:codesKey,queryFn:({signal})=>getRecoveryCodes(signal),enabled:Boolean(user&&company&&status.data?.enabled),staleTime:30000,gcTime:0,retry:false,placeholderData:undefined,refetchOnWindowFocus:false});
+ const providers=useQuery({queryKey:["cc-auth-provider-summary",user,company],queryFn:({signal})=>getOAuthConfigs(signal),enabled:Boolean(user&&company&&tab==="oauth"),staleTime:30000,gcTime:0,retry:false,placeholderData:undefined});
+ const regen=useMutation({mutationFn:regenerateRecoveryCodes,onSuccess:data=>{qc.setQueryData(codesKey,data);toast.success("Recovery codes regenerated. Save them now.");}});
+ const disable=useMutation({mutationFn:disable2FA,onSuccess:()=>{qc.removeQueries({queryKey:codesKey});void qc.invalidateQueries({queryKey:statusKey});setDisableOpen(false);toast.success("Two-factor authentication has been disabled.");}});
+ function finish(){toast.success("Two-factor authentication has been enabled.");setShowSetup(false);void qc.invalidateQueries({queryKey:statusKey});void qc.invalidateQueries({queryKey:codesKey});router.replace("/connect-central/authentication");}
+ function cancel(){setShowSetup(false);router.replace("/connect-central/authentication");}
+ if(!user||!company)return <p className="p-6 font-sidebar text-sm">Select your company to manage authentication.</p>;
+ return <div className="space-y-5 py-2 font-sidebar text-sm"><header className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><div className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-primary/10 bg-primary/5 text-primary"><KeyRound className="size-5"/></div><div><h1 className="text-2xl font-semibold tracking-tight text-brand-900">Authentication</h1><p className="mt-1 text-[13px] text-muted-foreground">Protect your sign-in and manage connected identity providers.</p></div></div><Button variant="outline" className="h-8 rounded-none text-[13px]" disabled={status.isFetching||providers.isFetching} onClick={()=>{if(tab==="oauth")void providers.refetch();else void status.refetch();}}><RefreshCw className="size-3.5"/>Refresh</Button></header>
+ <nav aria-label="Authentication sections" className="flex flex-wrap gap-2 border-b border-border pb-4">{([{value:"2fa",label:"Two-factor authentication"},{value:"oauth",label:"OAuth / SSO"}] as const).map(item=><Button key={item.value} variant="outline" aria-pressed={tab===item.value} className={`relative h-10 rounded-md px-4 text-[13px] transition-colors ${tab===item.value?"border-primary/20 bg-primary/5 font-medium text-primary after:absolute after:inset-x-4 after:bottom-0 after:h-0.5 after:bg-primary":"border-transparent bg-transparent text-muted-foreground hover:bg-muted/50"}`} onClick={()=>setTab(item.value)}>{item.label}</Button>)}</nav>
+ {tab==="2fa"?<div className="w-full min-w-0 space-y-5">{status.isPending?<AppLoader variant="page" label="Loading authentication settings…"/>:status.isError||!status.data?<div role="alert" className="space-y-3 border border-border p-5"><p>{parseApiError(status.error).message}</p><Button variant="outline" size="sm" onClick={()=>void status.refetch()}>Try again</Button></div>:showSetup?<TwoFactorSetupWizard onComplete={finish} onCancel={cancel}/>:status.data.enabled?<><TwoFactorEnabledBanner codesRemaining={status.data.recovery_codes_count} method={status.data.method} confirmed={status.data.confirmed}/>{codes.isPending?<AppLoader label="Loading recovery codes…"/>:codes.isError?<div role="alert" className="space-y-3 rounded-sm border border-border p-5"><p>{parseApiError(codes.error).message}</p><Button variant="outline" size="sm" onClick={()=>void codes.refetch()}>Retry recovery codes</Button></div>:codes.data?<RecoveryCodesSection payload={codes.data} onRegenerate={proof=>regen.mutateAsync(proof)} isRegenerating={regen.isPending}/>:null}<section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-6"><div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="max-w-lg"><h2 className="font-semibold text-brand-900">Manage two-factor authentication</h2><p className="mt-2 text-[13px] leading-6 text-muted-foreground">Set up a different authenticator, or turn off two-factor authentication after verifying your identity.</p></div><div className="flex shrink-0 flex-wrap gap-2"><Button variant="outline" className="h-8 rounded-none text-[13px]" onClick={()=>{setShowSetup(true);router.push("/connect-central/authentication?setup=true");}}>Reconfigure</Button><Button variant="outline" className="h-8 rounded-none border-destructive/25 text-[13px] text-destructive hover:bg-destructive/5" onClick={()=>setDisableOpen(true)}><ShieldOff className="size-3.5"/>Disable 2FA</Button></div></div></section></>:<section className="relative overflow-hidden rounded-xl border border-primary/10 bg-gradient-to-br from-card via-card to-accent/10 p-6 shadow-sm sm:p-8"><div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 size-56 rounded-full border border-primary/5 bg-primary/[0.025]"/><div className="max-w-xl"><div className="mb-4 flex size-11 items-center justify-center rounded-lg bg-primary/5 text-primary"><ShieldCheck className="size-5"/></div><h2 className="text-lg font-semibold text-brand-900">Add another layer of protection</h2><p className="mt-2 text-[13px] leading-6 text-muted-foreground">Use an authenticator app to verify your sign-in. Setup takes two steps: scan your QR code, then enter the code from your app.</p><Button className="mt-5 h-9 rounded-none bg-primary text-[13px] text-primary-foreground" onClick={()=>setShowSetup(true)}>Set up two-factor authentication<ChevronRight className="size-4"/></Button></div></section>}</div>:<section className="w-full min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/20 p-5"><div><h2 className="font-semibold text-brand-900">Connected sign-in providers</h2><p className="mt-1 text-xs text-muted-foreground">Configured providers returned for your company.</p></div><Button variant="outline" className="h-8 rounded-none text-[13px]" onClick={()=>router.push("/connect-central/authentication/oauth")}>Manage providers<ChevronRight className="size-3.5"/></Button></div>{providers.isPending?<AppLoader label="Loading sign-in providers…"/>:providers.isError?<div role="alert" className="space-y-3 p-5"><p>{parseApiError(providers.error).message}</p><Button variant="outline" size="sm" onClick={()=>void providers.refetch()}>Try again</Button></div>:!providers.data?.length?<div className="px-5 py-12 text-center"><Globe className="mx-auto mb-3 size-6 text-muted-foreground"/><p className="font-medium">No sign-in providers configured</p><p className="mt-2 text-xs text-muted-foreground">Open provider settings to manage your company sign-in options.</p></div>:<div className="divide-y divide-border">{providers.data.map(provider=><div key={provider.uuid} className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="min-w-0"><p className="font-medium text-brand-900">{provider.display_name}</p><p className="mt-1 text-xs capitalize text-muted-foreground">{provider.provider}</p></div><span className={`rounded-sm border px-2 py-1 text-xs ${provider.is_active?"border-primary/20 bg-primary/5 text-primary":"border-border bg-muted text-muted-foreground"}`}>{provider.is_active?"Active":"Inactive"}</span></div>)}</div>}</section>}
+ <Disable2FADialog key={String(disableOpen)} open={disableOpen} onOpenChange={setDisableOpen} onConfirm={proof=>disable.mutateAsync(proof)} loading={disable.isPending}/>
+ </div>;
 }

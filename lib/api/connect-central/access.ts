@@ -112,9 +112,9 @@ export type AccountLock = {
   is_high_risk: boolean;
 };
 
-export async function getAccountLocks(): Promise<AccountLock[]> {
+export async function getAccountLocks(signal?: AbortSignal): Promise<AccountLock[]> {
   const { data } = await api.get<{ success: boolean; data: AccountLock[] }>(
-    "/connect-central/account-locks"
+    "/connect-central/account-locks", { signal }
   );
   return data.data;
 }

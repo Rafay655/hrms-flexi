@@ -1,429 +1,57 @@
 "use client";
-
-import React, { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
-import {
-  Monitor,
-  Smartphone,
-  Code2,
-  Terminal,
-  ShieldCheck,
-  ShieldOff,
-  RotateCcw,
-  MapPin,
-  Clock,
-  Info,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import {useState} from "react";
+import {useQuery,useMutation,useQueryClient} from "@tanstack/react-query";
+import {RefreshCw,SlidersHorizontal,ChevronDown,ShieldOff} from "lucide-react";
+import {Button} from "@/components/ui/button";
+import {AppLoader} from "@/components/ui/app-loader";
+import SearchableSelect from "@/components/ui/searchable-select";
+import {Popover,PopoverContent,PopoverTrigger} from "@/components/ui/popover";
+import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFooter} from "@/components/ui/dialog";
+import {ListingPage,ListingToolbar,ListingTable,ListingPagination,ListingActions,listingButton} from "@/components/shared/listing-ui";
+import {useAppSelector} from "@/store/hooks";
+import {parseApiError} from "@/lib/api-error";
 import SessionRevokeDialog from "../_components/SessionRevokeDialog";
-import CountryFlag from "../_components/CountryFlag";
-import {
-  getMyActiveSessions,
-  revokeMySession,
-  revokeAllMySessions,
-} from "@/lib/api/connect-central/sessions";
-import type { DeviceType, OwnSession } from "@/lib/api/connect-central/sessions";
-
-// ── Extended session shape (API + client-side meta) ───────────────────────────
-
-interface SessionRow {
-  uuid: string;
-  deviceName: string;
-  deviceLabel: string; // "Web · Safari · macOS"
-  device_type: DeviceType;
-  ip_address: string;
-  country_code: string;
-  country_name: string;
-  city: string;
-  last_activity_at: string;
-  created_at: string;
-  trusted: boolean;
-}
-
-// ── API → SessionRow mapping ──────────────────────────────────────────────────
-
-function toSessionRow(s: OwnSession): SessionRow {
-  const typeLabel = s.device_type.charAt(0).toUpperCase() + s.device_type.slice(1);
-  return {
-    uuid: s.uuid,
-    deviceName: s.device_name ?? "Unknown device",
-    deviceLabel: [typeLabel, s.device_name].filter(Boolean).join(" · "),
-    device_type: s.device_type,
-    ip_address: s.ip_address,
-    country_code: "",
-    country_name: s.location_country ?? "",
-    city: s.location_city ?? "",
-    last_activity_at: s.last_activity_at,
-    created_at: s.created_at,
-    trusted: false,
-  };
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return "Active now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 172800) return "Yesterday";
-  return `${Math.floor(s / 86400)}d ago`;
-}
-
-function lastSyncedLabel(ts: number): string {
-  const diff = Date.now() - ts;
-  if (diff < 30_000) return "just now";
-  if (diff < 60_000) return `${Math.floor(diff / 1000)}s ago`;
-  return `${Math.floor(diff / 60_000)}m ago`;
-}
-
-const DEVICE_ICON: Record<DeviceType, React.ElementType> = {
-  web: Monitor,
-  mobile: Smartphone,
-  api: Code2,
-  cli: Terminal,
-};
-
-// ── Current session card ──────────────────────────────────────────────────────
-
-function CurrentSessionCard({ session }: { session: SessionRow }) {
-  const Icon = DEVICE_ICON[session.device_type] ?? Monitor;
-  const activityLabel = relativeTime(session.last_activity_at);
-
-  return (
-    <div
-      className="rounded-2xl p-5 border-l-4"
-      style={{
-        backgroundColor: "#EEF2FF",
-        borderLeftColor: "var(--cc-accent)",
-        border: "1px solid #C7D2FE",
-        borderLeft: "4px solid var(--cc-accent)",
-      }}
-    >
-      <div className="flex items-center justify-between gap-2 mb-4">
-        <span
-          className="text-[10px] font-bold uppercase tracking-widest"
-          style={{ color: "var(--cc-accent)" }}
-        >
-          Current Session
-        </span>
-        {session.trusted && (
-          <Badge
-            className="text-[10px] gap-1"
-            style={{ backgroundColor: "#D1FAE5", color: "#065F46" }}
-          >
-            <ShieldCheck className="h-3 w-3" />
-            Trusted device
-          </Badge>
-        )}
-      </div>
-
-      <div className="flex items-start gap-4">
-        {/* Device avatar */}
-        <div
-          className="h-14 w-14 rounded-2xl flex items-center justify-center shrink-0"
-          style={{ backgroundColor: "rgba(99,102,241,0.12)" }}
-        >
-          <Icon className="h-7 w-7" style={{ color: "var(--cc-accent)" }} />
-        </div>
-
-        {/* Details */}
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-gray-900">{session.deviceName}</p>
-          <p className="text-xs text-gray-500 mt-0.5">{session.deviceLabel}</p>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-gray-500">
-            <span className="font-mono">{session.ip_address}</span>
-            <span className="flex items-center gap-1">
-              <MapPin className="h-3 w-3" />
-              <CountryFlag
-                countryCode={session.country_code}
-                countryName={session.city}
-              />
-            </span>
-            <span className="flex items-center gap-1">
-              <Clock className="h-3 w-3" />
-              {activityLabel}
-            </span>
-          </div>
-        </div>
-
-        {/* Cannot-revoke button with tooltip */}
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="shrink-0">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled
-                  className="h-8 text-xs gap-1.5 opacity-40 cursor-not-allowed"
-                >
-                  <ShieldOff className="h-3.5 w-3.5" />
-                  Revoke
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="left">
-              <Info className="h-3 w-3 inline mr-1" />
-              Cannot revoke current session
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      </div>
-    </div>
-  );
-}
-
-// ── Other session card ────────────────────────────────────────────────────────
-
-function OtherSessionCard({
-  session,
-  onRevoke,
-  revoking,
-}: {
-  session: SessionRow;
-  onRevoke: () => void;
-  revoking: boolean;
-}) {
-  const Icon = DEVICE_ICON[session.device_type] ?? Monitor;
-
-  return (
-    <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-start gap-4">
-      {/* Device avatar */}
-      <div className="h-11 w-11 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
-        <Icon className="h-5 w-5 text-gray-500" />
-      </div>
-
-      {/* Details */}
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-gray-900">{session.deviceName}</p>
-        <p className="text-xs text-gray-400 mt-0.5">{session.deviceLabel}</p>
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-gray-400">
-          <span className="font-mono">{session.ip_address}</span>
-          <span className="flex items-center gap-1">
-            <CountryFlag
-              countryCode={session.country_code}
-              countryName={`${session.city}, ${session.country_name}`}
-            />
-          </span>
-          <span>{relativeTime(session.last_activity_at)}</span>
-        </div>
-      </div>
-
-      {/* Revoke button */}
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-8 text-xs gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 shrink-0"
-        onClick={onRevoke}
-        disabled={revoking}
-      >
-        <ShieldOff className="h-3.5 w-3.5" />
-        Revoke
-      </Button>
-    </div>
-  );
-}
-
-// ── Loading skeleton ──────────────────────────────────────────────────────────
-
-function SessionSkeleton() {
-  return (
-    <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-start gap-4">
-      <Skeleton className="h-11 w-11 rounded-xl shrink-0" />
-      <div className="flex-1 space-y-2">
-        <Skeleton className="h-4 w-32" />
-        <Skeleton className="h-3 w-48" />
-        <Skeleton className="h-3 w-56" />
-      </div>
-      <Skeleton className="h-8 w-20 rounded-lg shrink-0" />
-    </div>
-  );
-}
-
-// ── Empty state ───────────────────────────────────────────────────────────────
-
-function EmptyOtherSessions() {
-  return (
-    <div className="text-center py-14 rounded-2xl border-2 border-dashed border-gray-200">
-      <div className="h-16 w-16 rounded-full bg-green-50 flex items-center justify-center mx-auto mb-4">
-        <ShieldCheck className="h-8 w-8 text-green-500" />
-      </div>
-      <p className="text-sm font-semibold text-gray-900">No other active sessions</p>
-      <p className="text-xs text-gray-400 mt-1">
-        All other sessions have been signed out.
-      </p>
-      <p className="text-xs text-gray-400 mt-0.5">
-        Your account is only active on this device.
-      </p>
-    </div>
-  );
-}
-
-// ── Page ──────────────────────────────────────────────────────────────────────
-
-export default function MySessionsPage() {
-  const queryClient = useQueryClient();
-
-  const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
-  const [revokeAllOpen, setRevokeAllOpen] = useState(false);
-
-  // ── Data ──────────────────────────────────────────────────────────────────
-
-  const { data: apiSessions, isLoading, dataUpdatedAt } = useQuery({
-    queryKey: ["cc-my-sessions"],
-    queryFn: getMyActiveSessions,
-    refetchInterval: 30_000,
-    staleTime: 15_000,
-  });
-
-  const currentUuid = apiSessions?.find((s) => s.is_current)?.uuid ?? null;
-  const sessions: SessionRow[] = (apiSessions ?? []).map(toSessionRow);
-
-  // ── Mutations ─────────────────────────────────────────────────────────────
-
-  const { mutateAsync: doRevoke, isPending: revoking } = useMutation({
-    mutationFn: (uuid: string) => revokeMySession(uuid),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cc-my-sessions"] });
-      setRevokeTarget(null);
-    },
-  });
-
-  const { mutateAsync: doRevokeAll, isPending: revokingAll } = useMutation({
-    mutationFn: revokeAllMySessions,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cc-my-sessions"] });
-      setRevokeAllOpen(false);
-    },
-  });
-
-  // ── Derived ───────────────────────────────────────────────────────────────
-
-  const currentSession = currentUuid ? sessions.find((s) => s.uuid === currentUuid) : undefined;
-  const otherSessions = currentUuid ? sessions.filter((s) => s.uuid !== currentUuid) : sessions;
-
-  const revokeTargetSession = sessions.find((s) => s.uuid === revokeTarget);
-  const sessionCount = sessions.length;
-
-  return (
-    <TooltipProvider>
-      <div className="space-y-5 max-w-3xl">
-        {/* ── Header ──────────────────────────────────────────────────────── */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">My Active Sessions</h1>
-            <p className="text-sm text-gray-500 mt-0.5">
-              Manage where your account is currently signed in.
-            </p>
-          </div>
-
-          <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
-            <Button
-              size="sm"
-              className="gap-1.5 text-xs text-white"
-              style={{ backgroundColor: "var(--cc-navy)" }}
-              onClick={() => setRevokeAllOpen(true)}
-              disabled={otherSessions.length === 0 || revokingAll}
-            >
-              <ShieldOff className="h-3.5 w-3.5" />
-              Revoke All Other Sessions
-            </Button>
-            <div className="flex items-center gap-2 text-[11px] text-gray-400">
-              <span>{sessionCount} active session{sessionCount !== 1 ? "s" : ""}</span>
-              <span>·</span>
-              <span className="flex items-center gap-1">
-                <RotateCcw className="h-2.5 w-2.5" />
-                Last synced {lastSyncedLabel(dataUpdatedAt)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Current session ─────────────────────────────────────────────── */}
-        {isLoading ? (
-          <SessionSkeleton />
-        ) : currentSession ? (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <CurrentSessionCard session={currentSession} />
-          </motion.div>
-        ) : null}
-
-        {/* ── Other sessions ──────────────────────────────────────────────── */}
-        <div>
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">
-            Other active sessions
-          </p>
-
-          {isLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 3 }).map((_, i) => <SessionSkeleton key={i} />)}
-            </div>
-          ) : otherSessions.length === 0 ? (
-            <EmptyOtherSessions />
-          ) : (
-            <div className="space-y-2.5">
-              <AnimatePresence initial={false}>
-                {otherSessions.map((session, i) => (
-                  <motion.div
-                    key={session.uuid}
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-                    transition={{ delay: i * 0.04, duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                  >
-                    <OtherSessionCard
-                      session={session}
-                      onRevoke={() => setRevokeTarget(session.uuid)}
-                      revoking={revoking && revokeTarget === session.uuid}
-                    />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-          )}
-        </div>
-
-        {/* ── Dialogs ─────────────────────────────────────────────────────── */}
-
-        {/* Single revoke */}
-        <SessionRevokeDialog
-          open={!!revokeTarget}
-          onOpenChange={(open) => { if (!open) setRevokeTarget(null); }}
-          sessionInfo={
-            revokeTargetSession
-              ? `${revokeTargetSession.deviceName} · ${revokeTargetSession.ip_address}`
-              : undefined
-          }
-          onConfirm={() => doRevoke(revokeTarget!)}
-          loading={revoking}
-        />
-
-        {/* Revoke all others */}
-        <SessionRevokeDialog
-          open={revokeAllOpen}
-          onOpenChange={setRevokeAllOpen}
-          sessionInfo={`all other sessions (${otherSessions.length} device${otherSessions.length !== 1 ? "s" : ""})`}
-          onConfirm={() => doRevokeAll()}
-          loading={revokingAll}
-        />
-      </div>
-    </TooltipProvider>
-  );
+import {getMyActiveSessions,revokeMySession,revokeAllMySessions,type OwnSession} from "@/lib/api/connect-central/sessions";
+function deviceType(value:string){return value?value.charAt(0).toUpperCase()+value.slice(1):"Other";}
+function location(row:OwnSession){return [row.location_city,row.location_country].filter(Boolean).join(", ")||"Unavailable";}
+export function sessionTimestamp(value:string|null|undefined,timezone:string){if(!value)return "—";const date=new Date(value);if(Number.isNaN(date.getTime()))return "—";try{return new Intl.DateTimeFormat("en-GB",{timeZone:timezone,dateStyle:"medium",timeStyle:"short"}).format(date);}catch{return "—";}}
+export default function MySessionsPage(){const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);return <Sessions key={`${user}-${company}`}/>;}
+function Sessions(){
+ const user=useAppSelector(state=>state.auth.user?.id);const company=useAppSelector(state=>state.auth.company?.id);const timezone=useAppSelector(state=>state.auth.company?.timezone)||"Asia/Karachi";
+ const client=useQueryClient();const [search,setSearch]=useState("");const [type,setType]=useState("all");const [scope,setScope]=useState("all");const [page,setPage]=useState(1);const [size,setSize]=useState(20);
+ const [target,setTarget]=useState<OwnSession|null>(null);const [allOpen,setAllOpen]=useState(false);const [view,setView]=useState<OwnSession|null>(null);const [actionError,setActionError]=useState<string|null>(null);
+ const query=useQuery({queryKey:["cc-my-sessions",user,company],queryFn:({signal})=>getMyActiveSessions(signal),enabled:Boolean(user&&company),refetchInterval:30000,staleTime:15000,gcTime:0,placeholderData:undefined,retry:false});
+ const sessions=query.data??[];const other=sessions.filter(row=>!row.is_current);
+ function refresh(){void query.refetch();}
+ async function updated(){setTarget(null);setAllOpen(false);setActionError(null);await Promise.all([client.invalidateQueries({queryKey:["cc-my-sessions",user,company]}),client.invalidateQueries({queryKey:["connect-central","security-dashboard"]})]);}
+ const single=useMutation({mutationFn:revokeMySession,onSuccess:updated,onError:error=>setActionError(parseApiError(error).message)});
+ const bulk=useMutation({mutationFn:revokeAllMySessions,onSuccess:updated,onError:error=>setActionError(parseApiError(error).message)});
+ const busy=single.isPending||bulk.isPending;
+ const filtered=sessions.filter(row=>(type==="all"||row.device_type===type)&&(scope==="all"||(scope==="current"?row.is_current:!row.is_current))&&`${row.device_name??""} ${row.device_type} ${row.ip_address} ${location(row)}`.toLowerCase().includes(search.trim().toLowerCase()));
+ const pages=Math.max(1,Math.ceil(filtered.length/size));const activePage=Math.min(page,pages);const visible=filtered.slice((activePage-1)*size,activePage*size);
+ const types=Array.from(new Set(sessions.map(row=>row.device_type))).filter(Boolean);
+ const displayTarget=target?sessions.find(row=>row.uuid===target.uuid):undefined;
+ function openRevoke(row:OwnSession){if(row.is_current||!row.can_revoke)return;setActionError(null);setTarget(row);}
+ async function confirmSingle(){if(!displayTarget||displayTarget.is_current||!displayTarget.can_revoke){setActionError("This session is no longer available for revocation. Refresh your sessions.");return;}try{await single.mutateAsync(displayTarget.uuid);}catch{/* Mutation error stays inside the confirmation. */}}
+ if(!user||!company)return <p className="p-6 font-sidebar text-sm">Select your company to view your active sessions.</p>;
+ return <ListingPage title="My active sessions" search={search} onSearch={value=>{setSearch(value);setPage(1);}} searchPlaceholder="Search device, IP or location…">
+ <p className="text-[13px] text-muted-foreground">Manage where your account is signed in. Your current session stays active when you revoke other sessions.</p>
+ <div className="overflow-hidden border border-border bg-background"><ListingToolbar filters={<><Popover><PopoverTrigger asChild><Button variant="outline" className={`${listingButton} border-accent bg-accent text-accent-foreground`}><SlidersHorizontal className="size-3.5"/>Filter<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-72 space-y-4 rounded-none p-4 font-sidebar"><p className="text-[13px] font-semibold">Filter sessions</p><label className="block text-xs">Device type<div className="mt-2"><SearchableSelect aria-label="Filter device type" widthClass="w-full" allowAll={false} value={type} onChange={value=>{setType(value);setPage(1);}} options={[{value:"all",label:"All devices"},...types.map(value=>({value,label:deviceType(value)}))]}/></div></label><label className="block text-xs">Session<div className="mt-2"><SearchableSelect aria-label="Filter session" widthClass="w-full" allowAll={false} value={scope} onChange={value=>{setScope(value);setPage(1);}} options={[{value:"all",label:"All sessions"},{value:"current",label:"Current session"},{value:"other",label:"Other sessions"}]}/></div></label><Button variant="outline" className={listingButton} onClick={()=>{setType("all");setScope("all");setPage(1);}}>Clear filters</Button></PopoverContent></Popover><Button variant="ghost" size="icon" className="size-8 rounded-none" aria-label="Refresh sessions" disabled={query.isFetching||busy} onClick={refresh}><RefreshCw className={`size-3.5 ${query.isFetching?"animate-spin":""}`}/></Button></>} actions={<Button variant="outline" className={`${listingButton} border-destructive/25 text-destructive hover:bg-destructive/5`} disabled={query.isPending||query.isError||!other.length||busy} onClick={()=>{setActionError(null);setAllOpen(true);}}><ShieldOff className="size-3.5"/>Revoke other sessions</Button>}/>
+ {query.isError?<div role="alert" className="space-y-3 p-6 text-sm"><p>{parseApiError(query.error).message}</p><Button variant="outline" className={listingButton} onClick={refresh}>Try again</Button></div>:<ListingTable rows={visible} rowKey={row=>row.uuid} loading={query.isPending?<AppLoader label="Loading active sessions…"/>:undefined} empty={sessions.length?"No sessions match your search and filters.":"No active sessions were returned."} columns={[
+ {key:"sr",label:"Sr.",className:"w-14 text-muted-foreground",render:(_,index)=>(activePage-1)*size+index+1},
+ {key:"device",label:"Device",render:row=><span className="block max-w-56 truncate font-medium text-brand-900" title={row.device_name??"Unknown device"}>{row.device_name??"Unknown device"}</span>},
+ {key:"type",label:"Type",render:row=>deviceType(row.device_type)},
+ {key:"ip",label:"IP address",className:"whitespace-nowrap tabular-nums",render:row=>row.ip_address||"—"},
+ {key:"location",label:"Location",render:row=>location(row)},
+ {key:"last",label:"Last active",className:"whitespace-nowrap text-[13px]",render:row=>sessionTimestamp(row.last_activity_at,timezone)},
+ {key:"created",label:"Signed in",className:"whitespace-nowrap text-[13px]",render:row=>sessionTimestamp(row.created_at,timezone)},
+ {key:"session",label:"Session",render:row=><span className={`inline-block whitespace-nowrap rounded-sm border px-2 py-1 text-xs ${row.is_current?"border-brand-200 bg-brand-100 text-brand-800":"border-border bg-muted/50 text-muted-foreground"}`}>{row.is_current?"Current session":"Other session"}</span>},
+ {key:"actions",label:"Actions",className:"w-20 text-right",render:row=><ListingActions label={row.device_name??"Unknown device"} actions={[{label:"View details",onSelect:()=>setView(row)},{label:row.is_current?"Current session cannot be revoked":"Revoke session",disabled:row.is_current||!row.can_revoke||busy,onSelect:()=>openRevoke(row)}]}/>}
+ ]}/>}
+ <ListingPagination page={activePage} pages={pages} total={filtered.length} count={visible.length} size={size} disabled={query.isPending||query.isError} onPage={setPage} onSize={value=>{setSize(value);setPage(1);}}/>
+ </div><p className="text-xs text-muted-foreground">{sessions.length} active session{sessions.length===1?"":"s"} · Auto-refreshes every 30 seconds{query.dataUpdatedAt?` · Updated ${sessionTimestamp(new Date(query.dataUpdatedAt).toISOString(),timezone)}`:""}. Search and pagination apply to your returned sessions.</p>
+ <SessionRevokeDialog open={Boolean(target)} onOpenChange={open=>{if(!open&&!single.isPending){setTarget(null);setActionError(null);}}} sessionInfo={target?`${target.device_name??"Unknown device"} · ${target.ip_address}`:undefined} onConfirm={confirmSingle} loading={single.isPending} error={actionError??undefined}/>
+ <SessionRevokeDialog open={allOpen} onOpenChange={open=>{if(!bulk.isPending){setAllOpen(open);setActionError(null);}}} sessionInfo={`all other active sessions (${other.length})`} onConfirm={async()=>{try{await bulk.mutateAsync();}catch{/* Error is shown in the dialog. */}}} loading={bulk.isPending} error={actionError??undefined}/>
+ <Dialog open={Boolean(view)} onOpenChange={open=>{if(!open)setView(null);}}><DialogContent className="gap-0 overflow-hidden rounded-sm p-0 font-sidebar sm:max-w-lg [&[data-state]]:animate-none"><DialogHeader className="border-b border-border px-6 py-5"><DialogTitle className="text-base font-semibold text-brand-900">Session details</DialogTitle><DialogDescription className="text-xs">Device and sign-in information for this active session.</DialogDescription></DialogHeader>{view&&<dl className="divide-y divide-border/60 px-6 py-2">{[{label:"Device",value:view.device_name??"Unknown device"},{label:"Type",value:deviceType(view.device_type)},{label:"IP address",value:view.ip_address||"—"},{label:"Location",value:location(view)},{label:"Last active",value:sessionTimestamp(view.last_activity_at,timezone)},{label:"Signed in",value:sessionTimestamp(view.created_at,timezone)},{label:"Session",value:view.is_current?"Current session":"Other session"}].map(item=><div key={item.label} className="grid grid-cols-[110px_minmax(0,1fr)] gap-4 py-3 text-[13px]"><dt className="text-muted-foreground">{item.label}</dt><dd className="break-words text-brand-900">{item.value}</dd></div>)}</dl>}<DialogFooter className="border-t border-border px-6 py-4"><Button variant="outline" className={listingButton} onClick={()=>setView(null)}>Close</Button></DialogFooter></DialogContent></Dialog>
+ </ListingPage>;
 }

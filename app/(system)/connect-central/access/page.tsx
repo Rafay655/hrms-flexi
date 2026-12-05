@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect -- Reconcile server grants and initialize role forms when external records change. */
 "use client";
 
 import { showApiError } from "@/lib/error-toast";
@@ -11,20 +12,19 @@ import {
   type ColumnDef, flexRender, getCoreRowModel, useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { motion, AnimatePresence, LayoutGroup } from "framer-motion";
 import {
-  Shield, ShieldCheck, Crown, Server, Users, User, Briefcase, Landmark,
+  Shield, ShieldCheck, Users, Landmark,
   DollarSign, Wallet, CalendarClock, Clock3, Network, Settings2, Sparkles,
-  Eye, Plus, Pencil, Trash2, CheckCircle2, Download, LayoutGrid,
-  Lock, AlertTriangle, Search, XCircle, Save, RotateCcw, ChevronDown,
-  ChevronUp, X, Filter, Check, Minus, RefreshCw, MoreHorizontal,
+  Plus, Pencil, Trash2, LayoutGrid,
+  Lock, AlertTriangle, Search, 
+  X, Filter, Check, Minus, RefreshCw, MoreVertical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppLoader } from "@/components/ui/app-loader";
+import SearchableSelect from "@/components/ui/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
@@ -89,27 +89,8 @@ export interface MatrixMeta {
 // Design tokens & icons
 // ----------------------------------------------------------------------
 
-const ACCENT = "#6366F1";
-const NAVY   = "#181B2E";
-
-const ACTION_ICON: Record<string, React.ElementType> = {
-  view: Eye, create: Plus, edit: Pencil, delete: Trash2,
-  approve: CheckCircle2, export: Download,
-};
-const ACTION_COLOR: Record<string, string> = {
-  view: "#6FA8FF", create: "#22C58B", edit: "#F5B84F",
-  delete: "#F26D6D", approve: "#9B8CFF", export: "#2DD4BF",
-};
-const actionIcon  = (a: string) => ACTION_ICON[a] ?? Sparkles;
-const actionColor = (a: string) => ACTION_COLOR[a] ?? "#94A3B8";
-
-const ROLE_ICON_RULES: [RegExp, React.ElementType][] = [
-  [/super/i, Crown], [/^admin$/i, Shield], [/it[_\s-]?admin/i, Server],
-  [/finance/i, Landmark], [/hr/i, Users], [/manager/i, Briefcase],
-  [/employee/i, User],
-];
-const roleIcon = (name: string) =>
-  ROLE_ICON_RULES.find(([re]) => re.test(name))?.[1] ?? User;
+const ACCENT = "var(--primary)";
+const NAVY   = "var(--brand-800)";
 
 const MODULE_ICON: Record<string, React.ElementType> = {
   Compliance: ShieldCheck, ConnectCentral: Network, ExpenseHub: Wallet,
@@ -158,17 +139,7 @@ function buildRows(modules: ApiModule[]): MatrixRow[] {
 // ----------------------------------------------------------------------
 
 function GroupCell({ row }: { row: MatrixRow }) {
-  return (
-    <div className="flex items-center gap-2.5 min-w-0">
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gray-50 border border-gray-100">
-        <row.Icon className="h-3.5 w-3.5 text-gray-400" />
-      </span>
-      <div className="min-w-0">
-        <p className="text-[11px] font-medium text-gray-700 truncate">{row.groupLabel}</p>
-        <p className="text-[9px] text-gray-400 truncate">{row.moduleLabel}</p>
-      </div>
-    </div>
-  );
+  return <div className="min-w-0"><p className="text-[length:var(--data-table-body-size)] font-medium truncate" title={row.groupLabel}>{row.groupLabel}</p><p className="text-[length:var(--data-table-detail-size)] text-muted-foreground truncate">{row.moduleLabel}</p></div>;
 }
 
 function buildColumns(actions: string[]): ColumnDef<MatrixRow>[] {
@@ -176,7 +147,7 @@ function buildColumns(actions: string[]): ColumnDef<MatrixRow>[] {
     {
       id: "group",
       header: () => (
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+        <span className="text-[length:var(--data-table-detail-size)] font-semibold uppercase tracking-wider text-muted-foreground">
           Group
         </span>
       ),
@@ -184,21 +155,7 @@ function buildColumns(actions: string[]): ColumnDef<MatrixRow>[] {
     },
     ...actions.map((action): ColumnDef<MatrixRow> => ({
       id: action,
-      header: () => {
-        const Icon = actionIcon(action);
-        return (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex items-center justify-center">
-                <Icon className="h-3.5 w-3.5" style={{ color: actionColor(action) }} />
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="text-[10px] capitalize">
-              {action}
-            </TooltipContent>
-          </Tooltip>
-        );
-      },
+      header: () => <span className="text-[length:var(--data-table-detail-size)] font-medium capitalize">{action.replaceAll("_", " ")}</span>,
       cell: ({ row, table }) => {
         const m = table.options.meta as MatrixMeta;
         const perms = row.original.byAction[action] ?? [];
@@ -221,10 +178,6 @@ function buildColumns(actions: string[]): ColumnDef<MatrixRow>[] {
 // Custom hook (unchanged)
 // ----------------------------------------------------------------------
 
-function buildPermMap(roles: ApiRole[]): Map<string, Set<string>> {
-  return new Map(roles.map(r => [r.name, new Set(r.permissions)]));
-}
-
 function useAccessMatrix() {
   const [rolePerms, setRolePerms]         = useState<Map<string, Set<string>>>(new Map());
   const [originalPerms, setOriginalPerms] = useState<Map<string, Set<string>>>(new Map());
@@ -232,12 +185,11 @@ function useAccessMatrix() {
   const [lastSavedAt, setLastSavedAt]     = useState<Date | null>(null);
   const currentRef = useRef(rolePerms);
   const originalRef = useRef(originalPerms);
-  currentRef.current = rolePerms;
-  originalRef.current = originalPerms;
+  useEffect(() => { currentRef.current = rolePerms; originalRef.current = originalPerms; }, [rolePerms, originalPerms]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isError, refetch } = useQuery<AccessMatrixResponse>({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery<AccessMatrixResponse>({
     queryKey: ["connect-central-access-matrix"],
     queryFn: getAccessMatrix,
     staleTime: 60_000,
@@ -262,7 +214,7 @@ function useAccessMatrix() {
       queryClient.invalidateQueries({ queryKey: ["connect-central-access-matrix"] });
       toast.success("Role created successfully.");
     },
-    onError: (err: any) => showApiError(err, { fallbackMessage: err?.message || "Failed to create role." }),
+    onError: (err: unknown) => showApiError(err, { fallbackMessage: "Failed to create role." }),
   });
 
   const updateMutation = useMutation({
@@ -271,7 +223,7 @@ function useAccessMatrix() {
       queryClient.invalidateQueries({ queryKey: ["connect-central-access-matrix"] });
       toast.success("Role updated.");
     },
-    onError: (err: any) => showApiError(err, { fallbackMessage: err?.message || "Failed to update role." }),
+    onError: (err: unknown) => showApiError(err, { fallbackMessage: "Failed to update role." }),
   });
 
   const deleteMutation = useMutation({
@@ -280,7 +232,7 @@ function useAccessMatrix() {
       queryClient.invalidateQueries({ queryKey: ["connect-central-access-matrix"] });
       toast.success("Role deleted.");
     },
-    onError: (err: any) => showApiError(err, { fallbackMessage: err?.message || "Failed to delete role." }),
+    onError: (err: unknown) => showApiError(err, { fallbackMessage: "Failed to delete role." }),
   });
 
   const dirtyKeys = useMemo<Set<string>>(() => {
@@ -304,7 +256,7 @@ function useAccessMatrix() {
     setRolePerms(prev => {
       const next  = new Map(prev);
       const perms = new Set(prev.get(role) ?? []);
-      perms.has(permName) ? perms.delete(permName) : perms.add(permName);
+      if (perms.has(permName)) perms.delete(permName); else perms.add(permName);
       next.set(role, perms);
       return next;
     });
@@ -362,7 +314,7 @@ function useAccessMatrix() {
   );
 
   return {
-    data, isLoading, isError, refetch,
+    data, isLoading, isError, isFetching, refetch,
     isDirty, dirtyCount, dirtyRoles, changeSummary, lastSavedAt,
     toggle, save, discard, isEnabled, isChanged, saveError, isSaving,
     createMutation, updateMutation, deleteMutation,
@@ -383,7 +335,7 @@ function ActionCell({
   isLocked: boolean;
 }) {
   if (!perms.length) {
-    return <div className="flex justify-center"><span className="text-gray-200 select-none text-sm">—</span></div>;
+    return <div className="flex justify-center"><span className="text-muted-foreground select-none text-sm">—</span></div>;
   }
 
   if (perms.length === 1) {
@@ -402,16 +354,16 @@ function ActionCell({
               aria-label={`${enabled ? "Disable" : "Enable"} ${p.name}`}
               className={cn(
                 "h-[18px] w-[18px] rounded-[5px] flex items-center justify-center border-2 transition-all duration-100",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1",
-                enabled ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-gray-300 hover:border-indigo-400",
-                dirty && "ring-2 ring-amber-400 ring-offset-1",
+                "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+                enabled ? "bg-primary border-primary text-brand-contrast" : "bg-background border-border hover:border-primary",
+                dirty && "ring-2 ring-brand-500 ring-offset-1",
                 isLocked && "opacity-40 pointer-events-none",
               )}
             >
               {enabled && <Check className="h-2.5 w-2.5 stroke-[3]" />}
             </button>
           </TooltipTrigger>
-          <TooltipContent side="top" className="text-[10px] max-w-[220px] font-mono">
+          <TooltipContent side="top" className="text-[length:var(--data-table-detail-size)] max-w-[220px] font-mono">
             {isLocked ? "Role locked" : p.name}{dirty && " · unsaved"}
           </TooltipContent>
         </Tooltip>
@@ -434,10 +386,10 @@ function ActionCell({
             aria-label={`${perms.length} permissions — ${grantedCount} granted`}
             className={cn(
               "h-[18px] w-[18px] rounded-[5px] flex items-center justify-center border-2 transition-all duration-100",
-              state === "all"  && "bg-indigo-600 border-indigo-600 text-white",
-              state === "some" && "bg-indigo-100 border-indigo-400 text-indigo-600",
-              state === "none" && "bg-white border-gray-300 hover:border-indigo-400",
-              anyDirty && "ring-2 ring-amber-400 ring-offset-1",
+              state === "all"  && "bg-primary border-primary text-brand-contrast",
+              state === "some" && "bg-primary/10 border-primary text-primary",
+              state === "none" && "bg-background border-border hover:border-primary",
+              anyDirty && "ring-2 ring-brand-500 ring-offset-1",
               isLocked && "opacity-40 pointer-events-none",
             )}
           >
@@ -445,11 +397,11 @@ function ActionCell({
             {state === "some" && <Minus className="h-2.5 w-2.5 stroke-[3]" />}
           </button>
         </PopoverTrigger>
-        <PopoverContent align="center" className="w-64 p-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 px-1 pb-1.5">
+        <PopoverContent align="center" collisionPadding={12} className="w-72 max-w-[calc(100vw-24px)] max-h-[min(420px,var(--radix-popover-content-available-height))] flex flex-col overflow-hidden p-2 font-sidebar">
+          <p className="shrink-0 text-[length:var(--data-table-detail-size)] font-semibold uppercase tracking-wider text-muted-foreground px-1 pb-1.5">
             {perms.length} permissions on this action
           </p>
-          <div className="space-y-0.5">
+          <div className="min-h-0 overflow-y-auto overscroll-contain space-y-0.5 px-1 py-1 [scrollbar-gutter:stable]">
             {perms.map(p => {
               const enabled = isEnabled(role, p.name);
               const dirty   = isChanged(role, p.name);
@@ -459,16 +411,16 @@ function ActionCell({
                   type="button"
                   onClick={() => !isLocked && onToggle(role, p.name)}
                   disabled={isLocked}
-                  className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-lg hover:bg-gray-50 text-left"
+                  className="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-sm hover:bg-muted text-left"
                 >
                   <span className={cn(
                     "h-4 w-4 rounded flex items-center justify-center border-2 shrink-0",
-                    enabled ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-gray-300",
-                    dirty && "ring-2 ring-amber-400 ring-offset-1",
+                    enabled ? "bg-primary border-primary text-brand-contrast" : "bg-background border-border",
+                    dirty && "ring-2 ring-brand-500 ring-offset-1",
                   )}>
                     {enabled && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                   </span>
-                  <span className="text-[11px] font-mono text-gray-600 truncate">{p.name}</span>
+                  <span className="text-[length:var(--ui-control-size)] font-mono text-foreground truncate">{p.name}</span>
                 </button>
               );
             })}
@@ -481,70 +433,6 @@ function ActionCell({
 
 // ----------------------------------------------------------------------
 // Module Sidebar (unchanged)
-// ----------------------------------------------------------------------
-
-function ModuleSidebar({
-  modules,
-  selectedModule,
-  onSelect,
-}: {
-  modules: ApiModule[];
-  selectedModule: string;
-  onSelect: (key: string) => void;
-}) {
-  return (
-    <div className="flex flex-col w-[200px] shrink-0 rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
-      <div className="px-4 pt-4 pb-3 border-b border-gray-50 shrink-0">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-          Modules
-        </p>
-      </div>
-      <div className="flex-1 overflow-y-auto py-1 min-h-0">
-        <LayoutGroup>
-          <ul className="px-2 space-y-0.5">
-            {modules.map((mod) => {
-              const Icon = moduleIcon(mod.module);
-              const isActive = mod.module === selectedModule;
-              return (
-                <li key={mod.module} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => onSelect(mod.module)}
-                    className={cn(
-                      "w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-colors relative z-10",
-                      "hover:bg-gray-50",
-                    )}
-                  >
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gray-50 border border-gray-100">
-                      <Icon className="h-3.5 w-3.5 text-gray-500" />
-                    </span>
-                    <span className={cn(
-                      "text-xs font-semibold truncate",
-                      isActive ? "text-indigo-600" : "text-gray-700",
-                    )}>
-                      {mod.label}
-                    </span>
-                  </button>
-                  {isActive && (
-                    <motion.div
-                      layoutId="active-module"
-                      className="absolute inset-0 rounded-xl bg-indigo-50 border border-indigo-200"
-                      style={{ zIndex: 0 }}
-                      transition={{ type: "spring", stiffness: 400, damping: 35 }}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </LayoutGroup>
-      </div>
-    </div>
-  );
-}
-
-// ----------------------------------------------------------------------
-// PermissionMatrix (unchanged)
 // ----------------------------------------------------------------------
 
 function PermissionMatrix({
@@ -576,38 +464,24 @@ function PermissionMatrix({
 
   const totalCols = 1 + actionsCount;
 
-  if (isLoading) {
-    return (
-      <div className="flex-1 min-h-0 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden p-4 space-y-2.5">
-        {Array.from({ length: 10 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-3">
-            <Skeleton className="h-7 w-7 rounded-lg shrink-0" />
-            <Skeleton className="h-3 w-36" />
-            <div className="flex gap-6 ml-auto">
-              {Array.from({ length: actionsCount || 6 }).map((_, j) => <Skeleton key={j} className="h-[18px] w-[18px] rounded" />)}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  }
+  if (isLoading) return <AppLoader label="Loading permissions…" />;
 
   return (
-    <div ref={parentRef} className="flex-1 min-h-0 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-auto">
-      <table className="w-full border-collapse table-fixed">
-        <thead className="sticky top-0 z-20 bg-white">
+    <div ref={parentRef} className="flex-1 min-h-0 bg-background rounded-none border border-border shadow-sm overflow-auto">
+      <table className="w-full border-collapse table-fixed min-w-[860px]">
+        <thead className="sticky top-0 z-20 bg-background">
           {table.getHeaderGroups().map(hg => (
-            <tr key={hg.id} className="border-b border-gray-100">
+            <tr key={hg.id} className="border-b border-border">
               {hg.headers.map(header => {
                 const isGroup = header.id === "group";
                 return (
                   <th
                     key={header.id}
                     className={cn(
-                      "py-3",
+                      "py-3 border-r border-border",
                       isGroup
-                        ? "sticky left-0 z-30 bg-white pl-4 pr-3 min-w-[200px] text-left"
-                        : "w-[48px] text-center px-1",
+                        ? "sticky left-0 z-30 bg-background pl-4 pr-3 w-[260px] text-left"
+                        : "w-[104px] text-center px-1",
                     )}
                   >
                     {flexRender(header.column.columnDef.header, header.getContext())}
@@ -628,7 +502,7 @@ function PermissionMatrix({
             return (
               <tr
                 key={row.id}
-                className="border-b border-gray-50 last:border-0 hover:bg-indigo-50/30 transition-colors duration-75"
+                className="border-b border-border hover:bg-primary/5 transition-colors duration-75"
                 style={{ height: vi.size }}
               >
                 {row.getVisibleCells().map(cell => {
@@ -638,8 +512,8 @@ function PermissionMatrix({
                       key={cell.id}
                       className={cn(
                         isGroup
-                          ? "sticky left-0 z-10 bg-white/95 pl-4 pr-3 py-2.5 backdrop-blur-sm"
-                          : "py-2.5 px-1 w-[48px]",
+                          ? "sticky left-0 z-10 bg-background/95 pl-4 pr-3 py-2.5 border-r border-border backdrop-blur-sm"
+                          : "py-2.5 px-1 w-[104px] border-r border-border",
                       )}
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -658,7 +532,7 @@ function PermissionMatrix({
       </table>
 
       {rows.length === 0 && (
-        <div className="flex flex-col items-center justify-center h-40 gap-2 text-gray-400">
+        <div className="flex flex-col items-center justify-center h-40 gap-2 text-muted-foreground">
           <Filter className="h-5 w-5 opacity-40" />
           <p className="text-xs">No groups found</p>
         </div>
@@ -677,34 +551,33 @@ function RoleRow({
   role: ApiRole; active: boolean; dirty: boolean; onClick: () => void;
   onEdit: () => void; onDelete: () => void;
 }) {
-  const Icon = roleIcon(role.name);
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <div
       className={cn(
-        "group relative w-full text-left px-3 py-2.5 rounded-xl transition-all duration-150 flex items-start gap-2.5 mb-0.5",
-        active ? "shadow-sm" : "hover:bg-gray-50",
+        "group relative w-full text-left px-3 py-2.5 rounded-none transition-all duration-150 flex items-start gap-2.5 mb-0.5",
+        active ? "shadow-sm" : "hover:bg-muted",
         role.locked && !active && "opacity-70",
       )}
       style={active ? { backgroundColor: NAVY } : undefined}
     >
       <button type="button" aria-pressed={active} onClick={onClick} className="flex items-start gap-2.5 flex-1 min-w-0">
-        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg mt-0.5 transition-colors", active ? "bg-white/15" : "bg-gray-100 group-hover:bg-gray-200")}>
-          <Icon className={cn("h-4 w-4", active ? "text-white" : "text-gray-500")} />
+        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-sm mt-0.5 transition-colors", active ? "bg-background/15" : "bg-muted group-hover:bg-muted")}>
+          <Shield className={cn("h-4 w-4", active ? "text-brand-contrast" : "text-muted-foreground")} />
         </span>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className={cn("text-xs font-semibold truncate", active ? "text-white" : "text-gray-800")}>
+            <span className={cn("text-xs font-semibold truncate", active ? "text-brand-contrast" : "text-foreground")}>
               {role.display_name}
             </span>
-            {role.locked && <Lock className={cn("h-2.5 w-2.5 shrink-0", active ? "text-white/50" : "text-gray-300")} />}
-            {dirty && !role.locked && <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" />}
+            {role.locked && <Lock className={cn("h-2.5 w-2.5 shrink-0", active ? "text-brand-contrast/50" : "text-muted-foreground")} />}
+            {dirty && !role.locked && <span className="h-1.5 w-1.5 rounded-full bg-brand-500 shrink-0" />}
           </div>
-          <p className={cn("text-[10px] leading-snug mt-0.5 truncate", active ? "text-white/60" : "text-gray-400")}>
+          <p className={cn("text-[length:var(--data-table-detail-size)] leading-snug mt-0.5 truncate", active ? "text-brand-contrast/60" : "text-muted-foreground")}>
             {role.locked ? "Read-only role" : (role.description || "No description")}
           </p>
-          <p className={cn("text-[10px] font-medium mt-0.5", active ? "text-white/40" : "text-gray-300")}>
+          <p className={cn("text-[length:var(--data-table-detail-size)] font-medium mt-0.5", active ? "text-brand-contrast/40" : "text-muted-foreground")}>
             {role.users_count} {role.users_count === 1 ? "user" : "users"} · {role.permissions.length} perms
           </p>
         </div>
@@ -717,20 +590,20 @@ function RoleRow({
             <button
               type="button"
               className={cn(
-                "shrink-0 mt-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity",
+                "shrink-0 mt-1 opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity",
                 menuOpen && "opacity-100",
-                active ? "text-white/70 hover:text-white" : "text-gray-400 hover:text-gray-600",
+                active ? "text-brand-contrast/70 hover:text-brand-contrast" : "text-muted-foreground hover:text-foreground",
               )}
               aria-label={`Actions for ${role.display_name}`}
             >
-              <MoreHorizontal className="h-4 w-4" />
+              <MoreVertical className="h-4 w-4" />
             </button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-32 p-1.5">
             <button
               type="button"
               onClick={() => { setMenuOpen(false); onEdit(); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-gray-100 text-gray-700"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-muted text-foreground"
             >
               <Pencil className="h-3.5 w-3.5" />
               Edit
@@ -739,7 +612,7 @@ function RoleRow({
             <button
               type="button"
               onClick={() => { setMenuOpen(false); onDelete(); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-red-50 text-red-600"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-destructive/10 text-destructive"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Delete
@@ -773,21 +646,21 @@ function RoleSelector({
   const custom = filtered.filter(r => !r.is_system);
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm shrink-0" style={{ width: 260 }}>
-      <div className="px-4 pt-4 pb-3 border-b border-gray-50 shrink-0 space-y-2">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Role Selector</p>
+    <div className="flex flex-col overflow-hidden rounded-none border border-border bg-background shrink-0 w-full lg:w-64" >
+      <div className="px-4 pt-4 pb-3 border-b border-border shrink-0 space-y-2">
+        <p className="text-[length:var(--data-table-detail-size)] font-semibold uppercase tracking-wider text-muted-foreground">Role Selector</p>
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-300" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
             value={search}
             onChange={e => onSearchChange(e.target.value)}
             placeholder="Filter roles…"
-            className="h-8 pl-8 text-xs rounded-lg"
+            className="h-8 pl-8 text-xs rounded-sm"
           />
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto py-1.5 px-1.5 min-h-0">
-        {system.length > 0 && <p className="px-2.5 pt-2 pb-1 text-[9px] font-semibold uppercase tracking-wider text-gray-300">System</p>}
+      <div className="flex-1 overflow-y-auto py-1.5 px-1.5 min-h-0 max-h-64 lg:max-h-none">
+        {system.length > 0 && <p className="px-2.5 pt-2 pb-1 text-[length:var(--data-table-detail-size)] font-semibold uppercase tracking-wider text-muted-foreground">System</p>}
         {system.map(r => (
           <RoleRow
             key={r.id}
@@ -799,7 +672,7 @@ function RoleSelector({
             onDelete={() => onDeleteRole(r)}
           />
         ))}
-        {custom.length > 0 && <p className="px-2.5 pt-3 pb-1 text-[9px] font-semibold uppercase tracking-wider text-gray-300">Custom</p>}
+        {custom.length > 0 && <p className="px-2.5 pt-3 pb-1 text-[length:var(--data-table-detail-size)] font-semibold uppercase tracking-wider text-muted-foreground">Custom</p>}
         {custom.map(r => (
           <RoleRow
             key={r.id}
@@ -812,10 +685,10 @@ function RoleSelector({
           />
         ))}
         {filtered.length === 0 && (
-          <p className="px-3 py-8 text-center text-[11px] text-gray-300">No roles match "{search}"</p>
+          <p className="px-3 py-8 text-center text-[length:var(--ui-control-size)] text-muted-foreground">No roles match &quot;{search}&quot;</p>
         )}
       </div>
-      <div className="p-2 border-t border-gray-100">
+      <div className="p-2 border-t border-border">
         <Button
           size="sm"
           variant="outline"
@@ -862,16 +735,16 @@ function CreateRoleModal({
 
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!isSaving) onOpenChange(value); }}>
-      <DialogContent className="sm:max-w-md" showCloseButton={!isSaving} onEscapeKeyDown={(event) => { if (isSaving) event.preventDefault(); }} onInteractOutside={(event) => { if (isSaving) event.preventDefault(); }}>
+      <DialogContent className="sm:max-w-md font-sidebar rounded-sm data-[state=open]:animate-none data-[state=closed]:animate-none" showCloseButton={!isSaving} onEscapeKeyDown={(event) => { if (isSaving) event.preventDefault(); }} onInteractOutside={(event) => { if (isSaving) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Plus className="h-4 w-4 text-indigo-500" />
+            <Plus className="h-4 w-4 text-primary" />
             Create New Role
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label className="text-xs text-gray-600">Role Name *</Label>
+            <Label className="text-xs text-foreground">Role Name *</Label>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -883,7 +756,7 @@ function CreateRoleModal({
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs text-gray-600">Description</Label>
+            <Label className="text-xs text-foreground">Description</Label>
             <Textarea
               aria-label="Role description"
               maxLength={500}
@@ -895,7 +768,7 @@ function CreateRoleModal({
             />
           </div>
         </div>
-        {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
+        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" size="sm" disabled={isSaving}>
@@ -906,9 +779,9 @@ function CreateRoleModal({
             size="sm"
             onClick={handleSubmit}
             disabled={!name.trim() || isSaving}
-            style={{ backgroundColor: ACCENT, color: "white" }}
+            style={{ backgroundColor: ACCENT, color: "var(--primary-foreground)" }}
           >
-            {isSaving ? <RefreshCw className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+            {isSaving ? <AppLoader variant="inline" label="" className="text-inherit mr-1" /> : null}
             Create Role
           </Button>
         </DialogFooter>
@@ -955,16 +828,16 @@ function EditRoleModal({
 
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!isSaving) onOpenChange(value); }}>
-      <DialogContent className="sm:max-w-md" showCloseButton={!isSaving} onEscapeKeyDown={(event) => { if (isSaving) event.preventDefault(); }} onInteractOutside={(event) => { if (isSaving) event.preventDefault(); }}>
+      <DialogContent className="sm:max-w-md font-sidebar rounded-sm data-[state=open]:animate-none data-[state=closed]:animate-none" showCloseButton={!isSaving} onEscapeKeyDown={(event) => { if (isSaving) event.preventDefault(); }} onInteractOutside={(event) => { if (isSaving) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Pencil className="h-4 w-4 text-indigo-500" />
+            <Pencil className="h-4 w-4 text-primary" />
             Edit Role
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label className="text-xs text-gray-600">Display Name *</Label>
+            <Label className="text-xs text-foreground">Display Name *</Label>
             <Input
               aria-label="Role display name"
               maxLength={100}
@@ -976,7 +849,7 @@ function EditRoleModal({
             />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs text-gray-600">Description</Label>
+            <Label className="text-xs text-foreground">Description</Label>
             <Textarea
               aria-label="Role description"
               maxLength={500}
@@ -988,7 +861,7 @@ function EditRoleModal({
             />
           </div>
         </div>
-        {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
+        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <DialogFooter>
           <DialogClose asChild>
             <Button variant="outline" size="sm" disabled={isSaving}>
@@ -999,9 +872,9 @@ function EditRoleModal({
             size="sm"
             onClick={handleSubmit}
             disabled={!displayName.trim() || isSaving}
-            style={{ backgroundColor: ACCENT, color: "white" }}
+            style={{ backgroundColor: ACCENT, color: "var(--primary-foreground)" }}
           >
-            {isSaving ? <RefreshCw className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+            {isSaving ? <AppLoader variant="inline" label="" className="text-inherit mr-1" /> : null}
             Save Changes
           </Button>
         </DialogFooter>
@@ -1020,30 +893,33 @@ function DeleteRoleConfirmModal({
   open: boolean;
   role: ApiRole | null;
   onOpenChange: (open: boolean) => void;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void>;
   isDeleting: boolean;
 }) {
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => { setFailure(null); }, [open, role]);
   if (!role) return null;
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={value => { if (!isDeleting) onOpenChange(value); }}>
+      <AlertDialogContent className="font-sidebar rounded-sm data-[state=open]:animate-none data-[state=closed]:animate-none">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <Trash2 className="h-4 w-4 text-red-500" />
-            Delete "{role.display_name}"?
+            <Trash2 className="h-4 w-4 text-destructive" />
+            Delete &quot;{role.display_name}&quot;?
           </AlertDialogTitle>
           <AlertDialogDescription>
             This role will be permanently removed. Users assigned to this role will lose all associated permissions.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className="bg-red-600 hover:bg-red-700 text-white border-0"
-            onClick={onConfirm}
+            className="bg-destructive hover:bg-destructive text-brand-contrast border-0"
+            onClick={async event => { event.preventDefault(); setFailure(null); try { await onConfirm(); } catch (error) { setFailure(parseApiError(error).message); } }}
             disabled={isDeleting}
           >
-            {isDeleting ? <RefreshCw className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
+            {isDeleting ? <AppLoader variant="inline" label="" className="text-inherit mr-1" /> : null}
             Delete Role
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -1056,75 +932,7 @@ function DeleteRoleConfirmModal({
 // UnsavedChangesPanel, MatrixLegend (unchanged)
 // ----------------------------------------------------------------------
 
-interface ChangeItem { role: string; permName: string; enabled: boolean }
 
-function UnsavedChangesPanel({
-  dirtyCount, changeSummary, onSave, onDiscardRequest, isSaving,
-}: {
-  dirtyCount:       number;
-  changeSummary:    ChangeItem[];
-  onSave:           () => void;
-  onDiscardRequest: () => void;
-  isSaving:         boolean;
-}) {
-  const [showAll, setShowAll] = useState(false);
-  const PREVIEW = 5;
-  const visible = showAll ? changeSummary : changeSummary.slice(0, PREVIEW);
-  const hasMore = changeSummary.length > PREVIEW;
-
-  return (
-    <div className="flex flex-col rounded-2xl border border-amber-200 bg-amber-50/60 shadow-sm overflow-hidden h-full">
-      <div className="px-4 pt-4 pb-3 border-b border-amber-100 flex items-center gap-2 shrink-0">
-        <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-        <p className="text-xs font-semibold text-amber-800 flex-1 truncate">Unsaved Changes</p>
-        <Badge className="bg-amber-500 text-white text-[10px] px-1.5 py-0 h-4 border-0 shrink-0">{dirtyCount}</Badge>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5 min-h-0">
-        <AnimatePresence initial={false}>
-          {visible.map(({ role, permName, enabled }) => (
-            <motion.div
-              key={`${role}::${permName}`}
-              initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-              animate={{ opacity: 1, height: "auto", marginBottom: 2 }}
-              exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-              transition={{ duration: 0.16 }}
-              className="flex items-start gap-2 py-1"
-            >
-              {enabled
-                ? <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0 mt-0.5" />
-                : <XCircle      className="h-3 w-3 text-red-400     shrink-0 mt-0.5" />}
-              <p className="text-[10px] text-amber-900 leading-snug min-w-0">
-                <span className="font-semibold capitalize">{role.replace(/_/g, " ")}</span>
-                <span className="opacity-60"> · {permName}</span>
-                <span className={cn("ml-1 font-semibold", enabled ? "text-emerald-600" : "text-red-500")}>
-                  {enabled ? "on" : "off"}
-                </span>
-              </p>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-
-        {hasMore && (
-          <button type="button" onClick={() => setShowAll(v => !v)} className="flex items-center gap-1 text-[10px] text-amber-600 font-medium hover:underline mt-1 py-0.5">
-            {showAll ? <><ChevronUp className="h-3 w-3" />Show less</> : <><ChevronDown className="h-3 w-3" />View all {changeSummary.length} changes</>}
-          </button>
-        )}
-      </div>
-
-      <div className="px-3 pb-4 pt-3 border-t border-amber-100 space-y-2 shrink-0">
-        <Button size="sm" className="w-full gap-1.5 text-xs text-white" style={{ backgroundColor: ACCENT }} onClick={onSave} disabled={isSaving || dirtyCount === 0}>
-          {isSaving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          {isSaving ? "Saving…" : "Save Permissions"}
-        </Button>
-        <Button variant="outline" size="sm" className="w-full gap-1.5 text-xs border-amber-200 text-amber-700 hover:bg-amber-100" onClick={onDiscardRequest} disabled={isSaving}>
-          <RotateCcw className="h-3.5 w-3.5" />
-          Discard Changes
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 function DiscardConfirmModal({
   open, dirtyCount, onOpenChange, onConfirm,
@@ -1135,10 +943,10 @@ function DiscardConfirmModal({
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="font-sidebar rounded-sm data-[state=open]:animate-none data-[state=closed]:animate-none">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
-            <X className="h-4 w-4 text-red-500" />
+            <X className="h-4 w-4 text-destructive" />
             Discard {dirtyCount} change{dirtyCount !== 1 ? "s" : ""}?
           </AlertDialogTitle>
           <AlertDialogDescription>
@@ -1147,7 +955,7 @@ function DiscardConfirmModal({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep editing</AlertDialogCancel>
-          <AlertDialogAction className="bg-red-600 hover:bg-red-700 text-white border-0" onClick={onConfirm}>
+          <AlertDialogAction className="bg-destructive hover:bg-destructive text-brand-contrast border-0" onClick={onConfirm}>
             Discard all changes
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -1155,29 +963,6 @@ function DiscardConfirmModal({
     </AlertDialog>
   );
 }
-
-function MatrixLegend() {
-  const items = [
-    { visual: <span className="h-[18px] w-[18px] rounded border-2 bg-indigo-600 border-indigo-600 flex items-center justify-center"><Check className="h-2.5 w-2.5 text-white stroke-[3]" /></span>, label: "Allowed" },
-    { visual: <span className="h-[18px] w-[18px] rounded border-2 border-gray-300 bg-white" />, label: "Not Allowed" },
-    { visual: <span className="h-[18px] w-[18px] rounded border-2 bg-indigo-100 border-indigo-400 flex items-center justify-center"><Minus className="h-2.5 w-2.5 text-indigo-600 stroke-[3]" /></span>, label: "Mixed (multiple perms)" },
-    { visual: <span className="text-gray-200 text-sm leading-none select-none w-5 text-center">—</span>, label: "N/A" },
-    { visual: <span className="h-[18px] w-[18px] rounded border-2 border-gray-300 bg-white ring-2 ring-amber-400 ring-offset-1" />, label: "Changed" },
-  ];
-  return (
-    <div className="flex flex-wrap items-center gap-4 px-1">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Legend</span>
-      {items.map(({ visual, label }) => (
-        <div key={label} className="flex items-center gap-1.5">
-          {visual}
-          <span className="text-[10px] text-gray-500">{label}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ── Page ──────────────────────────────────────────────────────────────────
 
 export default function AccessManagerPage() {
   const hook = useAccessMatrix();
@@ -1202,8 +987,8 @@ export default function AccessManagerPage() {
       const firstAssignable = data.roles.find(r => !r.locked) ?? data.roles[0];
       if (firstAssignable) setSelectedRole(firstAssignable.name);
     }
-    if (data && !selectedModule && data.modules.length) {
-      setSelectedModule(data.modules[0].module);
+    if (data && selectedModule && !data.modules.some(module => module.module === selectedModule)) {
+      setSelectedModule("");
     }
   }, [data, selectedRole, selectedModule]);
 
@@ -1221,11 +1006,11 @@ export default function AccessManagerPage() {
   const columns = useMemo(() => buildColumns(data?.actions ?? []), [data?.actions]);
 
   const filteredRows = useMemo(() => {
-    let rows = allRows.filter(r => r.moduleKey === selectedModule);
+    let rows = selectedModule ? allRows.filter(r => r.moduleKey === selectedModule) : allRows;
     const q = permSearch.trim().toLowerCase();
     if (q) {
       rows = rows.filter(r =>
-        r.groupLabel.toLowerCase().includes(q) ||
+        r.groupLabel.toLowerCase().includes(q) || r.moduleLabel.toLowerCase().includes(q) ||
         r.allPermissionNames.some(n => n.toLowerCase().includes(q))
       );
     }
@@ -1236,15 +1021,6 @@ export default function AccessManagerPage() {
     }
     return rows;
   }, [allRows, selectedModule, permSearch, showChangedOnly, selectedRole, hook]);
-
-  const totalPermissions = useMemo(
-    () => allRows.reduce((sum, r) => sum + r.allPermissionNames.length, 0),
-    [allRows],
-  );
-
-  const lastUpdatedStr = hook.lastSavedAt
-    ? hook.lastSavedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : "Not yet saved";
 
   const handleDiscard = useCallback(() => {
     hook.discard();
@@ -1286,9 +1062,9 @@ export default function AccessManagerPage() {
 
   if (hook.isError) {
     return (
-      <div className="flex flex-col items-center justify-center h-[60vh] gap-3 text-gray-400">
+      <div className="flex flex-col items-center justify-center h-[60vh] gap-3 text-muted-foreground">
         <AlertTriangle className="h-6 w-6" />
-        <p className="text-sm">Couldn't load the access matrix.</p>
+        <p className="text-sm">Could not load the access matrix.</p>
         <Button size="sm" variant="outline" onClick={() => hook.refetch()}>Retry</Button>
       </div>
     );
@@ -1296,132 +1072,33 @@ export default function AccessManagerPage() {
 
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-4 h-[calc(100vh-88px)] min-h-0">
-        {/* Header */}
-        <div className="flex items-start justify-between shrink-0 flex-wrap gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5" style={{ color: ACCENT }} />
-              Access Manager
-            </h1>
-            <p className="text-sm text-gray-500 mt-0.5">
-              Manage role → permission assignments across all ConnectCentral modules.
-            </p>
-          </div>
-          {hook.isDirty && (
-            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
-              <Badge className="text-xs gap-1.5 border border-amber-300 bg-amber-50 text-amber-700 shadow-none py-1">
-                <AlertTriangle className="h-3 w-3" />
-                {hook.dirtyCount} unsaved change{hook.dirtyCount !== 1 ? "s" : ""}
-              </Badge>
-            </motion.div>
-          )}
-        </div>
-
-        {/* Stats */}
-        {/* <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
-          <StatCard key="roles" label="Roles" value={data?.roles.length ?? "—"} sub={`${data?.roles.filter(r => !r.locked).length ?? 0} assignable`} Icon={Shield} accent={ACCENT} />
-          <StatCard key="modules" label="Modules" value={data?.modules.length ?? "—"} sub={`${allRows.length} groups`} Icon={LayoutGrid} accent="#06B6D4" />
-          <StatCard key="perms" label="Total Permissions" value={totalPermissions || "—"} sub={`${selectedRoleObj?.permissions.length ?? 0} granted to this role`} Icon={ShieldCheck} accent="#22C58B" />
-          <StatCard key="pending" label="Pending Changes" value={hook.dirtyCount} sub={hook.dirtyCount > 0 ? "Awaiting save" : `Saved · ${lastUpdatedStr}`} Icon={AlertTriangle} accent={hook.dirtyCount > 0 ? "#F59E0B" : "#10B981"} />
-        </div> */}
-
-        {hook.saveError && <p role="alert" className="text-sm text-red-700">{hook.saveError}</p>}
-        {/* Main layout */}
-        <div className="flex gap-4 flex-1 min-h-0">
-          <RoleSelector
-            roles={data?.roles ?? []}
-            selectedRole={selectedRole}
-            onSelect={setSelectedRole}
-            dirtyRoles={hook.dirtyRoles}
-            search={roleSearch}
-            onSearchChange={setRoleSearch}
-            onCreateRole={() => setCreateModalOpen(true)}
-            onEditRole={(role) => { setEditingRole(role); setEditModalOpen(true); }}
-            onDeleteRole={(role) => { setDeletingRole(role); setDeleteModalOpen(true); }}
-          />
-
-          <ModuleSidebar
-            modules={data?.modules ?? []}
-            selectedModule={selectedModule}
-            onSelect={setSelectedModule}
-          />
-
-          <div className="flex-1 flex flex-col min-w-0 gap-3">
-            <div className="flex items-center justify-end gap-3 shrink-0">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-300" />
-                <Input
-                  value={permSearch}
-                  onChange={e => setPermSearch(e.target.value)}
-                  placeholder="Search groups…"
-                  className="h-8 w-48 pl-8 text-xs rounded-lg"
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <Filter className="h-3.5 w-3.5 text-gray-400" />
-                <Label htmlFor="show-changed" className="text-[11px] text-gray-500 cursor-pointer select-none">Changed only</Label>
-                <Switch id="show-changed" checked={showChangedOnly} onCheckedChange={setShowChangedOnly} disabled={!hook.isDirty} className="scale-[0.85] origin-right" />
-              </div>
+      <div className="w-full min-w-0 font-sidebar text-foreground space-y-5">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div><h1 className="text-2xl font-semibold tracking-tight">Role permissions</h1><p className="mt-1 text-sm text-muted-foreground">Choose a role, then manage its access. Changes apply when saved.</p></div>
+          <Button variant="outline" size="sm" className="rounded-none" onClick={() => hook.refetch()} disabled={hook.isFetching || hook.isSaving}><RefreshCw className="h-4 w-4 mr-2" />Refresh</Button>
+        </header>
+        {hook.isLoading ? <AppLoader variant="page" label="Loading role permissions…" /> : <>
+        <div className="flex flex-col lg:flex-row gap-4 min-h-0 lg:h-[min(680px,calc(100dvh-240px))] lg:min-h-[440px]">
+          <RoleSelector roles={data?.roles ?? []} selectedRole={selectedRole} onSelect={setSelectedRole} dirtyRoles={hook.dirtyRoles} search={roleSearch} onSearchChange={setRoleSearch} onCreateRole={() => setCreateModalOpen(true)} onEditRole={role => { setEditingRole(role); setEditModalOpen(true); }} onDeleteRole={role => { setDeletingRole(role); setDeleteModalOpen(true); }} />
+          <section aria-label="Permission editor" className="flex flex-col min-w-0 flex-1 border border-border bg-background min-h-[440px]">
+            <div className="p-4 border-b border-border flex flex-wrap gap-3 justify-between items-start">
+              <div className="min-w-0"><h2 className="font-semibold text-base">{selectedRoleObj?.display_name ?? "Select a role"}</h2><p className="text-xs text-muted-foreground mt-1">{selectedRoleObj ? `${selectedRoleObj.users_count} users · ${allRows.reduce((n, row) => n + row.allPermissionNames.filter(p => hook.isEnabled(selectedRole, p)).length, 0)} permissions granted` : "Create a role to get started."}</p></div>
+              {selectedRoleObj?.locked && <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" />Read only</span>}
             </div>
-
-            <AnimatePresence>
-              {selectedRoleObj?.locked && (
-                <motion.div
-                  key="locked-banner"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-500 shrink-0"
-                >
-                  <Lock className="h-3.5 w-3.5 text-gray-400 shrink-0" />
-                  <span>
-                    <strong className="text-gray-700">{selectedRoleObj.display_name}</strong> permissions are
-                    locked and cannot be modified through the UI.
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <PermissionMatrix
-              rows={filteredRows}
-              columns={columns}
-              selectedRole={selectedRole}
-              isLocked={isLocked}
-              isEnabled={hook.isEnabled}
-              isChanged={hook.isChanged}
-              onToggle={hook.toggle}
-              isLoading={hook.isLoading}
-              actionsCount={data?.actions.length ?? 6}
-            />
-
-            <div className="shrink-0 pb-1">
-              <MatrixLegend />
+            <div className="p-3 border-b border-border flex flex-wrap items-center gap-3">
+              <SearchableSelect aria-label="Module" icon={LayoutGrid} value={selectedModule} onChange={setSelectedModule} options={(data?.modules ?? []).map(m => ({value:m.module,label:m.label}))} allowAll allLabel="All modules" allValue="" placeholder="All modules" className="rounded-none h-9" widthClass="w-full sm:w-56" />
+              <div className="relative flex-1 min-w-[180px]"><Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input aria-label="Search permissions" value={permSearch} onChange={e => setPermSearch(e.target.value)} placeholder="Search permissions…" className="h-9 rounded-none pl-9" /></div>
+              <div className="flex items-center gap-2"><Switch id="show-changed" checked={showChangedOnly} onCheckedChange={setShowChangedOnly} disabled={!hook.isDirty} /><Label htmlFor="show-changed" className="text-xs">Changed only</Label></div>
             </div>
-          </div>
-
-          <AnimatePresence>
-            {hook.isDirty && (
-              <motion.div
-                key="unsaved-panel"
-                initial={{ opacity: 0, x: 24 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 24 }}
-                transition={{ type: "spring", stiffness: 400, damping: 35 }}
-                className="shrink-0 flex"
-                style={{ width: 248 }}
-              >
-                <UnsavedChangesPanel
-                  dirtyCount={hook.dirtyCount}
-                  changeSummary={hook.changeSummary}
-                  onSave={hook.save}
-                  onDiscardRequest={() => setDiscardModalOpen(true)}
-                  isSaving={hook.isSaving}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+            <PermissionMatrix rows={filteredRows} columns={columns} selectedRole={selectedRole} isLocked={isLocked} isEnabled={hook.isEnabled} isChanged={hook.isChanged} onToggle={hook.toggle} isLoading={false} actionsCount={data?.actions.length ?? 0} />
+            <div className="px-4 py-3 border-t border-border text-xs text-muted-foreground flex flex-wrap justify-between gap-2"><span>{filteredRows.length} permission groups</span><span>✓ Granted · — Not applicable · Highlighted border: unsaved</span></div>
+          </section>
         </div>
+        <footer className="border border-border bg-muted/30 p-4 flex flex-wrap items-center justify-between gap-3" aria-live="polite">
+          <div><p className="text-sm font-medium">{hook.isDirty ? `${hook.dirtyCount} unsaved changes across ${hook.dirtyRoles.length} roles` : "All changes saved"}</p><p className="text-xs text-muted-foreground mt-1">{hook.isDirty ? "You can switch roles without losing your draft." : "Permission changes are saved only when you confirm."}</p>{hook.saveError && <p role="alert" className="text-sm text-destructive mt-2">{hook.saveError}</p>}</div>
+          <div className="flex gap-2"><Button variant="outline" className="rounded-none" disabled={!hook.isDirty || hook.isSaving} onClick={() => setDiscardModalOpen(true)}>Discard</Button><Button className="rounded-none" disabled={!hook.isDirty || hook.isSaving} onClick={() => hook.save()}>{hook.isSaving ? <AppLoader variant="inline" label="Saving…" className="text-inherit" /> : "Save changes"}</Button></div>
+        </footer>
+        </>}
       </div>
 
       {/* Discard confirmation */}
