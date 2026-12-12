@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import PendingSignaturesPage from "./page";
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("@/lib/error-toast", () => ({ showApiError: vi.fn() }));
+vi.mock("@/store/hooks", () => ({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{user:{id:"user"},company:{id:"company"}}})}));
 let root: Root, container: HTMLDivElement, client: QueryClient;
 beforeEach(() => {
   vi.resetAllMocks();

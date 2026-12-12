@@ -1,131 +1,53 @@
 "use client";
-
-import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
-import { Loader2 } from "lucide-react";
-import { SignatureImages } from "@/components/dms-signature-images";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { showApiError } from "@/lib/error-toast";
-import { getSigningDocumentBlob, resendSignatureOtp, verifySignatoryOtp } from "@/services/dms.service";
-import type { DmsEsignSignatory } from "@/types/dms";
-
-function DocumentPreview({ uuid }: { uuid: string }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const download = useRef<HTMLAnchorElement>(null);
-  const { data, error, isPending, refetch } = useQuery({
-    queryKey: ["dms", "signing-preview", uuid],
-    queryFn: ({ signal }) => getSigningDocumentBlob(uuid, signal),
-    retry: false,
-    gcTime: 0,
-  });
-  useEffect(() => {
-    if (!data) return;
-    const objectUrl = URL.createObjectURL(data);
-    if (frame.current) frame.current.src = objectUrl;
-    if (download.current) download.current.href = objectUrl;
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [data]);
-  useEffect(() => { if (error) showApiError(error); }, [error]);
-  if (isPending) return <p role="status" className="text-sm text-muted-foreground">Loading document…</p>;
-  if (error) return <div role="alert" className="text-sm">Unable to load the document. <Button variant="outline" size="sm" onClick={() => void refetch()}>Retry preview</Button></div>;
-  if (!data) return null;
-  return <div className="space-y-2">
-    {data.type === "application/pdf" ? <iframe ref={frame} title="Document to sign" className="h-[45vh] w-full rounded border" /> : <p className="text-sm text-muted-foreground">Download this document to read it before signing.</p>}
-    <a ref={download} className="text-sm font-medium underline" download={`document-${uuid}${data.type === "application/pdf" ? ".pdf" : ""}`}>Download document</a>
-  </div>;
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
+import {ArrowLeft,ArrowRight,Check,CheckCircle2,Download,FileText,LockKeyhole,Mail,PenLine,RefreshCw} from 'lucide-react';
+import {SignatureImages} from '@/components/dms-signature-images';
+import {AppLoader} from '@/components/ui/app-loader';
+import {Button} from '@/components/ui/button';
+import {Checkbox} from '@/components/ui/checkbox';
+import {Dialog,DialogContent,DialogDescription,DialogFooter,DialogHeader,DialogTitle} from '@/components/ui/dialog';
+import {Input} from '@/components/ui/input';
+import {Label} from '@/components/ui/label';
+import {useAppSelector} from '@/store/hooks';
+import {parseApiError} from '@/lib/api-error';
+import {getSigningDocumentBlob,resendSignatureOtp,verifySignatoryOtp} from '@/services/dms.service';
+import type {DmsEsignSignatory} from '@/types/dms';
+function DocumentPreview({uuid,scope,onReady}:{uuid:string;scope:string;onReady?:(ready:boolean)=>void}){
+ const frame=useRef<HTMLIFrameElement>(null);const download=useRef<HTMLAnchorElement>(null);
+ const query=useQuery({queryKey:['dms','signing-preview',scope,uuid],queryFn:({signal})=>getSigningDocumentBlob(uuid,signal),retry:false,gcTime:0,staleTime:0,refetchOnWindowFocus:false});
+ useEffect(()=>{if(!query.data||query.error){onReady?.(false);return;}const url=URL.createObjectURL(query.data);if(frame.current)frame.current.src=url;if(download.current)download.current.href=url;onReady?.(true);return()=>{URL.revokeObjectURL(url);onReady?.(false);};},[query.data,query.error,onReady]);
+ if(query.isPending)return <AppLoader label="Loading document for review…"/>;
+ if(query.isError)return <div role="alert" className="space-y-3 rounded-md border border-destructive/20 p-5"><p className="text-xs text-destructive">{parseApiError(query.error).message}</p><Button variant="outline" size="sm" onClick={()=>query.refetch()}>Retry preview</Button></div>;
+ if(!query.data)return null;
+ const pdf=query.data.type.split(';')[0]==='application/pdf';
+ return <div className="space-y-3">{pdf?<iframe ref={frame} title="Document to sign" className="h-[42vh] min-h-52 w-full rounded-md border border-border bg-muted/20"/>:<div className="rounded-md border border-dashed border-border bg-muted/20 p-6 text-center"><FileText className="mx-auto mb-3 size-6 text-primary/50"/><p className="text-xs leading-5 text-muted-foreground">This file cannot be previewed here. Download it and read it before continuing.</p></div>}<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] text-muted-foreground">If the preview is blank, download the document to review it.</p><a ref={download} className="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline underline-offset-4" download={`document-${uuid}${pdf?'.pdf':''}`}><Download className="size-3.5"/>Download document</a></div></div>;
 }
-
-export function SignatureDocumentModal({ signatory, onClose }: {
-  signatory: DmsEsignSignatory;
-  onClose: () => void;
-}) {
-  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-    <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle className="font-semibold">View document</DialogTitle>
-        <DialogDescription>{signatory.document?.title ?? "Document awaiting signature"}</DialogDescription>
-      </DialogHeader>
-      {signatory.document?.uuid ? <DocumentPreview uuid={signatory.document.uuid} /> : <p className="text-sm text-muted-foreground">Document details are unavailable.</p>}
-      <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button></DialogFooter>
-    </DialogContent>
-  </Dialog>;
-}
-
-export function SignModal({ signatory, open, onOpenChange, onSigned }: {
-  signatory: DmsEsignSignatory;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSigned: () => void;
-}) {
-  const client = useQueryClient();
-  const [otp, setOtp] = useState("");
-  const [signatureImage, setSignatureImage] = useState("");
-  const [now, setNow] = useState(() => Date.now());
-  const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [locked, setLocked] = useState(false);
-  const [preview, setPreview] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const waiting = signatory.status === "pending";
-  const expiresAt = signatory.otp_expires_at ? Date.parse(signatory.otp_expires_at) : NaN;
-  const seconds = Number.isFinite(expiresAt) ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : null;
-  const expired = seconds === 0;
-  const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
-  const refresh = () => {
-    void client.invalidateQueries({ queryKey: ["dms"] });
-    void client.invalidateQueries({ queryKey: ["letter-forge", "letters"] });
-  };
-  const resend = useMutation({
-    mutationFn: () => resendSignatureOtp(signatory.signature_request_uuid, signatory.uuid),
-    onSuccess: async () => {
-      setOtp(""); setLocked(false); setMessage(null); setCooldownUntil(Date.now() + 60_000);
-      toast.success("A new signing code has been sent to your email.");
-      await client.invalidateQueries({ queryKey: ["dms", "pending-signatures"] });
-    },
-    onError: (error) => { showApiError(error); setMessage("Unable to resend the code. Please try again."); },
-  });
-  const verify = useMutation({
-    mutationFn: () => verifySignatoryOtp(signatory.signature_request_uuid, signatory.uuid, otp, signatureImage || undefined),
-    onSuccess: () => { toast.success("Document signed successfully."); refresh(); onSigned(); onOpenChange(false); },
-    onError: (error: unknown) => {
-      const status = (error as { response?: { status?: number } })?.response?.status;
-      if (status === 429) setLocked(true);
-      setMessage(status === 429 ? "Too many attempts. Request a new code before trying again." : "Signing failed. Check the code or request a new one.");
-      showApiError(error); setOtp("");
-    },
-  });
-  const busy = resend.isPending || verify.isPending;
-  const unavailable = waiting || expired || locked || !signatory.signature_request_uuid;
-  return <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-    <DialogContent className={preview ? "sm:max-w-3xl max-h-[90vh] overflow-y-auto" : "sm:max-w-lg max-h-[90vh] overflow-y-auto"}>
-      <DialogHeader>
-        <DialogTitle className="font-semibold">Sign document</DialogTitle>
-        <DialogDescription>{signatory.document?.title ?? "Document awaiting your signature"}</DialogDescription>
-      </DialogHeader>
-      <div className="space-y-4">
-        {signatory.document?.uuid ? <Button variant="outline" size="sm" onClick={() => setPreview(!preview)}>{preview ? "Hide document" : "View document"}</Button> : <p className="text-sm text-muted-foreground">Document preview is unavailable because this request has no document reference.</p>}
-        {preview && signatory.document?.uuid && <DocumentPreview uuid={signatory.document.uuid} />}
-        {waiting ? <p role="status" className="rounded-md bg-blue-50 p-3 text-sm text-blue-800">Waiting for earlier signers or for the signing code to be issued. Your code will be sent when it is your turn.</p> : <p className="text-sm text-muted-foreground">Read the document, then enter the six-digit code sent to {signatory.email || "your registered email"}.</p>}
-        <SignatureImages value={signatureImage} onChange={setSignatureImage} disabled={busy || waiting} />
-        <div className="space-y-2">
-          <Label htmlFor="signature-otp">Signing code</Label>
-          <Input id="signature-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="Enter 6-digit code" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} disabled={busy || unavailable} aria-invalid={Boolean(message)} aria-describedby={message ? "signature-error" : undefined} />
-          {!waiting && <p className="text-xs text-muted-foreground">{expired ? "Code expired. Request a new code." : seconds === null ? "Enter your latest signing code." : `Code expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}</p>}
-          {message && <p id="signature-error" role="alert" className="text-sm text-destructive">{message}</p>}
-        </div>
-        <Button variant="link" size="sm" className="px-0" disabled={busy || waiting || cooldown > 0 || !signatory.signature_request_uuid} onClick={() => resend.mutate()}>{resend.isPending ? "Sending…" : cooldown ? `Resend in ${cooldown}s` : "Resend OTP"}</Button>
-      </div>
-      <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button className="bg-[#1E1B4B] hover:bg-[#2A2675]" disabled={busy || unavailable || !/^\d{6}$/.test(otp)} onClick={() => verify.mutate()}>{verify.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Sign document</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>;
+export function SignatureDocumentModal({signatory,onClose}:{signatory:DmsEsignSignatory;onClose:()=>void}){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <Dialog open onOpenChange={open=>{if(!open)onClose();}}><DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-sm p-0 font-sidebar sm:max-w-4xl data-[state=open]:animate-none data-[state=closed]:animate-none"><DialogHeader className="border-b border-border px-6 py-4 text-left"><DialogTitle>View document</DialogTitle><DialogDescription>{signatory.document?.title??'Document awaiting signature'}</DialogDescription></DialogHeader><div className="min-h-0 overflow-y-auto p-5">{signatory.document?.uuid?<DocumentPreview uuid={signatory.document.uuid} scope={`${user}:${company}`}/>:<p className="text-sm text-muted-foreground">Document details are unavailable. Refresh the request list or contact the sender.</p>}</div><DialogFooter className="border-t border-border px-6 py-4"><Button variant="outline" onClick={onClose}>Close</Button></DialogFooter></DialogContent></Dialog>;}
+type SignProps={signatory:DmsEsignSignatory;open:boolean;onOpenChange:(open:boolean)=>void;onSigned:()=>void};
+export function SignModal(props:SignProps){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return props.open?<SigningFlow key={`${user}:${company}:${props.signatory.signature_request_uuid}:${props.signatory.uuid}:${props.signatory.document?.uuid}`} {...props} scope={`${user}:${company}`}/>:null;}
+function SigningFlow({signatory,onOpenChange,onSigned,scope}:SignProps&{scope:string}){
+ const client=useQueryClient();const [step,setStep]=useState<1|2>(1);const [reviewed,setReviewed]=useState(false);const [previewReady,setPreviewReady]=useState(false);const ready=useCallback((value:boolean)=>setPreviewReady(value),[]);
+ const [otp,setOtp]=useState('');const [signatureImage,setSignatureImage]=useState('');const [imageBusy,setImageBusy]=useState(false);const [now,setNow]=useState(Date.now);const [cooldownUntil,setCooldownUntil]=useState(0);const [expiryBeforeResend,setExpiryBeforeResend]=useState<string|null|undefined>(undefined);const [locked,setLocked]=useState(false);const [stale,setStale]=useState(false);const [message,setMessage]=useState('');const [notice,setNotice]=useState('');const [complete,setComplete]=useState(false);const [reviewError,setReviewError]=useState('');const actionLock=useRef(false);const notified=useRef(false);
+ useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[]);
+ const waiting=signatory.status==='pending';const eligible=signatory.status==='notified';const terminal=signatory.status==='signed'||signatory.status==='declined';
+ // Until the pending list supplies a new expiry, do not reuse the old code's timer or invent a new lifetime.
+ const expiry=expiryBeforeResend!==undefined&&(signatory.otp_expires_at??null)===expiryBeforeResend?null:signatory.otp_expires_at;
+ const expiresAt=expiry?Date.parse(expiry):NaN;const seconds=Number.isFinite(expiresAt)?Math.max(0,Math.ceil((expiresAt-now)/1000)):null;const expired=seconds===0;const cooldown=Math.max(0,Math.ceil((cooldownUntil-now)/1000));
+ const refresh=()=>{void client.invalidateQueries({queryKey:['dms']});void client.invalidateQueries({queryKey:['letter-forge','letters']});};
+ function close(){if(busy)return;if(complete&&!notified.current){notified.current=true;onSigned();}onOpenChange(false);}
+ function rateLimit(error:unknown){const headers=(error as {response?:{headers?:Record<string,unknown>}})?.response?.headers;const retry=Number(headers?.['retry-after']);if(Number.isFinite(retry)&&retry>0)setCooldownUntil(Date.now()+retry*1000);}
+ const resend=useMutation({mutationFn:()=>resendSignatureOtp(signatory.signature_request_uuid,signatory.uuid),retry:false,onSuccess:()=>{setOtp('');setLocked(false);setMessage('');setNotice('A new signing code has been sent. Use the latest code from your email.');setExpiryBeforeResend(signatory.otp_expires_at??null);setCooldownUntil(Date.now()+60000);void client.invalidateQueries({queryKey:['dms','pending-signatures']});},onError:(error)=>{const parsed=parseApiError(error);setMessage(parsed.message);if(parsed.status===429)rateLimit(error);if(parsed.status===409||(error as {code?:string}).code==='SIGNATURE_CONFIRMATION_MISSING'){setStale(true);refresh();}},onSettled:()=>{actionLock.current=false;}});
+ const verify=useMutation({mutationFn:()=>verifySignatoryOtp(signatory.signature_request_uuid,signatory.uuid,otp,signatureImage||undefined),retry:false,onSuccess:()=>{setOtp('');setComplete(true);setMessage('');refresh();},onError:(error)=>{const parsed=parseApiError(error);setOtp('');setMessage(parsed.status===429?'Too many attempts. Request a new code when available before trying again.':[parsed.message,...Object.values(parsed.fieldErrors).flat()].join(' '));if(parsed.status===429){setLocked(true);rateLimit(error);}if(parsed.status===409||(error as {code?:string}).code==='SIGNATURE_CONFIRMATION_MISSING'){setStale(true);refresh();}},onSettled:()=>{actionLock.current=false;}});
+ const busy=resend.isPending||verify.isPending||imageBusy;const unavailable=!eligible||expired||locked||stale||!signatory.signature_request_uuid||!signatory.document?.uuid;
+ function sendCode(){if(busy||actionLock.current||!eligible||stale||cooldown>0||!signatory.signature_request_uuid)return;actionLock.current=true;setNotice('');setMessage('');resend.mutate();}
+ function sign(){if(busy||actionLock.current||unavailable||!reviewed||!previewReady)return;if(!/^\d{6}$/.test(otp)){setMessage('Enter the six-digit signing code from your email.');return;}actionLock.current=true;setMessage('');setNotice('');verify.mutate();}
+ return <Dialog open onOpenChange={next=>{if(!next)close();}}><DialogContent showCloseButton={!busy} onEscapeKeyDown={event=>{if(busy)event.preventDefault();}} onInteractOutside={event=>{if(busy)event.preventDefault();}} className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden rounded-sm border-border bg-background p-0 font-sidebar sm:max-w-4xl data-[state=open]:animate-none data-[state=closed]:animate-none"><DialogHeader className="shrink-0 border-b border-border px-5 py-4 text-left sm:px-6"><div className="mb-2 flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground"><PenLine className="size-3.5 text-primary"/>Document signing</div><DialogTitle className="pr-7 text-lg font-semibold text-brand-900">{complete?'Document signed':signatory.document?.title??'Sign document'}</DialogTitle><DialogDescription className="text-xs">{complete?'Your signature has been recorded successfully.':'Review the document before confirming your signature with an email code.'}</DialogDescription></DialogHeader>
+ <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-5 sm:px-6">{complete?<div className="flex flex-col items-center rounded-lg border border-primary/10 bg-primary/5 px-6 py-10 text-center"><span className="mb-4 flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary"><CheckCircle2 className="size-6"/></span><h2 className="text-base font-semibold text-primary">Signature recorded</h2><p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">{signatory.document?.title??'Your document'} has been signed. {signatureImage?'The visual signature may finish processing after signing.':'The request list will reflect the updated status.'}</p></div>:<><ol className="grid grid-cols-2 gap-2" aria-label="Signing steps">{[{id:1,title:'Review document',note:'Read the file and confirm'},{id:2,title:'Signature & code',note:'Choose a stamp and verify'}].map(item=><li key={item.id} aria-current={step===item.id?'step':undefined} className={`flex items-center gap-3 rounded-md border px-3 py-2.5 ${step===item.id?'border-primary/20 bg-primary/5':'border-border bg-muted/10'}`}><span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${step>=item.id?'bg-primary text-primary-foreground':'bg-muted text-muted-foreground'}`}>{step>item.id?<Check className="size-3"/>:item.id}</span><span><span className="block text-xs font-medium text-primary">{item.title}</span><span className="mt-1 hidden text-[10px] text-muted-foreground sm:block">{item.note}</span></span></li>)}</ol>
+ <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-[11px]"><span className="min-w-0 break-words text-muted-foreground">Signing as <strong className="font-medium text-primary">{signatory.name||signatory.email}</strong></span><span className="text-muted-foreground">{signatory.is_parallel?'Parallel signing':`Signer ${signatory.sign_order??'—'}${signatory.total_signatories?` of ${signatory.total_signatories}`:''}`}</span></div>
+ {waiting&&<p role="status" className="rounded-md border border-brand-500/30 bg-brand-500/10 p-3 text-xs leading-5 text-primary">Waiting for earlier signers or for the code to be issued. You can review the document now; your code will be sent when it is your turn.</p>}{terminal&&<p role="status" className="rounded-md border border-primary/15 bg-primary/5 p-3 text-xs">This signature request is already {signatory.status}. Refresh the request list to see its current state.</p>}{stale&&<p role="alert" className="rounded-md border border-destructive/20 p-3 text-xs text-destructive">This request has changed. Close and refresh the list before trying again.</p>}
+ <div className={step===1?'block':'hidden'}>{signatory.document?.uuid?<DocumentPreview uuid={signatory.document.uuid} scope={scope} onReady={ready}/>:<p role="alert" className="rounded-md border border-destructive/20 p-4 text-xs text-destructive">The document reference is missing. Refresh the list or contact the sender before signing.</p>}<label className="mt-4 flex items-start gap-3 rounded-md border border-primary/10 bg-primary/[0.025] p-3 text-xs leading-5"><Checkbox aria-label="I have reviewed the document and intend to sign it" checked={reviewed} disabled={!previewReady||busy||terminal} onCheckedChange={checked=>{setReviewed(checked===true);setReviewError('');}} className="mt-0.5"/><span>I have reviewed this document and intend to sign it.</span></label>{reviewError&&<p role="alert" className="mt-2 text-xs text-destructive">{reviewError}</p>}</div>
+ {step===2&&<div className="grid items-start gap-5 md:grid-cols-2"><section className="space-y-3"><h2 className="text-sm font-semibold text-primary">Signature appearance</h2><p className="text-xs leading-5 text-muted-foreground">Sign with the email code alone, or add one of your active signature images. An image is optional.</p><div className="[&_fieldset]:border-border [&_fieldset]:bg-primary/[0.02] [&_legend]:text-xs [&_input]:accent-primary [&_label]:text-xs [&_p]:text-[11px]"><SignatureImages scope={scope} value={signatureImage} onChange={setSignatureImage} disabled={busy||!eligible||stale} onBusyChange={setImageBusy}/></div></section><section className="space-y-4 rounded-lg border border-border bg-muted/10 p-4"><div className="flex items-start gap-2"><Mail className="mt-0.5 size-4 shrink-0 text-primary"/><div><h2 className="text-sm font-semibold text-primary">Verify your email code</h2><p className="mt-1 break-all text-xs text-muted-foreground">Sent to {signatory.email||'your registered email'}</p></div></div><div className="space-y-2"><Label htmlFor="signature-otp" className="text-xs">Six-digit signing code</Label><Input id="signature-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" value={otp} onChange={event=>{setOtp(event.target.value.replace(/\D/g,'').slice(0,6));setMessage('');}} disabled={busy||unavailable} aria-invalid={!!message} aria-describedby="signature-otp-help signature-error" className="h-11 rounded-none text-center font-mono text-xl tracking-[.35em]"/><p id="signature-otp-help" className={`text-[11px] ${expired?'text-destructive':'text-muted-foreground'}`}>{expired?'Code expired. Request a new code.':seconds===null?'Enter your latest signing code.':`Code expires in ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}</p></div><Button variant="outline" size="sm" className="h-8 rounded-none text-xs" disabled={busy||!eligible||stale||cooldown>0||!signatory.signature_request_uuid} onClick={sendCode}><RefreshCw className="size-3.5"/>{resend.isPending?'Sending…':cooldown?`Resend in ${cooldown}s`:'Resend OTP'}</Button>{notice&&<p role="status" className="rounded-md bg-primary/5 p-3 text-xs leading-5 text-primary">{notice}</p>}{message&&<p id="signature-error" role="alert" className="rounded-md border border-destructive/20 p-3 text-xs leading-5 text-destructive">{message}</p>}<p className="flex items-start gap-1.5 border-t border-border pt-3 text-[10px] leading-5 text-muted-foreground"><LockKeyhole className="mt-1 size-3 shrink-0"/>Your signature is recorded only after the server verifies this code.</p></section></div>}</> }</div>
+ <DialogFooter className="shrink-0 items-center border-t border-border bg-muted/20 px-5 py-4 sm:justify-between sm:px-6">{complete?<Button onClick={close}>Done</Button>:<><Button variant="outline" disabled={busy} onClick={close}>Cancel</Button><div className="flex gap-2">{step===2&&<Button variant="outline" disabled={busy} onClick={()=>setStep(1)}><ArrowLeft className="size-3.5"/>Back to document</Button>}{step===1?<Button disabled={!previewReady||busy||terminal||stale||!eligible} onClick={()=>{if(!reviewed){setReviewError('Confirm that you reviewed the document before continuing.');return;}setStep(2);}}>{waiting?'Waiting for your turn':terminal?'Signing unavailable':'Continue'}<ArrowRight className="size-3.5"/></Button>:<Button disabled={busy||unavailable||!reviewed||!previewReady||!/^\d{6}$/.test(otp)} onClick={sign}>{verify.isPending?<AppLoader variant="inline" label="Signing…" className="text-primary-foreground"/>:<><PenLine className="size-3.5"/>Sign document</>}</Button>}</div></>}</DialogFooter>
+ </DialogContent></Dialog>;
 }

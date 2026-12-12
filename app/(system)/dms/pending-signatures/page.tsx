@@ -1,5 +1,6 @@
 "use client";
 
+import { useAppSelector } from "@/store/hooks";
 import { SignModal, SignatureDocumentModal } from "./sign-modal";
 import { showApiError } from "@/lib/error-toast";
 import React, { useEffect, useState } from "react";
@@ -139,6 +140,10 @@ function DeclineDialog({ signatory, open, onOpenChange }: DeclineDialogProps) {
 
 // The API returns the complete current-user collection, so filters and pagination are local.
 export default function PendingSignaturesPage() {
+ const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);const scope=`${user}:${company}`;
+ return <PendingSignaturesDirectory key={scope} scope={scope}/>;
+}
+function PendingSignaturesDirectory({scope}:{scope:string}) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [perPage, setPerPage] = useState(10);
@@ -147,7 +152,7 @@ export default function PendingSignaturesPage() {
   const [viewTarget, setViewTarget] = useState<DmsEsignSignatory | null>(null);
   const [declineTarget, setDeclineTarget] = useState<DmsEsignSignatory | null>(null);
   const { data: signatories = [], isPending, isError, error, isFetching, refetch } = useQuery({
-    queryKey: ["dms", "pending-signatures"],
+    queryKey: ["dms", "pending-signatures", scope],
     queryFn: ({ signal }) => getPendingSignatures(signal),
     staleTime: 15_000,
     refetchInterval: 30_000,

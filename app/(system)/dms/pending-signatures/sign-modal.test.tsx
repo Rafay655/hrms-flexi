@@ -1,60 +1,27 @@
-import { act, createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { api } from '@/lib/api';
-import { SignModal } from './sign-modal';
-import type { DmsEsignSignatory } from '@/types/dms';
-vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), post: vi.fn() } }));
-vi.mock('@/lib/error-toast', () => ({ showApiError: vi.fn() }));
-let root: Root, container: HTMLDivElement, client: QueryClient;
-const signed = vi.fn();
-beforeEach(() => {
- vi.resetAllMocks(); vi.useFakeTimers();
- (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
- container = document.createElement('div'); document.body.append(container); root = createRoot(container);
- client = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
-});
-afterEach(async () => { await act(async () => root.unmount()); client.clear(); container.remove(); vi.useRealTimers(); });
-async function render(status = 'notified', expiry = new Date(Date.now() + 600000).toISOString()) {
- const signatory = { uuid: 'signer', signature_request_uuid: 'request', status, name: 'Ahmed', email: 'a@example.com', otp_expires_at: expiry } as DmsEsignSignatory;
- await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(SignModal, { signatory, open: true, onSigned: signed, onOpenChange: vi.fn() }))));
-}
-async function click(text: string) {
- await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === text)!.click());
- await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-}
-async function code(value: string) {
- await act(async () => {
- const input = document.querySelector('#signature-otp') as HTMLInputElement;
- Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
- input.dispatchEvent(new Event('input', { bubbles: true }));
- });
-}
-it('does not send OTP on open and prevents waiting signers from requesting one', async () => {
- await render('pending');
- expect(api.post).not.toHaveBeenCalled();
- expect((document.querySelector('#signature-otp') as HTMLInputElement).disabled).toBe(true);
- await click('Resend OTP'); expect(api.post).not.toHaveBeenCalled();
-});
-it('verifies with both UUIDs and refreshes both modules on success', async () => {
- vi.mocked(api.post).mockResolvedValue({ data: { data: { status: 'signed' } } });
- const invalidate = vi.spyOn(client, 'invalidateQueries');
- await render(); await code('123456'); await click('Sign document');
- expect(api.post).toHaveBeenCalledWith('/dms/signature-requests/request/signatories/signer/verify', { otp: '123456' });
- expect(signed).toHaveBeenCalledOnce();
- expect(invalidate).toHaveBeenCalledWith({ queryKey: ['letter-forge', 'letters'] });
-});
-it('keeps failed signing open and enables explicit resend', async () => {
- vi.mocked(api.post).mockRejectedValueOnce({ response: { status: 429 } }).mockResolvedValue({ data: { data: null } });
- await render(); await code('123456'); await click('Sign document');
- expect(signed).not.toHaveBeenCalled(); expect(document.body.textContent).toContain('Too many attempts');
- await click('Resend OTP');
- expect(api.post).toHaveBeenLastCalledWith('/dms/signature-requests/request/signatories/signer/resend-otp');
- expect(document.body.textContent).toContain('Resend in');
-});
-it('prevents verification of an expired code', async () => {
- await render('notified', new Date(Date.now() - 1000).toISOString());
- expect((document.querySelector('#signature-otp') as HTMLInputElement).disabled).toBe(true);
- expect(document.body.textContent).toContain('Code expired'); expect(api.post).not.toHaveBeenCalled();
-});
+import React from 'react';
+import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {api} from '@/lib/api';
+import {SignModal} from './sign-modal';
+import type {DmsEsignSignatory} from '@/types/dms';
+vi.mock('@/lib/api',()=>({api:{get:vi.fn(),post:vi.fn()}}));
+vi.mock('@/store/hooks',()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{user:{id:'user'},company:{id:'company'}}})}));
+vi.mock('@/components/dms-signature-images',()=>({SignatureImages:({onChange,disabled}:{onChange:(uuid:string)=>void;disabled:boolean})=><button disabled={disabled} onClick={()=>onChange('active-image')}>Use saved signature</button>}));
+const signed=vi.fn();const close=vi.fn();let client:QueryClient;
+const base={uuid:'signer',signature_request_uuid:'request',status:'notified',name:'Ahmed',email:'a@example.com',otp_expires_at:new Date(Date.now()+600000).toISOString(),document:{uuid:'document',title:'Employment contract',document_type:null},sign_order:1,is_parallel:false,total_signatories:2} as DmsEsignSignatory;
+beforeEach(()=>{vi.resetAllMocks();vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:vi.fn(()=> 'blob:private-document'),revokeObjectURL:vi.fn()}));vi.mocked(api.get).mockResolvedValue({data:new Blob(['document'],{type:'application/pdf'})});client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});});
+afterEach(()=>{cleanup();client.clear();vi.unstubAllGlobals();});
+function mount(value:Partial<DmsEsignSignatory>={}){return render(<QueryClientProvider client={client}><SignModal signatory={{...base,...value}} open onSigned={signed} onOpenChange={close}/></QueryClientProvider>);}
+async function review(){await waitFor(()=>expect(screen.getByRole('checkbox')).not.toBeDisabled());fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(screen.getByRole('button',{name:'Continue'}));await screen.findByLabelText('Six-digit signing code');}
+async function enter(){fireEvent.change(screen.getByLabelText('Six-digit signing code'),{target:{value:'123456'}});fireEvent.click(screen.getByRole('button',{name:'Sign document'}));}
+it('requires document review and never sends OTP automatically',async()=>{mount();await waitFor(()=>expect(screen.getByRole('checkbox')).not.toBeDisabled());expect(api.post).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Continue'}));expect(screen.getByRole('alert')).toHaveTextContent('Confirm that you reviewed');expect(screen.queryByLabelText('Six-digit signing code')).not.toBeInTheDocument();await review();expect(api.post).not.toHaveBeenCalled();});
+it('keeps waiting and completed signers read-only',async()=>{mount({status:'pending'});await waitFor(()=>expect(screen.getByRole('checkbox')).not.toBeDisabled());expect(screen.getByRole('button',{name:'Waiting for your turn'})).toBeDisabled();expect(screen.queryByRole('button',{name:'Resend OTP'})).not.toBeInTheDocument();expect(api.post).not.toHaveBeenCalled();});
+it('verifies both UUIDs and optional active image, shows success and closes only after Done',async()=>{vi.mocked(api.post).mockResolvedValue({data:{success:true,data:{...base,status:'signed'}}});const invalidate=vi.spyOn(client,'invalidateQueries');mount();await review();fireEvent.click(screen.getByRole('button',{name:'Use saved signature'}));await enter();await screen.findByText('Signature recorded');expect(api.post).toHaveBeenCalledWith('/dms/signature-requests/request/signatories/signer/verify',{otp:'123456',signature_image_uuid:'active-image'});expect(invalidate).toHaveBeenCalledWith({queryKey:['letter-forge','letters']});expect(signed).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Done'}));expect(signed).toHaveBeenCalledOnce();expect(close).toHaveBeenCalledWith(false);});
+it('blocks expired codes and clears the old expiry when an explicit resend succeeds',async()=>{vi.mocked(api.post).mockResolvedValue({data:{success:true,data:null}});mount({otp_expires_at:new Date(Date.now()-1000).toISOString()});await review();expect(screen.getByLabelText('Six-digit signing code')).toBeDisabled();expect(screen.getByText('Code expired. Request a new code.')).toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Resend OTP'}));await screen.findByText(/A new signing code has been sent/);expect(screen.getByLabelText('Six-digit signing code')).not.toBeDisabled();expect(screen.queryByText('Code expired. Request a new code.')).not.toBeInTheDocument();expect(screen.getByRole('button',{name:/Resend in/})).toBeDisabled();expect(api.post).toHaveBeenCalledTimes(1);});
+it('keeps failed signing open and prevents blind retry after a stale request',async()=>{vi.mocked(api.post).mockRejectedValue({response:{status:409,data:{error:{message:'This request changed.'}}}});mount();await review();await enter();await screen.findByText('This request has changed. Close and refresh the list before trying again.');expect(signed).not.toHaveBeenCalled();expect(screen.getByRole('button',{name:'Sign document'})).toBeDisabled();expect(screen.getByRole('dialog')).toBeInTheDocument();});
+it('does not sign when preview fails or document reference is missing',async()=>{vi.mocked(api.get).mockRejectedValue({response:{status:403,data:{message:'Preview denied.'}}});mount();await screen.findByText('Preview denied.');expect(screen.getByRole('button',{name:'Continue'})).toBeDisabled();expect(api.post).not.toHaveBeenCalled();});
+it('does not treat an unconfirmed server response as a signature success',async()=>{vi.mocked(api.post).mockResolvedValue({data:{success:true,data:null}});mount();await review();await enter();await screen.findByText(/server did not confirm a signed document/);expect(signed).not.toHaveBeenCalled();expect(screen.queryByText('Signature recorded')).not.toBeInTheDocument();});
+
+it('blocks repeated verification attempts when the server rate-limits signing',async()=>{vi.mocked(api.post).mockRejectedValue({response:{status:429,headers:{'retry-after':'60'},data:{error:{message:'Slow down.'}}}});mount();await review();await enter();await screen.findByText('Too many attempts. Request a new code when available before trying again.');expect(screen.getByLabelText('Six-digit signing code')).toBeDisabled();expect(screen.getByRole('button',{name:/Resend in/})).toBeDisabled();expect(api.post).toHaveBeenCalledTimes(1);expect(signed).not.toHaveBeenCalled();});
+it('leaves terminal requests read-only',async()=>{mount({status:'signed'});await screen.findByText(/request is already signed/);expect(screen.getByRole('button',{name:'Signing unavailable'})).toBeDisabled();expect(screen.getByRole('checkbox')).toBeDisabled();expect(api.post).not.toHaveBeenCalled();});
