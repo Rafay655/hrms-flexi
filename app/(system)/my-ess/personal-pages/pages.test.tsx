@@ -1,0 +1,12 @@
+import React from 'react';
+import {it,expect,afterEach} from 'vitest';
+import {render,screen,fireEvent,within,cleanup} from '@testing-library/react';
+import {EssPayslipPage} from './payslip';
+import {EssDocumentsPage} from './documents';
+import {EssAssetsPage} from './assets';
+import {EssTicketsPage} from './tickets';
+afterEach(cleanup);
+it('keeps payslip amounts private until explicitly revealed',()=>{render(<EssPayslipPage/>);expect(screen.queryByText(/129,000/)).not.toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'Show amounts'}));expect(screen.getAllByText(/129,000/).length).toBeGreaterThan(0);fireEvent.click(screen.getByRole('button',{name:'Hide amounts'}));expect(screen.queryByText(/129,000/)).not.toBeInTheDocument();});
+it('validates document requests inline without closing the form',()=>{render(<EssDocumentsPage/>);fireEvent.click(screen.getByRole('button',{name:'Request a document'}));fireEvent.click(screen.getByRole('button',{name:'Submit request'}));expect(screen.getByRole('dialog')).toBeInTheDocument();expect(screen.getByLabelText('Document name')).toHaveAttribute('aria-invalid','true');fireEvent.change(screen.getByLabelText('Document name'),{target:{value:'Employment verification'}});fireEvent.change(screen.getByLabelText('Document purpose'),{target:{value:'Required for my sample rental application.'}});fireEvent.click(screen.getByRole('button',{name:'Submit request'}));expect(screen.getByRole('dialog')).toHaveTextContent('Your sample document request has been added.');fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button',{name:'Close'})[0]);expect(screen.getByText('Employment verification')).toBeInTheDocument();});
+it('shows employee asset records and filters searches locally',()=>{render(<EssAssetsPage/>);fireEvent.change(screen.getByPlaceholderText('Search my assets…'),{target:{value:'ThinkPad'}});expect(screen.getByText('Lenovo ThinkPad T14')).toBeInTheDocument();expect(screen.queryByText('Dell 24-inch monitor')).not.toBeInTheDocument();});
+it('keeps a new ticket form open with field errors',()=>{render(<EssTicketsPage/>);fireEvent.click(screen.getByRole('button',{name:'Raise a ticket'}));fireEvent.click(screen.getByRole('button',{name:'Create ticket'}));expect(screen.getByLabelText('Ticket subject')).toHaveAttribute('aria-invalid','true');expect(screen.getByLabelText('Ticket description')).toHaveAttribute('aria-invalid','true');expect(screen.getByRole('dialog')).toHaveTextContent('Choose a support category.');});

@@ -182,6 +182,8 @@ export const Sidebar: React.FC<{ collapsed?: boolean }> = ({ collapsed = false }
           const open = isDropdownOpen(item.id);
           const active = isItemActive(item.path) || isSubItemActive(item);
 
+          if (item.disabled) return <span key={item.id} role="link" aria-label={item.label} aria-disabled="true" title={`${item.label} — currently unavailable`} className={`flex min-h-10 cursor-not-allowed items-center text-indigo-200/30 ${collapsed ? "justify-center" : "gap-2.5 px-3 py-2 text-[12px]"}`}><Lucide icon={item.icon as React.ComponentProps<typeof Lucide>["icon"]} className="h-4 w-4 shrink-0" />{!collapsed && <span className="truncate">{item.label}</span>}</span>;
+
           if (collapsed) {
             const icon = <Lucide icon={item.icon as React.ComponentProps<typeof Lucide>["icon"]} className="h-4 w-4 shrink-0" />;
             const iconClass = `flex h-10 w-full items-center justify-center rounded-none border transition-all duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-indigo-200 ${active ? "border-transparent bg-white/[0.08] text-indigo-100" : "border-transparent text-indigo-100/60 hover:border-white/10 hover:bg-white/[0.07] hover:text-white"}`;
