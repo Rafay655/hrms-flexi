@@ -81,8 +81,8 @@ export const notifyProService = {
     page?: number;
     per_page?: number;
     category?: string;
-  }): Promise<InboxResponse> => {
-    const { data } = await api.get(`${BASE}/inbox`, { params });
+  }, signal?: AbortSignal): Promise<InboxResponse> => {
+    const { data } = await api.get(`${BASE}/inbox`, { params, signal });
     // Backend envelope is { success, data: [...], meta: {...} } — meta is a SIBLING
     // of data (not nested), so reconstruct the InboxResponse the page consumes.
     return { data: data.data, meta: data.meta } as InboxResponse;
@@ -159,12 +159,12 @@ export const notifyProService = {
    * Requires `view-notification-log` permission.
    * Backend applies PII masking before returning recipient_address.
    */
-  getDeliveryLog: async (params: DeliveryLogParams = {}): Promise<DeliveryLogResponse> => {
+  getDeliveryLog: async (params: DeliveryLogParams = {}, signal?: AbortSignal): Promise<DeliveryLogResponse> => {
     // Strip empty-string filter values so the API doesn't receive ?status=&channel=
     const cleaned = Object.fromEntries(
       Object.entries(params).filter(([, v]) => v !== "" && v !== undefined),
     );
-    const { data } = await api.get(`${BASE}/delivery-log`, { params: cleaned });
+    const { data } = await api.get(`${BASE}/delivery-log`, { params: cleaned, signal });
     return {
       data: data.data as DeliveryLogResponse["data"],
       meta: data.meta as DeliveryLogResponse["meta"],

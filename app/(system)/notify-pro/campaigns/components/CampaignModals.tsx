@@ -1,11 +1,12 @@
 // components/CampaignModals.tsx
+import {parseApiError} from "@/lib/api-error";
+import {AppLoader} from "@/components/ui/app-loader";
 import React, { useEffect, useState } from "react";
 import { format } from "date-fns";
 import toast from "react-hot-toast";
 import {
   AlertCircle,
   Eye,
-  Loader2,
   Megaphone,
   Plus,
   X,
@@ -84,15 +85,15 @@ const SectionCard: React.FC<{
   action?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ icon: Icon, title, subtitle, action, children }) => (
-  <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+  <div className="rounded-sm border border-border/80 bg-background p-5 shadow-sm">
     <div className="mb-4 flex items-start justify-between gap-3">
       <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E1B4B]/8 text-[#1E1B4B]">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/8 text-primary">
           <Icon className="h-4 w-4" aria-hidden="true" />
         </div>
         <div>
-          <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+          {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
         </div>
       </div>
       {action}
@@ -123,16 +124,16 @@ const SlideEditor: React.FC<SlideEditorProps> = ({
   const inputId = `slide-${slide.id}-image`;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <div className="rounded-xl border border-border bg-muted/60 p-4">
       <div className="mb-3 flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1E1B4B]/8 px-2.5 py-1 text-xs font-semibold text-[#1E1B4B]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/8 px-2.5 py-1 text-xs font-semibold text-primary">
           Slide {index + 1}
         </span>
         <button
           type="button"
           onClick={() => onRemove(index)}
           disabled={total <= MIN_SLIDES}
-          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+          className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-red-50 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
           aria-label={`Remove slide ${index + 1}`}
         >
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -143,7 +144,7 @@ const SlideEditor: React.FC<SlideEditorProps> = ({
         <div className="flex shrink-0 items-start gap-3">
           <label
             htmlFor={inputId}
-            className="flex h-20 w-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-200 bg-white text-slate-400 transition-colors hover:border-[#1E1B4B]/40 hover:bg-[#1E1B4B]/5 hover:text-[#1E1B4B]"
+            className="flex h-20 w-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-border bg-background text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
           >
             <UploadCloud className="h-4 w-4" aria-hidden="true" />
             <span className="text-[10px] font-medium">Upload</span>
@@ -160,12 +161,12 @@ const SlideEditor: React.FC<SlideEditorProps> = ({
               <img
                 src={slide.imagePreview}
                 alt={`Slide ${index + 1} preview`}
-                className="h-20 w-28 rounded-lg border border-slate-200 object-cover"
+                className="h-20 w-28 rounded-lg border border-border object-cover"
               />
               <button
                 type="button"
                 onClick={() => onImageChange(index, null)}
-                className="absolute -right-1.5 -top-1.5 rounded-full bg-white p-0.5 text-slate-500 shadow-md ring-1 ring-slate-200 hover:text-red-600"
+                className="absolute -right-1.5 -top-1.5 rounded-full bg-background p-0.5 text-muted-foreground shadow-md ring-1 ring-slate-200 hover:text-destructive"
                 aria-label="Remove slide image"
               >
                 <X className="h-3 w-3" />
@@ -180,27 +181,27 @@ const SlideEditor: React.FC<SlideEditorProps> = ({
               value={slide.title}
               onChange={(e) => onChange(index, { title: e.target.value })}
               placeholder="Slide title"
-              className={cn(inputClass, "bg-white")}
+              className={cn(inputClass, "bg-background")}
             />
             <Input
               value={slide.cta_text}
               onChange={(e) => onChange(index, { cta_text: e.target.value })}
               placeholder="CTA text (e.g. Take Survey)"
-              className={cn(inputClass, "bg-white")}
+              className={cn(inputClass, "bg-background")}
             />
           </div>
           <Textarea
             value={slide.description}
             onChange={(e) => onChange(index, { description: e.target.value })}
             placeholder="Slide description"
-            className={cn(inputClass, "min-h-[60px] bg-white")}
+            className={cn(inputClass, "min-h-[60px] bg-background")}
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               value={slide.deep_link}
               onChange={(e) => onChange(index, { deep_link: e.target.value })}
               placeholder="/deep/link/path"
-              className={cn(inputClass, "bg-white")}
+              className={cn(inputClass, "bg-background")}
             />
             <Input
               type="number"
@@ -209,7 +210,7 @@ const SlideEditor: React.FC<SlideEditorProps> = ({
               value={slide.display_duration_seconds}
               onChange={(e) => onChange(index, { display_duration_seconds: e.target.value })}
               placeholder="Duration (sec)"
-              className={cn(inputClass, "bg-white")}
+              className={cn(inputClass, "bg-background")}
             />
           </div>
         </div>
@@ -224,8 +225,8 @@ export const DetailLoading: React.FC<{ label?: string }> = ({
   label = "Loading campaign…",
 }) => (
   <div className="flex flex-1 flex-col items-center justify-center gap-3 py-24">
-    <Loader2 className="h-6 w-6 animate-spin text-[#1E1B4B]" aria-hidden="true" />
-    <p className="text-sm text-slate-500">{label}</p>
+    <AppLoader variant="inline" label="" className="text-inherit"/>
+    <p className="text-sm text-muted-foreground">{label}</p>
   </div>
 );
 
@@ -276,6 +277,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
       if (!campaignDetail) return;
       const rawSlides = campaignDetail.slides;
 
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Initialize the draft from the selected server record.
       setForm({
         type: campaignDetail.type,
         title: campaignDetail.title ?? "",
@@ -313,6 +315,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
       setImagePreview(campaignDetail.image_url ?? null);
       setImageFile(null);
     } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Initialize the draft from the selected server record.
       setForm({ ...EMPTY_FORM, slides: [] });
       setImagePreview(null);
       setImageFile(null);
@@ -428,66 +431,31 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
       }
     }
 
-    if (isEdit) {
-      toast.promise(
-        new Promise((resolve, reject) => {
-          updateMutate(
-            { uuid: editUuid!, formData },
-            {
-              onSuccess: (res) => {
-                onSaved();
-                resolve(res);
-              },
-              onError: reject,
-            }
-          );
-        }),
-        {
-          loading: "Saving campaign…",
-          success: "Campaign updated.",
-          error: "Failed to update campaign.",
-        }
-      );
-    } else {
-      toast.promise(
-        new Promise((resolve, reject) => {
-          createMutate(formData, {
-            onSuccess: (res) => {
-              onSaved();
-              resolve(res);
-            },
-            onError: reject,
-          });
-        }),
-        {
-          loading: "Creating campaign…",
-          success: "Campaign created.",
-          error: "Failed to create campaign.",
-        }
-      );
-    }
+    const options={onSuccess:()=>{toast.success(isEdit?'Campaign updated.':'Campaign created.');onSaved();},onError:(error:unknown)=>setValidationError(parseApiError(error).message)};
+    if(isEdit)updateMutate({uuid:editUuid!,formData},options);else createMutate(formData,options);
+
   };
 
-  const nowDatetimeLocal = new Date(Date.now() + 60_000).toISOString().slice(0, 16);
+  const [nowDatetimeLocal] = useState(()=>new Date(Date.now() + 60_000).toISOString().slice(0, 16));
   const showLoadingState = isEdit && isDetailLoading;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => {if(!o&&!isSaving)onClose();}}>
       <DialogContent
-        className="flex max-h-[90vh] w-full flex-col gap-0 overflow-hidden rounded-3xl border-none p-0 shadow-2xl sm:max-w-3xl"
+        onEscapeKeyDown={event=>{if(isSaving)event.preventDefault();}} onInteractOutside={event=>{if(isSaving)event.preventDefault();}} className="flex max-h-[90dvh] w-full flex-col gap-0 overflow-hidden rounded-sm border border-border bg-background p-0 font-sidebar shadow-sm sm:max-w-3xl data-[state=open]:animate-none data-[state=closed]:animate-none [&_input]:rounded-none [&_textarea]:rounded-none [&_button:not([role=switch])]:rounded-none"
         showCloseButton={false}
       >
-        <DialogHeader className="border-b border-slate-100 bg-white px-6 py-5">
+        <DialogHeader className="border-b border-border bg-background px-6 py-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E1B4B] to-[#3730a3] text-white shadow-sm">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-800 to-brand-700 text-primary-foreground shadow-sm">
                 <Megaphone className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
-                <DialogTitle className="text-base font-semibold text-slate-900">
+                <DialogTitle className="text-base font-semibold text-foreground">
                   {isEdit ? "Edit Campaign" : "New Campaign"}
                 </DialogTitle>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {isEdit ? "Update the details below" : "Set up content, audience and schedule"}
                 </p>
               </div>
@@ -495,7 +463,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+              className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               aria-label="Close"
             >
               <X className="h-4 w-4" />
@@ -503,13 +471,13 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
           </div>
         </DialogHeader>
 
-        <div className="flex flex-1 flex-col overflow-y-auto bg-slate-50/60 px-6 py-6">
+        <div className="flex flex-1 flex-col overflow-y-auto bg-muted/60 px-6 py-6">
           {showLoadingState ? (
             <DetailLoading />
           ) : (
             <div className="space-y-5">
               {validationError && (
-                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-destructive">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   {validationError}
                 </div>
@@ -530,8 +498,8 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                         className={cn(
                           "flex flex-col items-center gap-1.5 rounded-xl border px-3 py-3 text-center transition-all",
                           selected
-                            ? "border-[#1E1B4B] bg-[#1E1B4B]/5 text-[#1E1B4B] ring-1 ring-[#1E1B4B]/20"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                            ? "border-primary bg-primary/5 text-primary ring-1 ring-ring/20"
+                            : "border-border bg-background text-foreground hover:border-border hover:bg-muted"
                         )}
                       >
                         <Icon className="h-4 w-4" aria-hidden="true" />
@@ -580,7 +548,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                   title="Slides"
                   subtitle="Add up to 5 slides for the carousel"
                   action={
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">
+                    <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
                       {form.slides.length} / {MAX_SLIDES}
                     </span>
                   }
@@ -602,7 +570,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                     type="button"
                     onClick={addSlide}
                     disabled={form.slides.length >= MAX_SLIDES}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 py-3 text-sm font-medium text-slate-500 transition-colors hover:border-[#1E1B4B]/40 hover:bg-[#1E1B4B]/5 hover:text-[#1E1B4B] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-slate-200 disabled:hover:bg-transparent disabled:hover:text-slate-500"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border py-3 text-sm font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     Add Slide
@@ -613,7 +581,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                   <div className="flex items-center gap-4">
                     <label
                       htmlFor="campaign-image"
-                      className="flex h-24 w-36 shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50 text-slate-400 transition-colors hover:border-[#1E1B4B]/40 hover:bg-[#1E1B4B]/5 hover:text-[#1E1B4B]"
+                      className="flex h-24 w-36 shrink-0 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border bg-muted text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
                     >
                       <UploadCloud className="h-5 w-5" aria-hidden="true" />
                       <span className="text-[11px] font-medium">Upload image</span>
@@ -630,7 +598,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                         <img
                           src={imagePreview}
                           alt="Preview"
-                          className="h-24 w-36 rounded-xl border border-slate-200 object-cover"
+                          className="h-24 w-36 rounded-xl border border-border object-cover"
                         />
                         <button
                           type="button"
@@ -639,7 +607,7 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                             setImageFile(null);
                             setImagePreview(null);
                           }}
-                          className="absolute -right-2 -top-2 rounded-full bg-white p-1 text-slate-500 shadow-md ring-1 ring-slate-200 hover:text-red-600"
+                          className="absolute -right-2 -top-2 rounded-full bg-background p-1 text-muted-foreground shadow-md ring-1 ring-slate-200 hover:text-destructive"
                           aria-label="Remove image"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -812,13 +780,13 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
               {/* Visibility */}
               <SectionCard icon={Eye} title="Visibility" subtitle="Save as draft or publish now">
                 <div>
-                  <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  <div className="inline-flex rounded-xl bg-muted p-1">
                     <button
                       type="button"
                       onClick={() => set("is_draft", true)}
                       className={cn(
                         "rounded-lg px-4 py-2 text-sm font-medium transition-all",
-                        form.is_draft ? "bg-white text-[#1E1B4B] shadow-sm" : "text-slate-500 hover:text-slate-700"
+                        form.is_draft ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"
                       )}
                     >
                       Draft
@@ -828,13 +796,13 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
                       onClick={() => set("is_draft", false)}
                       className={cn(
                         "rounded-lg px-4 py-2 text-sm font-medium transition-all",
-                        !form.is_draft ? "bg-white text-[#1E1B4B] shadow-sm" : "text-slate-500 hover:text-slate-700"
+                        !form.is_draft ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"
                       )}
                     >
                       Publish
                     </button>
                   </div>
-                  <p className="mt-2 text-xs text-slate-500">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     {form.is_draft ? "Saved privately until you publish it." : "Goes live immediately once saved."}
                   </p>
                 </div>
@@ -843,19 +811,19 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
           )}
         </div>
 
-        <DialogFooter className="gap-2 border-t border-slate-100 bg-white px-6 py-4 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="rounded-xl border-slate-200">
+        <DialogFooter className="gap-2 border-t border-border bg-background px-6 py-4 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="rounded-xl border-border">
             Cancel
           </Button>
           <Button
             type="button"
             onClick={handleSave}
             disabled={isSaving || showLoadingState}
-            className="rounded-xl bg-gradient-to-r from-[#1E1B4B] to-[#2d2a6e] text-white shadow-md transition-shadow hover:shadow-lg hover:from-[#2d2a6e] hover:to-[#1E1B4B]"
+            className="rounded-xl bg-gradient-to-r from-[#1E1B4B] to-[#2d2a6e] text-primary-foreground shadow-md transition-shadow hover:shadow-lg hover:from-[#2d2a6e] hover:to-[#1E1B4B]"
           >
             {isSaving ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                <AppLoader variant="inline" label="" className="text-inherit"/>
                 Saving…
               </>
             ) : form.is_draft ? (
@@ -887,9 +855,9 @@ export const ViewCampaignDialog: React.FC<ViewCampaignDialogProps> = ({ uuid, on
 
   return (
     <Dialog open={!!uuid} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] w-full overflow-y-auto rounded-3xl border-none p-0 shadow-2xl sm:max-w-2xl" showCloseButton={false}>
-        <DialogHeader className="border-b border-slate-100 px-6 py-4">
-          <DialogTitle className="text-base font-semibold text-[#1E1B4B]">Campaign Details</DialogTitle>
+      <DialogContent className="max-h-[90dvh] w-full overflow-y-auto rounded-sm border border-border bg-background p-0 font-sidebar shadow-sm sm:max-w-2xl data-[state=open]:animate-none data-[state=closed]:animate-none" showCloseButton={false}>
+        <DialogHeader className="border-b border-border px-6 py-4">
+          <DialogTitle className="text-base font-semibold text-primary">Campaign Details</DialogTitle>
         </DialogHeader>
 
         {isLoading || !campaign ? (
@@ -904,7 +872,7 @@ export const ViewCampaignDialog: React.FC<ViewCampaignDialogProps> = ({ uuid, on
                 className={cn(
                   "border text-xs font-medium",
                   campaign.is_draft
-                    ? "bg-slate-100 text-slate-600 border-slate-200"
+                    ? "bg-muted text-foreground border-border"
                     : campaign.is_active
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : "bg-gray-100 text-gray-500 border-gray-200"
@@ -916,12 +884,12 @@ export const ViewCampaignDialog: React.FC<ViewCampaignDialogProps> = ({ uuid, on
 
             {campaign.title && (
               <div>
-                <h3 className="text-lg font-semibold text-[#1E1B4B]">{campaign.title}</h3>
+                <h3 className="text-lg font-semibold text-primary">{campaign.title}</h3>
               </div>
             )}
 
             {campaign.type !== "carousel" && campaign.image_url && (
-              <div className="overflow-hidden rounded-lg border border-slate-200">
+              <div className="overflow-hidden rounded-lg border border-border">
                 <img
                   src={campaign.image_url}
                   alt={campaign.image_alt_text || campaign.title || "Campaign"}
@@ -931,24 +899,24 @@ export const ViewCampaignDialog: React.FC<ViewCampaignDialogProps> = ({ uuid, on
             )}
 
             {campaign.type !== "carousel" && campaign.description && (
-              <div className="prose prose-slate max-w-none text-sm text-slate-700 whitespace-pre-wrap">
+              <div className="prose prose-slate max-w-none text-sm text-foreground whitespace-pre-wrap">
                 {campaign.description}
               </div>
             )}
 
             {campaign.type === "carousel" && slides.length > 0 && (
               <div>
-                <h4 className="mb-2 text-sm font-medium text-slate-700">Slides ({slides.length})</h4>
+                <h4 className="mb-2 text-sm font-medium text-foreground">Slides ({slides.length})</h4>
                 <div className="space-y-3">
                   {slides.map((s) => (
-                    <div key={s.id} className="flex gap-3 rounded-xl border border-slate-200 p-3">
+                    <div key={s.id} className="flex gap-3 rounded-xl border border-border p-3">
                       {s.image_url && (
                         <img src={s.image_url} alt={s.title} className="h-16 w-24 shrink-0 rounded-lg object-cover" />
                       )}
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[#1E1B4B]">{s.title}</p>
+                        <p className="truncate text-sm font-semibold text-primary">{s.title}</p>
                         {s.description && (
-                          <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{s.description}</p>
+                          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{s.description}</p>
                         )}
                         {s.cta_text && (
                           <p className="mt-1 text-xs font-medium text-indigo-600">{s.cta_text}</p>
@@ -962,62 +930,62 @@ export const ViewCampaignDialog: React.FC<ViewCampaignDialogProps> = ({ uuid, on
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <h4 className="mb-1 text-xs font-medium text-slate-500">Start At</h4>
-                <p className="text-sm text-slate-700">{format(new Date(campaign.start_at), "MMM d, yyyy · h:mm a")}</p>
+                <h4 className="mb-1 text-xs font-medium text-muted-foreground">Start At</h4>
+                <p className="text-sm text-foreground">{format(new Date(campaign.start_at), "MMM d, yyyy · h:mm a")}</p>
               </div>
               <div>
-                <h4 className="mb-1 text-xs font-medium text-slate-500">End At</h4>
-                <p className="text-sm text-slate-700">{format(new Date(campaign.end_at), "MMM d, yyyy · h:mm a")}</p>
+                <h4 className="mb-1 text-xs font-medium text-muted-foreground">End At</h4>
+                <p className="text-sm text-foreground">{format(new Date(campaign.end_at), "MMM d, yyyy · h:mm a")}</p>
               </div>
               {campaign.frequency && (
                 <div>
-                  <h4 className="mb-1 text-xs font-medium text-slate-500">Frequency</h4>
-                  <p className="text-sm text-slate-700">{campaign.frequency}</p>
+                  <h4 className="mb-1 text-xs font-medium text-muted-foreground">Frequency</h4>
+                  <p className="text-sm text-foreground">{campaign.frequency}</p>
                 </div>
               )}
               {campaign.cooldown_hours !== null && (
                 <div>
-                  <h4 className="mb-1 text-xs font-medium text-slate-500">Cooldown Hours</h4>
-                  <p className="text-sm text-slate-700">{campaign.cooldown_hours}</p>
+                  <h4 className="mb-1 text-xs font-medium text-muted-foreground">Cooldown Hours</h4>
+                  <p className="text-sm text-foreground">{campaign.cooldown_hours}</p>
                 </div>
               )}
               {campaign.priority !== null && (
                 <div>
-                  <h4 className="mb-1 text-xs font-medium text-slate-500">Priority</h4>
-                  <p className="text-sm text-slate-700">{campaign.priority}</p>
+                  <h4 className="mb-1 text-xs font-medium text-muted-foreground">Priority</h4>
+                  <p className="text-sm text-foreground">{campaign.priority}</p>
                 </div>
               )}
               {campaign.type !== "carousel" && campaign.display_duration_seconds !== null && (
                 <div>
-                  <h4 className="mb-1 text-xs font-medium text-slate-500">Display Duration</h4>
-                  <p className="text-sm text-slate-700">{campaign.display_duration_seconds} sec</p>
+                  <h4 className="mb-1 text-xs font-medium text-muted-foreground">Display Duration</h4>
+                  <p className="text-sm text-foreground">{campaign.display_duration_seconds} sec</p>
                 </div>
               )}
             </div>
 
             <div>
-              <h4 className="mb-2 text-sm font-medium text-slate-700">Target Roles</h4>
+              <h4 className="mb-2 text-sm font-medium text-foreground">Target Roles</h4>
               {campaign.target_roles && campaign.target_roles.length > 0 ? (
-                <p className="text-sm text-slate-600">{campaign.target_roles.join(", ")}</p>
+                <p className="text-sm text-foreground">{campaign.target_roles.join(", ")}</p>
               ) : (
-                <p className="text-sm text-slate-600">All roles</p>
+                <p className="text-sm text-foreground">All roles</p>
               )}
             </div>
 
         <div>
-  <h4 className="mb-2 text-sm font-medium text-slate-700">Target Departments</h4>
+  <h4 className="mb-2 text-sm font-medium text-foreground">Target Departments</h4>
   {campaign.target_departments_data && campaign.target_departments_data.length > 0 ? (
-    <p className="text-sm text-slate-600">
+    <p className="text-sm text-foreground">
       {campaign.target_departments_data.map((d) => d.name).join(", ")}
     </p>
   ) : (
-    <p className="text-sm text-slate-600">All departments</p>
+    <p className="text-sm text-foreground">All departments</p>
   )}
 </div>
           </div>
         )}
 
-        <DialogFooter className="border-t border-slate-100 px-6 py-4">
+        <DialogFooter className="border-t border-border px-6 py-4">
           <Button type="button" variant="outline" onClick={onClose}>
             Close
           </Button>
@@ -1070,7 +1038,7 @@ export const ConfirmActionDialog: React.FC<ConfirmActionDialogProps> = ({
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
-            className={type === "delete" ? "bg-red-600 text-white hover:bg-red-700" : "bg-[#1E1B4B] text-white hover:bg-[#2d2a6e]"}
+            className={type === "delete" ? "bg-red-600 text-primary-foreground hover:bg-red-700" : "bg-primary text-primary-foreground hover:bg-[#2d2a6e]"}
           >
             {type === "publish" ? "Publish" : type === "unpublish" ? "Unpublish" : type === "delete" ? "Delete" : "Duplicate"}
           </AlertDialogAction>

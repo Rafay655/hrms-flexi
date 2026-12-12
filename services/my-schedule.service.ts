@@ -1,6 +1,6 @@
 import { api } from '@/lib/api';
 export interface ScheduleShift { id: string; name: string; code?: string; start_time: string; end_time: string; is_night_shift?: boolean; ends_next_day?: boolean }
-export interface ScheduleLeave { id: string; leave_type: string; status: string; portion: string; day_fraction: number; start_time: string | null; end_time: string | null }
+export interface ScheduleLeave { id: string; leave_type: string; status: string; portion: string; day_fraction: number; duration_minutes?: number | null; start_time: string | null; end_time: string | null }
 export interface ScheduleDay {
   date: string; day_type: 'working' | 'weekly_off' | 'holiday' | 'unassigned';
   roster_id: string | null; shift: ScheduleShift | null;

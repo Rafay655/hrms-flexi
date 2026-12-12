@@ -1,0 +1,21 @@
+"use client";
+import Link from 'next/link';
+import {ArrowRight,Clock3,MapPin} from 'lucide-react';
+import type {ReactNode} from 'react';
+import type {TodayAttendance} from '@/types/attendance-timeline';
+import type {EssSnapshot} from '@/services/ess-dashboard.service';
+import {Button} from '@/components/ui/button';
+const label=(value?:string|null)=>value?value.replaceAll('_',' ').replace(/\b\w/g,char=>char.toUpperCase()):'Not recorded';
+function dateLabel(value:string,format:Intl.DateTimeFormatOptions){const date=new Date(`${value.slice(0,10)}T12:00:00Z`);return Number.isNaN(date.getTime())?value:new Intl.DateTimeFormat('en-GB',{...format,timeZone:'UTC'}).format(date);}
+function clock(value?:string|null,timeZone?:string){if(!value)return '—';if(/^\d{2}:\d{2}/.test(value))return value.slice(0,5);const date=new Date(value);return Number.isNaN(date.getTime())?'—':new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:timeZone||'Asia/Karachi'}).format(date);}
+export function AttendanceSummary({attendance,live,date,timeZone,children}:{attendance:EssSnapshot['attendance'];live?:TodayAttendance;date?:string;timeZone?:string;children:ReactNode}){
+ const minutes=live?.progress?.worked_minutes??live?.work_minutes??attendance?.worked_minutes;
+ const state=live?.punch_state??attendance?.status;
+ return <div className="flex flex-1 flex-col gap-4">
+ <div className="flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">Your workday at a glance</span><span className="inline-flex max-w-[55%] items-center gap-1.5 rounded-md border border-primary/10 bg-primary/5 px-2.5 py-1 text-[11px] font-medium text-primary"><span className="size-1.5 shrink-0 rounded-full bg-current"/>{label(state)}</span></div>
+ <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-brand-500/30 bg-brand-500/10"><div className="p-4"><p className="text-xs text-muted-foreground">Worked today</p><p className="mt-2 text-2xl font-semibold tracking-tight text-brand-900">{minutes==null?'—':`${Math.floor(minutes/60)}h ${minutes%60}m`}</p><p className="mt-1 text-[11px] text-muted-foreground">{live?.break_minutes==null?'Recorded work time':`${live.break_minutes} min break recorded`}</p></div><div className="my-4 border-l border-brand-500/30 px-4"><p className="text-xs text-muted-foreground">Check-in</p><p className="mt-2 text-xl font-semibold tracking-tight text-brand-900">{clock(live?.clock_in_at??live?.first_in,timeZone)}</p><p className="mt-1 text-[11px] text-muted-foreground">{live?.shift?`${clock(live.shift.start_time)} – ${clock(live.shift.end_time)}`:'No shift details available'}</p></div></div>
+ {!!attendance?.week?.length&&<div className="overflow-x-auto pb-1"><div className="grid min-w-[350px] grid-cols-7 gap-1.5">{attendance.week.map(day=>{const today=day.date===date;const status=day.status;return <div key={day.date} title={`${day.date} · ${label(status)}`} aria-current={today?'date':undefined} className={`flex min-h-[80px] min-w-0 flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-center ${today?'border-brand-500 bg-brand-500/30':status==='present'?'border-primary/10 bg-primary/5':'border-border bg-background'}`}><span className="text-[10px] text-muted-foreground">{dateLabel(day.date,{weekday:'short'})}</span><span className="text-xs font-semibold text-brand-900">{dateLabel(day.date,{day:'numeric',month:'short'})}</span><span className={`w-full truncate text-[9px] leading-4 ${status==='absent'||status==='out_missing'?'text-destructive':'text-muted-foreground'}`}>{status?label(status):'—'}</span></div>;})}</div></div>}
+ {(live?.shift||live?.geofence)&&<div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">{live.shift&&<span className="inline-flex items-center gap-1.5"><Clock3 className="size-3.5 text-primary"/>{live.shift.name}</span>}{live.geofence&&<span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5 text-primary"/>{live.geofence.zone_name}</span>}</div>}
+ <div className="mt-auto space-y-3 border-t border-border pt-4">{children}<Button asChild variant="ghost" className="h-9 w-full rounded-md text-xs text-primary hover:bg-primary/5"><Link href="/time-sync/punch-attendance">View attendance<ArrowRight className="size-3.5"/></Link></Button></div>
+ </div>;
+}

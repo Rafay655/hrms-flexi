@@ -4,13 +4,14 @@ import type { AnnouncementsResponse, Announcement } from "@/types/announcements"
 export const fetchAnnouncements = async (
   page: number = 1,
   search: string = "",
-  perPage: number = 10
+  perPage: number = 10,
+  signal?: AbortSignal
 ): Promise<AnnouncementsResponse> => {
   const params = new URLSearchParams();
   params.append("page", page.toString());
   if (search.trim()) params.append("search", search.trim());
   params.append("per_page", perPage.toString());
-  const response = await api.get(`/notify-pro/announcements?${params.toString()}`);
+  const response = await api.get(`/notify-pro/announcements?${params.toString()}`, {signal});
   return response.data;
 };
 

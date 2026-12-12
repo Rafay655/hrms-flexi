@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
 
 const SEGMENT_LABELS: Record<string, string> = {
+  "my-ess": "My ESS",
   "flexi-hq": "Flexi HQ",
   "table-preview": "Table Preview",
   "people-hub": "People Hub",

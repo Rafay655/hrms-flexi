@@ -38,6 +38,11 @@ export interface AuditExportStatus {
  * `page` is intentionally excluded — exports always cover all matching rows.
  */
 export interface SecurityExportParams {
+  action?: string;
+  search?: string;
+  user_id?: number;
+  device_type?: string;
+  /** Legacy aliases accepted by the backend. Prefer action/search for new callers. */
   event_type?: string;
   risk_level?: string;   // comma-joined for multi-select, e.g. "high,critical"
   ip_address?: string;
@@ -53,6 +58,8 @@ export interface SecurityExportParams {
  * Mirrors the filter bar state on the Activity Audit Log page.
  */
 export interface ActivityExportParams {
+  search?: string;
+  user_id?: string;
   module?: string;
   action?: string;
   user?: string;

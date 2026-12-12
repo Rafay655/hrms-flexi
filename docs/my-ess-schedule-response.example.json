@@ -1,0 +1,1026 @@
+{
+  "success": true,
+  "message": "Your schedule retrieved successfully.",
+  "data": {
+    "month": "2026-12",
+    "month_label": "December 2026",
+    "timezone": "Asia/Karachi",
+    "today": "2026-12-12",
+    "employee": {
+      "id": "877f0a7c-001a-4000-a000-000000000010",
+      "employee_code": "EMP-0060",
+      "name": "Example Employee"
+    },
+    "summary": {
+      "scheduled_days": 24,
+      "scheduled_minutes": 11205,
+      "weekly_off_days": 4,
+      "holiday_days": 1,
+      "unassigned_days": 1,
+      "approved_leave_days": 1.59375,
+      "pending_leave_requests": 1,
+      "pending_swap_requests": 1
+    },
+    "days": [
+      {
+        "date": "2026-12-01",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-02",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-03",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-04",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-05",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-06",
+        "day_type": "weekly_off",
+        "roster_id": null,
+        "shift": null,
+        "location": null,
+        "breaks": [],
+        "scheduled_minutes": 0,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-07",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-08",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-09",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-10",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-11",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-12",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-13",
+        "day_type": "weekly_off",
+        "roster_id": null,
+        "shift": null,
+        "location": null,
+        "breaks": [],
+        "scheduled_minutes": 0,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-14",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 0,
+        "holiday": null,
+        "leaves": [
+          {
+            "id": "877f0a7c-001a-4000-a000-000000000004",
+            "leave_type": "Annual leave",
+            "status": "approved",
+            "portion": "full_day",
+            "day_fraction": 1,
+            "start_time": null,
+            "end_time": null
+          }
+        ],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-15",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 240,
+        "holiday": null,
+        "leaves": [
+          {
+            "id": "877f0a7c-001a-4000-a000-000000000005",
+            "leave_type": "Sick leave",
+            "status": "approved",
+            "portion": "first_half",
+            "day_fraction": 0.5,
+            "start_time": null,
+            "end_time": null
+          }
+        ],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-16",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [
+          {
+            "id": "877f0a7c-001a-4000-a000-000000000006",
+            "leave_type": "Annual leave",
+            "status": "pending",
+            "portion": "full_day",
+            "day_fraction": 1,
+            "start_time": null,
+            "end_time": null
+          }
+        ],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-17",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [
+          {
+            "id": "877f0a7c-001a-4000-a000-000000000007",
+            "status": "pending_target",
+            "role": "requester",
+            "colleague": {
+              "id": "877f0a7c-001a-4000-a000-000000000008",
+              "name": "Example Colleague"
+            },
+            "proposed_shift": {
+              "id": "877f0a7c-001a-4000-a000-000000000002",
+              "name": "Night shift",
+              "code": "NIGHT",
+              "start_time": "22:00:00",
+              "end_time": "06:00:00",
+              "is_night_shift": true,
+              "ends_next_day": true
+            }
+          }
+        ],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-18",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000002",
+          "name": "Night shift",
+          "code": "NIGHT",
+          "start_time": "22:00:00",
+          "end_time": "06:00:00",
+          "is_night_shift": true,
+          "ends_next_day": true
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Night break",
+            "start_time": "02:00:00",
+            "end_time": "02:30:00",
+            "paid": false,
+            "duration_minutes": 30
+          }
+        ],
+        "scheduled_minutes": 450,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-19",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "10:00:00",
+          "end_time": "19:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "14:00:00",
+            "end_time": "15:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": {
+          "changed_at": "2026-12-11T09:00:00+05:00",
+          "changed_by": {
+            "name": "HR Operations"
+          },
+          "previous_shift": {
+            "id": "877f0a7c-001a-4000-a000-000000000001",
+            "name": "General shift",
+            "code": "GEN",
+            "start_time": "09:00:00",
+            "end_time": "18:00:00",
+            "is_night_shift": false,
+            "ends_next_day": false
+          },
+          "reason": "Updated team coverage."
+        },
+        "notes": null
+      },
+      {
+        "date": "2026-12-20",
+        "day_type": "weekly_off",
+        "roster_id": null,
+        "shift": null,
+        "location": null,
+        "breaks": [],
+        "scheduled_minutes": 0,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-21",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-22",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-23",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-24",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-25",
+        "day_type": "holiday",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [],
+        "scheduled_minutes": 0,
+        "holiday": {
+          "id": "877f0a7c-001a-4000-a000-000000000009",
+          "name": "Configured public holiday",
+          "type": "public"
+        },
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": "Illustrative company holiday; use the configured holiday calendar."
+      },
+      {
+        "date": "2026-12-26",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 435,
+        "holiday": null,
+        "leaves": [
+          {
+            "id": "877f0a7c-001a-4000-a000-000000000011",
+            "leave_type": "Personal time",
+            "status": "approved",
+            "portion": "short_leave",
+            "day_fraction": 0.09375,
+            "duration_minutes": 45,
+            "start_time": "13:00:00",
+            "end_time": "13:45:00"
+          }
+        ],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-27",
+        "day_type": "weekly_off",
+        "roster_id": null,
+        "shift": null,
+        "location": null,
+        "breaks": [],
+        "scheduled_minutes": 0,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-28",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-29",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-30",
+        "day_type": "working",
+        "roster_id": null,
+        "shift": {
+          "id": "877f0a7c-001a-4000-a000-000000000001",
+          "name": "General shift",
+          "code": "GEN",
+          "start_time": "09:00:00",
+          "end_time": "18:00:00",
+          "is_night_shift": false,
+          "ends_next_day": false
+        },
+        "location": {
+          "id": "877f0a7c-001a-4000-a000-000000000003",
+          "name": "Head office"
+        },
+        "breaks": [
+          {
+            "label": "Lunch",
+            "start_time": "13:00:00",
+            "end_time": "14:00:00",
+            "paid": false,
+            "duration_minutes": 60
+          }
+        ],
+        "scheduled_minutes": 480,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      },
+      {
+        "date": "2026-12-31",
+        "day_type": "unassigned",
+        "roster_id": null,
+        "shift": null,
+        "location": null,
+        "breaks": [],
+        "scheduled_minutes": 0,
+        "holiday": null,
+        "leaves": [],
+        "pending_swaps": [],
+        "roster_change": null,
+        "notes": null
+      }
+    ]
+  }
+}

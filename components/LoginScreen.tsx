@@ -79,12 +79,12 @@ const getUserRoles = (user: any): string[] => {
 /**
  * Post-login redirect:
  *   super_admin / admin → /flexi-hq
- *   everyone else       → /people-hub/ess-profile
+ *   everyone else       → /my-ess
  * Role names match the `name` column of the roles table.
  */
 const ADMIN_ROLES = new Set(["super_admin", "admin"]);
 const ADMIN_HOME = "/flexi-hq";
-const DEFAULT_HOME = "/people-hub/ess-profile";
+const DEFAULT_HOME = "/my-ess";
 
 const normalizeRole = (role: string) =>
   role.trim().toLowerCase().replace(/[\s-]+/g, "_");
@@ -274,9 +274,6 @@ function Footer() {
   );
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
- * Main component
- * ────────────────────────────────────────────────────────────────────────── */
 export default function LoginScreen() {
   const reducedMotion = useReducedMotion();
   const dispatch = useAppDispatch();

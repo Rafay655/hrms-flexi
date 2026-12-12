@@ -25,6 +25,20 @@ export type ModuleItem = {
 };
 
 export const modules: ModuleItem[] = [
+  {id:40,name:"My ESS",icon:"UserRound",admin:false,Menu:[
+      {id: 400100, icon: "LayoutDashboard", title: "Dashboard", pathname: "/my-ess"},
+      {id: 400102, icon: "Files", title: "My requests", pathname: "/my-ess/requests"},
+      {id: 400103, icon: "Clock3", title: "Attendance", pathname: "/my-ess/attendance"},
+      {id: 400104, icon: "CalendarDays", title: "Leave", pathname: "/my-ess/leave"},
+      {id: 400105, icon: "CalendarClock", title: "My schedule", pathname: "/my-ess/schedule"},
+      {id: 400106, icon: "Wallet", title: "My payslip", pathname: "/my-ess/payslip"},
+      {id: 400107, icon: "FileText", title: "My documents", pathname: "/my-ess/documents"},
+      {id: 400108, icon: "Package", title: "My assets", pathname: "/my-ess/assets"},
+      {id: 400109, icon: "Headphones", title: "My tickets", pathname: "/my-ess/tickets"},
+      {id: 400110, icon: "LayoutGrid", title: "My services", pathname: "/my-ess/services"},
+      {id: 400111, icon: "Sparkles", title: "Ask Flexi", pathname: "/my-ess/assistant"},
+      {id: 400112, icon: "LifeBuoy", title: "Help desk", pathname: "/my-ess/help"}
+  ]},
   {
     id: 9,
     name: "ConnectCentral",
@@ -148,7 +162,7 @@ export const modules: ModuleItem[] = [
         id: 220100,
         icon: "Newspaper",
         title: "Combined Feed",
-        pathname: "/audit-trail",
+        pathname: "/audit-trail/combined-feed",
       },
       {
         id: 220200,

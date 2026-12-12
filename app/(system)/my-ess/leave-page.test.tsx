@@ -1,0 +1,12 @@
+import React from 'react';
+import {it,expect,vi,afterEach} from 'vitest';
+import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {EssLeavePage} from './leave-page';
+import {essLeaveService} from '@/services/ess-leave.service';
+vi.mock('@/store/hooks',()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{user:{id:'employee'},company:{id:'company',timezone:'Asia/Karachi'}}})}));
+vi.mock('@/services/ess-leave.service',()=>({essLeaveService:{balances:vi.fn(),period:vi.fn(),options:vi.fn()}}));
+vi.mock('../leave-ease/my-requests/components/request-editor',()=>({LeaveRequestEditor:()=> <div>Existing leave application form</div>}));
+vi.mock('../leave-ease/my-requests/components/request-modals',()=>({LeaveDetailsModal:()=>null}));
+afterEach(()=>{cleanup();vi.resetAllMocks();});
+it('loads own balances, validates custom periods and reuses the application form',async()=>{vi.mocked(essLeaveService.options).mockResolvedValue({employee:{id:'employee',name:'Employee'},leave_types:[],half_day_sessions:[],can_nominate_approver:false});vi.mocked(essLeaveService.balances).mockResolvedValue([]);vi.mocked(essLeaveService.period).mockResolvedValue([]);render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><EssLeavePage/></QueryClientProvider>);await screen.findByText('No leave requests match this period or your filters.');const originalYear=vi.mocked(essLeaveService.balances).mock.calls[0][0];fireEvent.click(screen.getByRole('button',{name:'Custom dates'}));fireEvent.change(screen.getByLabelText('Leave from date'),{target:{value:'2026-10-01'}});fireEvent.change(screen.getByLabelText('Leave to date'),{target:{value:'2026-11-01'}});fireEvent.click(screen.getByRole('button',{name:'Apply period'}));await waitFor(()=>expect(essLeaveService.period).toHaveBeenLastCalledWith('2026-10-01','2026-11-01',expect.any(AbortSignal)));expect(essLeaveService.balances).toHaveBeenCalledTimes(1);expect(essLeaveService.balances).toHaveBeenCalledWith(originalYear,expect.any(AbortSignal));fireEvent.click(screen.getByRole('button',{name:'Apply for leave'}));expect(screen.getByText('Existing leave application form')).toBeInTheDocument();});

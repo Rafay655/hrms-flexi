@@ -1,118 +1,53 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import React, { useEffect, useState } from "react";
+import {useQuery} from "@tanstack/react-query";
+import {useAppSelector} from "@/store/hooks";
+import {hasPermission} from "@/lib/access-control";
+import {parseApiError} from "@/lib/api-error";
+import {fetchTemplates} from "@/services/templateService";
+import {AppLoader} from "@/components/ui/app-loader";
+import {ApiErrorState} from "@/components/ui/api-error-state";
+import SearchableSelect from "@/components/ui/searchable-select";
+import {Popover, PopoverTrigger, PopoverContent} from "@/components/ui/popover";
+import {ListingPage, ListingToolbar, ListingTable, ListingPagination, ListingActions, listingButton} from "@/components/shared/listing-ui";
+import {Modal} from "../../connect-central/access/permissions/permission-dialog";
+import {format} from "date-fns";
 import toast from "react-hot-toast";
-import { useSelector } from "react-redux";
-import type { RootState } from "@/store/store";
-import { useEditor, EditorContent, type Editor } from "@tiptap/react";
+
+
+import {useEditor, EditorContent, type Editor} from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import LinkExtension from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
-import {
-  Plus,
-  Mail,
-  MessageSquare,
-  Smartphone,
-  Bell,
-  MoreHorizontal,
-  Trash2,
-  Pencil,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  AlertCircle,
-  Loader2,
-  X,
-  Eye,
-  RotateCcw,
-  Send,
-  Filter,
-  Search,
-  Inbox,
-  SlidersHorizontal,
-  Bold as BoldIcon,
-  Italic as ItalicIcon,
-  Underline as UnderlineIcon,
-  Strikethrough,
-  List,
-  ListOrdered,
-  Link2,
-  Link2Off,
-  Undo2,
-  Redo2,
-  Heading2,
-  Pilcrow,
-  Code2,
-  Quote,
-  Eraser,
-} from "lucide-react";
+import {ChevronDown, RefreshCw, Plus, Mail, MessageSquare, Smartphone, Bell, AlertCircle, SlidersHorizontal, Bold as BoldIcon, Italic as ItalicIcon, Underline as UnderlineIcon, Strikethrough, List, ListOrdered, Link2, Link2Off, Undo2, Redo2, Heading2, Pilcrow, Code2, Quote, Eraser} from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import {Button} from "@/components/ui/button";
+import {Badge} from "@/components/ui/badge";
+import {Label} from "@/components/ui/label";
+import {Input} from "@/components/ui/input";
+import {Textarea} from "@/components/ui/textarea";
+import {Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter} from "@/components/ui/dialog";
+
+
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
+import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from "@/components/ui/tooltip";
+import {cn} from "@/lib/utils";
 
 // Import types and hooks from separate files
-import type { Template, TemplateFormData } from "@/types/templates";
-import {
-  useTemplates,
-  useTemplate,
-  useCreateTemplate,
-  useUpdateTemplate,
-  useDeleteTemplate,
-  useResetTemplate,
-  useTestTemplate,
-} from "@/hooks/useTemplates";
+import type {Template, TemplateFormData} from "@/types/templates";
+import {useTemplate, useCreateTemplate, useUpdateTemplate, useDeleteTemplate, useResetTemplate, useTestTemplate} from "@/hooks/useTemplates";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const BRAND = "#1E1B4B";
-const BRAND_HOVER = "#2d2a6e";
 
 const CHANNEL_OPTIONS = [
   { value: "email", label: "Email", icon: Mail, className: "bg-blue-50 text-blue-700 border-blue-200" },
   { value: "sms", label: "SMS", icon: MessageSquare, className: "bg-violet-50 text-violet-700 border-violet-200" },
   { value: "whatsapp", label: "WhatsApp", icon: MessageSquare, className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   { value: "in_app", label: "In-App", icon: Bell, className: "bg-amber-50 text-amber-700 border-amber-200" },
-  { value: "push", label: "Push", icon: Smartphone, className: "bg-rose-50 text-rose-700 border-rose-200" },
+  { value: "push", label: "Push", icon: Smartphone, className: "bg-rose-50 text-destructive border-rose-200" },
 ];
 
 const MODULE_OPTIONS = [
@@ -129,7 +64,6 @@ const MODULE_OPTIONS = [
 
 const MODULE_ACRONYMS = new Set(["dms"]);
 
-const PER_PAGE_OPTIONS = [10, 25, 50, 100];
 
 const EMPTY_FORM: TemplateFormData = {
   template_key: "",
@@ -156,530 +90,33 @@ function moduleLabel(mod: string) {
 
 // ─── Main Page ─────────────────────────────────────────────────────────────
 
-export default function NotifyHubTemplatesPage() {
-  const router = useRouter();
-  const permissions = useSelector((state: RootState) => state.auth.permissions);
-  const canView = permissions.includes("view-notify-hub");
-  const canManage = permissions.includes("manage-notify-hub");
-
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [perPage, setPerPage] = useState(10);
-  const [filters, setFilters] = useState<{ module?: string; channel?: string; is_active?: boolean }>({});
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editUuid, setEditUuid] = useState<string | null>(null);
-  const [viewUuid, setViewUuid] = useState<string | null>(null);
-  const [testUuid, setTestUuid] = useState<string | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{ type: "delete" | "reset"; uuid: string; name: string } | null>(null);
-
-  // Permission check
-  useEffect(() => {
-    if (!canView) {
-      toast.error("You don't have permission to view notification templates.");
-      router.replace("/flexi-hq");
-    }
-  }, [canView, router]);
-
-  // Debounce search
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [perPage, filters]);
-
-  const { data, isLoading } = useTemplates(page, debouncedSearch, perPage, filters);
-  const templates = data?.data ?? [];
-  const meta = data?.meta;
-
-  const { mutate: deleteMutate, isPending: isDeleting } = useDeleteTemplate();
-  const { mutate: resetMutate, isPending: isResetting } = useResetTemplate();
-
-  const activeFilterCount = Object.values(filters).filter((v) => v !== undefined).length;
-
-  const openCreate = () => { setEditUuid(null); setModalOpen(true); };
-  const openEdit = (uuid: string) => { setEditUuid(uuid); setModalOpen(true); };
-  const closeModal = () => { setModalOpen(false); setEditUuid(null); };
-
-  const handleConfirmAction = async () => {
-    if (!confirmAction) return;
-    const { type, uuid, name } = confirmAction;
-    setConfirmAction(null);
-
-    if (type === "delete") {
-      toast.promise(deleteMutate(uuid), {
-        loading: `Deleting "${name}"…`,
-        success: "Template deleted.",
-        error: "Failed to delete.",
-      });
-    } else if (type === "reset") {
-      toast.promise(resetMutate(uuid), {
-        loading: `Resetting "${name}"…`,
-        success: "Template reset to default.",
-        error: "Failed to reset.",
-      });
-    }
-  };
-
-  if (!canView) return null;
-
-  return (
-    <TooltipProvider delayDuration={0}>
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        {/* Header */}
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#1E1B4B]">Notification Templates</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Manage system notification templates by channel and module.
-            </p>
-          </div>
-          {canManage && (
-            <Button
-              onClick={openCreate}
-              className="flex items-center gap-2 self-start bg-[#1E1B4B] text-white shadow-sm hover:bg-[#2d2a6e] sm:self-auto"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              New Template
-            </Button>
-          )}
-        </div>
-
-        {/* Toolbar */}
-        <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-            <Input
-              type="search"
-              placeholder="Search templates…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border-slate-200 pl-9"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/60 px-2 py-1.5">
-              <SlidersHorizontal className="ml-1 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-
-              <Select
-                value={filters.module ?? "all"}
-                onValueChange={(v) => setFilters((f) => ({ ...f, module: v === "all" ? undefined : v }))}
-              >
-                <SelectTrigger className="h-8 w-[150px] border-none bg-transparent text-xs shadow-none focus:ring-0">
-                  <SelectValue placeholder="All modules" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All modules</SelectItem>
-                  {MODULE_OPTIONS.map((mod) => (
-                    <SelectItem key={mod} value={mod}>{moduleLabel(mod)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <div className="h-5 w-px bg-slate-200" />
-
-              <Select
-                value={filters.channel ?? "all"}
-                onValueChange={(v) => setFilters((f) => ({ ...f, channel: v === "all" ? undefined : v }))}
-              >
-                <SelectTrigger className="h-8 w-[130px] border-none bg-transparent text-xs shadow-none focus:ring-0">
-                  <SelectValue placeholder="All channels" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All channels</SelectItem>
-                  {CHANNEL_OPTIONS.map((ch) => (
-                    <SelectItem key={ch.value} value={ch.value}>{ch.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <div className="h-5 w-px bg-slate-200" />
-
-              <Select
-                value={filters.is_active === undefined ? "all" : String(filters.is_active)}
-                onValueChange={(v) =>
-                  setFilters((f) => ({ ...f, is_active: v === "all" ? undefined : v === "true" }))
-                }
-              >
-                <SelectTrigger className="h-8 w-[110px] border-none bg-transparent text-xs shadow-none focus:ring-0">
-                  <SelectValue placeholder="All status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All status</SelectItem>
-                  <SelectItem value="true">Active</SelectItem>
-                  <SelectItem value="false">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {activeFilterCount > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setFilters({})}
-                className="h-9 gap-1.5 rounded-xl text-xs text-slate-500 hover:text-slate-800"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                Clear filters
-              </Button>
-            )}
-
-            <Select value={String(perPage)} onValueChange={(v) => setPerPage(Number(v))}>
-              <SelectTrigger className="h-9 w-[112px] rounded-xl border-slate-200 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PER_PAGE_OPTIONS.map((n) => (
-                  <SelectItem key={n} value={String(n)}>{n} / page</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        {/* Table */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {isLoading ? (
-            <LoadingSkeleton />
-          ) : templates.length === 0 ? (
-            <EmptyState onNew={openCreate} canManage={canManage} hasFilters={activeFilterCount > 0 || !!debouncedSearch} />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80">
-                    <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      #
-                    </th>
-                    <th className="px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Template
-                    </th>
-                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Channel
-                    </th>
-                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Module
-                    </th>
-                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Status
-                    </th>
-                    <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Version
-                    </th>
-                    <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {templates.map((template, index) => {
-                    const serial = ((meta?.current_page ?? 1) - 1) * (meta?.per_page ?? perPage) + index + 1;
-                    return (
-                      <TemplateRow
-                        key={template.uuid}
-                        serial={serial}
-                        template={template}
-                        onEdit={() => openEdit(template.uuid)}
-                        onView={() => setViewUuid(template.uuid)}
-                        onTest={() => setTestUuid(template.uuid)}
-                        onReset={() =>
-                          setConfirmAction({
-                            type: "reset",
-                            uuid: template.uuid,
-                            name: template.name,
-                          })
-                        }
-                        onDelete={() =>
-                          setConfirmAction({
-                            type: "delete",
-                            uuid: template.uuid,
-                            name: template.name,
-                          })
-                        }
-                        canManage={canManage}
-                      />
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Pagination */}
-          {!isLoading && templates.length > 0 && meta && (
-            <TablePagination
-              page={meta.current_page ?? page}
-              lastPage={meta.last_page ?? 1}
-              total={meta.total ?? templates.length}
-              perPage={meta.per_page ?? perPage}
-              onPageChange={setPage}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Modals */}
-      <TemplateModal
-        open={modalOpen}
-        editUuid={editUuid}
-        onClose={closeModal}
-        onSaved={() => { console.log("Template saved"); }}
-      />
-
-      <TemplateViewModal
-        uuid={viewUuid}
-        onClose={() => setViewUuid(null)}
-      />
-
-      <TemplateTestModal
-        uuid={testUuid}
-        onClose={() => setTestUuid(null)}
-      />
-
-      <ConfirmActionDialog
-        action={confirmAction}
-        onClose={() => setConfirmAction(null)}
-        onConfirm={handleConfirmAction}
-        isPending={isDeleting || isResetting}
-      />
-    </TooltipProvider>
-  );
+export default function Page(){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <NotifyHub key={`${user}-${company}`} user={user} company={company}/>;}
+function NotifyHub({user,company}:{user?:string;company?:string}){
+ const grants=useAppSelector(s=>s.auth.permissions);const canView=hasPermission(grants,'view-notify-hub');const canManage=hasPermission(grants,'manage-notify-hub');const [page,setPage]=useState(1);const [size,setSize]=useState(20);const [search,setSearch]=useState('');const [debounced,setDebounced]=useState('');const [module,setModule]=useState('');const [channel,setChannel]=useState('');const [active,setActive]=useState('');const [filtersOpen,setFiltersOpen]=useState(false);const [editor,setEditor]=useState<string|null>(null);const [view,setView]=useState<string|null>(null);const [test,setTest]=useState<string|null>(null);const [target,setTarget]=useState<{row:Template;action:'delete'|'reset'}|null>(null);const [failure,setFailure]=useState<string|null>(null);
+ useEffect(()=>{const timer=setTimeout(()=>{setDebounced(search.trim());setPage(1);},350);return()=>clearTimeout(timer);},[search]);
+ const filters={...(module?{module}:{}),...(channel?{channel}:{}),...(active?{is_active:active==='active'}:{})};
+ const query=useQuery({queryKey:['notify-hub-templates',user,company,page,size,debounced,filters],queryFn:({signal})=>fetchTemplates(page,debounced,size,filters,signal),enabled:canView&&!!user&&!!company,retry:false,gcTime:0});
+ const rows:Template[]=query.data?.data??[];const meta=query.data?.meta;const remove=useDeleteTemplate();const reset=useResetTemplate();const busy=remove.isPending||reset.isPending;
+ async function confirm(){if(!target||busy||!canManage)return;setFailure(null);try{if(target.action==='delete')await remove.mutate(target.row.uuid);else await reset.mutate(target.row.uuid);setTarget(null);void query.refetch();}catch(error){setFailure(parseApiError(error).message);}}
+ function openAction(row:Template,action:'delete'|'reset'){setFailure(null);setTarget({row,action});}
+ if(!canView)return <p role="alert" className="p-6 font-sidebar text-sm">You do not have permission to view notification templates.</p>;
+ return <TooltipProvider><ListingPage title="Notification templates" search={search} onSearch={setSearch} searchPlaceholder="Search notification templates…"><p className="text-[13px] text-muted-foreground">Manage notification content by module and channel. Company overrides can be reset; system defaults are protected.</p>
+ <div className="overflow-hidden border border-border bg-background"><ListingToolbar filters={<><Popover open={filtersOpen} onOpenChange={setFiltersOpen}><PopoverTrigger asChild><Button variant="outline" className={`${listingButton} border-accent bg-accent text-accent-foreground`}><SlidersHorizontal className="size-3.5"/>Filter{module||channel||active?' (active)':''}<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-80 space-y-4 rounded-none p-4 font-sidebar"><h2 className="text-sm font-semibold">Filter templates</h2><div className="space-y-2"><Label>Module</Label><SearchableSelect aria-label="Template module filter" widthClass="w-full" value={module} allValue="" allLabel="All modules" options={MODULE_OPTIONS.map(value=>({value,label:moduleLabel(value)}))} onChange={value=>{setModule(value);setPage(1);}}/></div><div className="space-y-2"><Label>Channel</Label><SearchableSelect aria-label="Template channel filter" widthClass="w-full" value={channel} allValue="" allLabel="All channels" options={CHANNEL_OPTIONS.map(item=>({value:item.value,label:item.label}))} onChange={value=>{setChannel(value);setPage(1);}}/></div><div className="space-y-2"><Label>Status</Label><SearchableSelect aria-label="Template active filter" widthClass="w-full" value={active} allValue="" allLabel="All statuses" options={[{value:'active',label:'Active'},{value:'inactive',label:'Inactive'}]} onChange={value=>{setActive(value);setPage(1);}}/></div><Button variant="outline" className={listingButton} onClick={()=>{setModule('');setChannel('');setActive('');setPage(1);}}>Clear filters</Button></PopoverContent></Popover><Button variant="ghost" size="icon" className="size-8 rounded-none" aria-label="Refresh templates" disabled={query.isFetching||busy} onClick={()=>void query.refetch()}><RefreshCw className="size-3.5"/></Button>{query.isFetching&&!query.isPending&&<AppLoader variant="inline" label="Updating…"/>}</>} actions={canManage?<Button className={listingButton} onClick={()=>setEditor('new')} disabled={busy}><Plus className="size-3.5"/>Create template</Button>:null}/>
+ {query.error?<ApiErrorState error={query.error} onRetry={()=>void query.refetch()}/>:<ListingTable rows={rows} rowKey={row=>row.uuid} empty="No notification templates match these filters." loading={query.isPending?<AppLoader label="Loading notification templates…"/>:undefined} columns={[
+ {key:'sr',label:'Sr.',className:'w-14',render:(_row,index)=>((meta?.current_page??page)-1)*(meta?.per_page??size)+index+1},
+ {key:'name',label:'Template',render:row=><div className="max-w-72"><button className="block max-w-full truncate text-left font-medium hover:underline" title={row.name} onClick={()=>setView(row.uuid)}>{row.name}</button><p className="mt-1 truncate text-xs text-muted-foreground" title={row.template_key}>{row.template_key}</p></div>},
+ {key:'module',label:'Module',render:row=>moduleLabel(row.module)},
+ {key:'channel',label:'Channel',render:row=>getChannelMeta(row.channel)?.label??row.channel},
+ {key:'scope',label:'Scope',render:row=>row.company_id==null?'System default':'Company override'},
+ {key:'status',label:'Status',render:row=><span className={`inline-block border px-2 py-1 text-xs ${row.is_active?'border-primary/20 bg-primary/5 text-primary':'border-border bg-muted/50 text-muted-foreground'}`}>{row.is_active?'Active':'Inactive'}</span>},
+ {key:'version',label:'Version',render:row=>`v${row.version}`},
+ {key:'actions',label:'Actions',className:'w-20 text-right',render:row=><ListingActions label={row.name} actions={[{label:'View details',onSelect:()=>setView(row.uuid)},...(canManage?[{label:'Edit template',onSelect:()=>setEditor(row.uuid)},{label:'Send test',onSelect:()=>setTest(row.uuid)},...(row.company_id!=null?[{label:'Reset to default',disabled:busy,onSelect:()=>openAction(row,'reset')}]:[]),{label:'Delete template',disabled:busy||row.company_id==null,onSelect:()=>openAction(row,'delete')}]:[])]}/>}
+ ]}/>}
+ <ListingPagination page={meta?.current_page??page} pages={Math.max(1,meta?.last_page??1)} total={meta?.total} count={rows.length} size={meta?.per_page??size} onPage={setPage} onSize={value=>{setSize(value);setPage(1);}} disabled={query.isPending||query.isError||busy}/></div>
+ {editor&&<TemplateModal open editUuid={editor==='new'?null:editor} onClose={()=>setEditor(null)} onSaved={()=>{setEditor(null);void query.refetch();}}/>}{view&&<TemplateViewModal uuid={view} onClose={()=>setView(null)}/>}{test&&<TemplateTestModal uuid={test} onClose={()=>setTest(null)}/>}
+ {target&&<Modal title={target.action==='delete'?'Delete template?':'Reset to company default?'} description={target.row.name} busy={busy} onClose={()=>setTarget(null)} footer={<><Button variant="outline" disabled={busy} onClick={()=>setTarget(null)}>Cancel</Button><Button disabled={busy} variant={target.action==='delete'?'destructive':'default'} onClick={()=>void confirm()}>{busy?<AppLoader variant="inline" label="Updating…" className="text-inherit"/>:target.action==='delete'?'Confirm delete':'Confirm reset'}</Button></>}><p className="text-sm leading-6 text-muted-foreground">{target.action==='delete'?'Remove this company template? System defaults cannot be deleted.':'Remove this company override and restore the default template content?'}</p>{failure&&<p role="alert" className="text-sm text-destructive">{failure}</p>}</Modal>}
+ </ListingPage></TooltipProvider>;
 }
-
-// ─── TemplateRow ────────────────────────────────────────────────────────────
-
-interface TemplateRowProps {
-  serial: number;
-  template: Template;
-  onEdit: () => void;
-  onView: () => void;
-  onTest: () => void;
-  onReset: () => void;
-  onDelete: () => void;
-  canManage: boolean;
-}
-
-const TemplateRow: React.FC<TemplateRowProps> = ({
-  serial,
-  template,
-  onEdit,
-  onView,
-  onTest,
-  onReset,
-  onDelete,
-  canManage,
-}) => {
-  const channelMeta = getChannelMeta(template.channel);
-  const ChannelIcon = channelMeta?.icon ?? Mail;
-  const isSystemDefault = template.company_id === null;
-
-  return (
-    <tr className="group transition-colors hover:bg-slate-50/70">
-      <td className="px-5 py-3.5 text-xs">{serial}</td>
-      <td className="px-5 py-3.5">
-        <div className="flex items-center gap-3">
-          <div className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border", channelMeta?.className ?? "bg-slate-50 text-slate-500 border-slate-200")}>
-            <ChannelIcon className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold text-slate-800">{template.name}</div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-500">
-                {template.template_key}
-              </code>
-              <span className="text-slate-300">·</span>
-              <span>#{serial}</span>
-            </div>
-          </div>
-        </div>
-      </td>
-      <td className="px-4 py-3.5 whitespace-nowrap">
-        <Badge className={cn("border text-xs font-medium", channelMeta?.className)}>
-          {channelMeta?.label ?? template.channel}
-        </Badge>
-      </td>
-      <td className="px-4 py-3.5 whitespace-nowrap">
-        <span className="inline-flex items-center rounded-md bg-slate-50 px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
-          {moduleLabel(template.module)}
-        </span>
-      </td>
-      <td className="px-4 py-3.5 whitespace-nowrap">
-        <span className={cn(
-          "inline-flex items-center gap-1.5 text-xs font-medium",
-          template.is_active ? "text-emerald-700" : "text-slate-400"
-        )}>
-          <span className={cn("h-1.5 w-1.5 rounded-full", template.is_active ? "bg-emerald-500" : "bg-slate-300")} />
-          {template.is_active ? "Active" : "Inactive"}
-        </span>
-      </td>
-      <td className="px-4 py-3.5 whitespace-nowrap text-xs font-medium text-slate-500">
-        v{template.version}
-      </td>
-      <td className="px-4 py-3.5 text-right">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 p-0 text-slate-400 opacity-0 transition-opacity hover:text-slate-700 group-hover:opacity-100 data-[state=open]:opacity-100"
-              aria-label={`Actions for "${template.name}"`}
-            >
-              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            <DropdownMenuItem onClick={onView} className="gap-2">
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              View
-            </DropdownMenuItem>
-            {canManage && (
-              <>
-                <DropdownMenuItem onClick={onEdit} className="gap-2">
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  Edit
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={onTest} className="gap-2">
-                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  Send test
-                </DropdownMenuItem>
-                {!isSystemDefault && (
-                  <DropdownMenuItem onClick={onReset} className="gap-2">
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Reset to default
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={onDelete}
-                  className="gap-2 text-rose-600 focus:text-rose-700"
-                  disabled={isSystemDefault}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Delete
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </td>
-    </tr>
-  );
-};
-
-// ─── TablePagination ────────────────────────────────────────────────────────
-
-interface TablePaginationProps {
-  page: number;
-  lastPage: number;
-  total: number;
-  perPage: number;
-  onPageChange: (page: number) => void;
-}
-
-function getPageWindow(current: number, last: number): (number | "ellipsis")[] {
-  if (last <= 7) return Array.from({ length: last }, (_, i) => i + 1);
-
-  const pages = new Set<number>([1, last, current, current - 1, current + 1]);
-  const sorted = Array.from(pages).filter((p) => p >= 1 && p <= last).sort((a, b) => a - b);
-
-  const result: (number | "ellipsis")[] = [];
-  sorted.forEach((p, i) => {
-    if (i > 0 && p - sorted[i - 1] > 1) result.push("ellipsis");
-    result.push(p);
-  });
-  return result;
-}
-
-const TablePagination: React.FC<TablePaginationProps> = ({ page, lastPage, total, perPage, onPageChange }) => {
-  const from = total === 0 ? 0 : (page - 1) * perPage + 1;
-  const to = Math.min(page * perPage, total);
-  const pageWindow = useMemo(() => getPageWindow(page, lastPage), [page, lastPage]);
-
-  return (
-    <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-xs text-slate-500">
-        Showing <span className="font-medium text-slate-700">{from}</span>–
-        <span className="font-medium text-slate-700">{to}</span> of{" "}
-        <span className="font-medium text-slate-700">{total}</span> templates
-      </p>
-
-      {lastPage > 1 && (
-        <div className="flex items-center gap-1">
-          <PageIconButton onClick={() => onPageChange(1)} disabled={page <= 1} label="First page">
-            <ChevronsLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          </PageIconButton>
-          <PageIconButton onClick={() => onPageChange(page - 1)} disabled={page <= 1} label="Previous page">
-            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          </PageIconButton>
-
-          <div className="mx-1 flex items-center gap-1">
-            {pageWindow.map((p, i) =>
-              p === "ellipsis" ? (
-                <span key={`e-${i}`} className="px-1.5 text-xs text-slate-400">
-                  …
-                </span>
-              ) : (
-                <button
-                  key={p}
-                  onClick={() => onPageChange(p)}
-                  aria-current={p === page ? "page" : undefined}
-                  className={cn(
-                    "h-8 min-w-8 rounded-lg px-2.5 text-xs font-medium transition-colors",
-                    p === page
-                      ? "bg-[#1E1B4B] text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-100"
-                  )}
-                >
-                  {p}
-                </button>
-              )
-            )}
-          </div>
-
-          <PageIconButton onClick={() => onPageChange(page + 1)} disabled={page >= lastPage} label="Next page">
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </PageIconButton>
-          <PageIconButton onClick={() => onPageChange(lastPage)} disabled={page >= lastPage} label="Last page">
-            <ChevronsRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </PageIconButton>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const PageIconButton: React.FC<{ onClick: () => void; disabled?: boolean; label: string; children: React.ReactNode }> = ({
-  onClick,
-  disabled,
-  label,
-  children,
-}) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        aria-label={label}
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:pointer-events-none disabled:opacity-30"
-      >
-        {children}
-      </button>
-    </TooltipTrigger>
-    <TooltipContent side="top">{label}</TooltipContent>
-  </Tooltip>
-);
-
-// ─── RichTextEditor (TipTap) ────────────────────────────────────────────────
-// Used for the Body HTML field. Outputs sanitized-by-tiptap HTML via onChange.
-// Requires: npm i @tiptap/react @tiptap/starter-kit @tiptap/extension-underline
-//           @tiptap/extension-link @tiptap/extension-placeholder
 
 interface RichTextEditorProps {
   value: string;
@@ -707,7 +144,7 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({ value, onChange, placeh
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm max-w-none min-h-[180px] px-3.5 py-3 text-sm text-slate-700 focus:outline-none prose-headings:text-slate-800 prose-p:my-2 prose-a:text-[#3730a3]",
+          "prose prose-sm max-w-none min-h-[180px] px-3.5 py-3 text-sm text-foreground focus:outline-none prose-headings:text-foreground prose-p:my-2 prose-a:text-[#3730a3]",
       },
     },
     onUpdate: ({ editor }) => {
@@ -725,7 +162,6 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({ value, onChange, placeh
     if (next !== current && !(next === "" && current === "<p></p>")) {
      editor.commands.setContent(next, { emitUpdate: false });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, editor]);
 
   const setLink = () => {
@@ -742,14 +178,14 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({ value, onChange, placeh
 
   if (!editor) {
     return (
-      <div className="flex h-[220px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50">
-        <Loader2 className="h-4 w-4 animate-spin text-slate-400" aria-hidden="true" />
+      <div className="flex h-[220px] items-center justify-center rounded-xl border border-border bg-muted">
+        <AppLoader variant="inline" label="" className="text-inherit"/>
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-[#1E1B4B]/20">
+    <div className="overflow-hidden rounded-xl border border-border bg-background focus-within:ring-2 focus-within:ring-ring/20">
       <EditorToolbar editor={editor} onSetLink={setLink} />
       <div className="max-h-[320px] overflow-y-auto">
         <EditorContent editor={editor} />
@@ -786,10 +222,10 @@ const EditorToolbar: React.FC<{ editor: Editor; onSetLink: () => void }> = ({ ed
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-100 bg-slate-50/60 px-2 py-1.5">
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-border bg-muted/60 px-2 py-1.5">
       {buttons.map((btn, i) =>
         btn.type === "divider" ? (
-          <div key={`d-${i}`} className="mx-1 h-5 w-px bg-slate-200" />
+          <div key={`d-${i}`} className="mx-1 h-5 w-px bg-muted" />
         ) : (
           <Tooltip key={btn.label}>
             <TooltipTrigger asChild>
@@ -798,8 +234,8 @@ const EditorToolbar: React.FC<{ editor: Editor; onSetLink: () => void }> = ({ ed
                 onClick={btn.onClick}
                 disabled={btn.disabled}
                 className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-white hover:text-slate-800 disabled:pointer-events-none disabled:opacity-30",
-                  btn.isActive && "bg-[#1E1B4B] text-white hover:bg-[#1E1B4B] hover:text-white"
+                  "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground disabled:pointer-events-none disabled:opacity-30",
+                  btn.isActive && "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground"
                 )}
               >
                 <btn.icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -835,6 +271,7 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
   useEffect(() => {
     if (!open) return;
     if (isEdit && templateDetail) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Initialize the template draft from the selected server record.
       setForm({
         template_key: templateDetail.template_key,
         module: templateDetail.module,
@@ -864,7 +301,7 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
     return null;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const err = validate();
     if (err) {
       setValidationError(err);
@@ -874,38 +311,26 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
 
     const payload = { ...form };
 
-    if (isEdit) {
-      toast.promise(updateMutate(editUuid!, payload), {
-        loading: "Updating template…",
-        success: "Template updated.",
-        error: "Failed to update.",
-      });
-    } else {
-      toast.promise(createMutate(payload), {
-        loading: "Creating template…",
-        success: "Template created.",
-        error: "Failed to create.",
-      });
-    }
-    onSaved();
+    try{if(isEdit)await updateMutate(editUuid!,payload);else await createMutate(payload);toast.success(isEdit?'Template updated.':'Template created.');onSaved();}catch(error){setValidationError(parseApiError(error).message);}
+
   };
 
   const showLoading = isEdit && isDetailLoading;
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] w-full overflow-y-auto rounded-3xl border-none p-0 shadow-2xl sm:max-w-2xl">
-        <DialogHeader className="border-b border-slate-100 px-6 py-5">
+    <Dialog open={open} onOpenChange={(o) => {if(!o&&!isSaving)onClose();}}>
+      <DialogContent className="max-h-[90dvh] w-full overflow-y-auto rounded-sm border border-border bg-background p-0 font-sidebar shadow-sm sm:max-w-3xl data-[state=open]:animate-none data-[state=closed]:animate-none">
+        <DialogHeader className="border-b border-border px-6 py-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E1B4B] to-[#3730a3] text-white shadow-sm">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E1B4B] to-[#3730a3] text-primary-foreground shadow-sm">
                 <Mail className="h-5 w-5" aria-hidden="true" />
               </div>
               <div>
-                <DialogTitle className="text-base font-semibold text-slate-900">
+                <DialogTitle className="text-base font-semibold text-foreground">
                   {isEdit ? "Edit Template" : "New Template"}
                 </DialogTitle>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-muted-foreground">
                   {isEdit ? "Update template details" : "Create a new notification template"}
                 </p>
               </div>
@@ -919,7 +344,7 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
           ) : (
             <div className="space-y-5">
               {validationError && (
-                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-destructive">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   {validationError}
                 </div>
@@ -933,15 +358,15 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                     value={form.template_key}
                     onChange={(e) => set("template_key", e.target.value)}
                     placeholder="e.g. auth.welcome"
-                    className="rounded-xl border-slate-200"
+                    className="rounded-xl border-border"
                     disabled={isEdit}
                   />
-                  <p className="text-xs text-slate-400">Unique identifier (e.g. module.event_name)</p>
+                  <p className="text-xs text-muted-foreground">Unique identifier (e.g. module.event_name)</p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="module">Module</Label>
                   <Select value={form.module} onValueChange={(v) => set("module", v)}>
-                    <SelectTrigger id="module" className="h-10 w-full rounded-xl border-slate-200">
+                    <SelectTrigger id="module" className="h-10 w-full rounded-xl border-border">
                       <SelectValue placeholder="Select module" />
                     </SelectTrigger>
                     <SelectContent>
@@ -960,15 +385,15 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                   value={form.name}
                   onChange={(e) => set("name", e.target.value)}
                   placeholder="Human-readable name"
-                  className="rounded-xl border-slate-200"
+                  className="rounded-xl border-border"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="channel">Channel</Label>
-                  <Select value={form.channel} onValueChange={(v) => set("channel", v as any)}>
-                    <SelectTrigger id="channel" className="h-10 w-full rounded-xl border-slate-200">
+                  <Select value={form.channel} onValueChange={(v) => set("channel", v as TemplateFormData["channel"])}>
+                    <SelectTrigger id="channel" className="h-10 w-full rounded-xl border-border">
                       <SelectValue placeholder="Select channel" />
                     </SelectTrigger>
                     <SelectContent>
@@ -985,7 +410,7 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                     value={form.subject ?? ""}
                     onChange={(e) => set("subject", e.target.value || null)}
                     placeholder="Optional subject line"
-                    className="rounded-xl border-slate-200"
+                    className="rounded-xl border-border"
                   />
                 </div>
               </div>
@@ -998,10 +423,10 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                   onChange={(e) => set("body_text", e.target.value)}
                   placeholder="Template body with {{variables}}"
                   rows={5}
-                  className="rounded-xl border-slate-200"
+                  className="rounded-xl border-border"
                 />
-                <p className="text-xs text-slate-400">
-                  Use <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">{"{{variable}}"}</code> placeholders.
+                <p className="text-xs text-muted-foreground">
+                  Use <code className="rounded bg-muted px-1 py-0.5 text-xs">{"{{variable}}"}</code> placeholders.
                 </p>
               </div>
 
@@ -1012,8 +437,8 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                   onChange={(html) => set("body_html", html || null)}
                   placeholder="HTML version (for email)"
                 />
-                <p className="text-xs text-slate-400">
-                  Rich formatting for the email version. Use <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">{"{{variable}}"}</code> placeholders here too.
+                <p className="text-xs text-muted-foreground">
+                  Rich formatting for the email version. Use <code className="rounded bg-muted px-1 py-0.5 text-xs">{"{{variable}}"}</code> placeholders here too.
                 </p>
               </div>
 
@@ -1024,7 +449,7 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                   value={form.variables.join(", ")}
                   onChange={(e) => set("variables", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))}
                   placeholder="e.g. user_name, reset_url"
-                  className="rounded-xl border-slate-200"
+                  className="rounded-xl border-border"
                 />
               </div>
 
@@ -1043,26 +468,26 @@ const TemplateModal: React.FC<TemplateModalProps> = ({ open, editUuid, onClose, 
                   }}
                   placeholder='{"user_name": "John", "reset_url": "https://..."}'
                   rows={3}
-                  className="rounded-xl border-slate-200 font-mono text-sm"
+                  className="rounded-xl border-border font-mono text-sm"
                 />
               </div>
             </div>
           )}
         </div>
 
-        <DialogFooter className="gap-2 border-t border-slate-100 bg-white px-6 py-4 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="rounded-xl border-slate-200">
+        <DialogFooter className="gap-2 border-t border-border bg-background px-6 py-4 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="rounded-xl border-border">
             Cancel
           </Button>
           <Button
             type="button"
             onClick={handleSave}
             disabled={isSaving || showLoading}
-            className="rounded-xl bg-gradient-to-r from-[#1E1B4B] to-[#2d2a6e] text-white shadow-md transition-shadow hover:shadow-lg"
+            className="rounded-xl bg-gradient-to-r from-[#1E1B4B] to-[#2d2a6e] text-primary-foreground shadow-md transition-shadow hover:shadow-lg"
           >
             {isSaving ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                <AppLoader variant="inline" label="" className="text-inherit"/>
                 Saving…
               </>
             ) : isEdit ? (
@@ -1091,9 +516,9 @@ const TemplateViewModal: React.FC<TemplateViewModalProps> = ({ uuid, onClose }) 
 
   return (
     <Dialog open={!!uuid} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] w-full overflow-y-auto rounded-3xl border-none p-0 shadow-2xl sm:max-w-2xl">
-        <DialogHeader className="border-b border-slate-100 px-6 py-4">
-          <DialogTitle className="text-base font-semibold text-[#1E1B4B]">Template Details</DialogTitle>
+      <DialogContent className="max-h-[90dvh] w-full overflow-y-auto rounded-sm border border-border bg-background p-0 font-sidebar shadow-sm sm:max-w-3xl data-[state=open]:animate-none data-[state=closed]:animate-none">
+        <DialogHeader className="border-b border-border px-6 py-4">
+          <DialogTitle className="text-base font-semibold text-primary">Template Details</DialogTitle>
         </DialogHeader>
 
         {isLoading || !template ? (
@@ -1121,39 +546,39 @@ const TemplateViewModal: React.FC<TemplateViewModalProps> = ({ uuid, onClose }) 
             </div>
 
             <div>
-              <h3 className="text-lg font-semibold text-[#1E1B4B]">{template.name}</h3>
-              <p className="text-sm text-slate-500">Key: {template.template_key}</p>
+              <h3 className="text-lg font-semibold text-primary">{template.name}</h3>
+              <p className="text-sm text-muted-foreground">Key: {template.template_key}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <h4 className="text-xs font-medium text-slate-500">Module</h4>
-                <p className="text-sm text-slate-700">{moduleLabel(template.module)}</p>
+                <h4 className="text-xs font-medium text-muted-foreground">Module</h4>
+                <p className="text-sm text-foreground">{moduleLabel(template.module)}</p>
               </div>
               <div>
-                <h4 className="text-xs font-medium text-slate-500">Channel</h4>
-                <p className="text-sm text-slate-700">{template.channel}</p>
+                <h4 className="text-xs font-medium text-muted-foreground">Channel</h4>
+                <p className="text-sm text-foreground">{template.channel}</p>
               </div>
               {template.subject && (
                 <div className="col-span-2">
-                  <h4 className="text-xs font-medium text-slate-500">Subject</h4>
-                  <p className="text-sm text-slate-700">{template.subject}</p>
+                  <h4 className="text-xs font-medium text-muted-foreground">Subject</h4>
+                  <p className="text-sm text-foreground">{template.subject}</p>
                 </div>
               )}
             </div>
 
             <div>
-              <h4 className="text-xs font-medium text-slate-500">Body Text</h4>
-              <div className="mt-1 rounded-lg bg-slate-50 p-3 font-mono text-sm whitespace-pre-wrap">
+              <h4 className="text-xs font-medium text-muted-foreground">Body Text</h4>
+              <div className="mt-1 rounded-lg bg-muted p-3 font-mono text-sm whitespace-pre-wrap">
                 {template.body_text}
               </div>
             </div>
 
             {template.body_html && (
               <div>
-                <h4 className="text-xs font-medium text-slate-500">Body HTML</h4>
+                <h4 className="text-xs font-medium text-muted-foreground">Body HTML</h4>
                 <div
-                  className="prose prose-sm mt-1 max-w-none rounded-lg border border-slate-100 bg-white p-3"
+                  className="prose prose-sm mt-1 max-w-none rounded-lg border border-border bg-background p-3"
                   data-table-layout="custom"
             dangerouslySetInnerHTML={{ __html: template.body_html }}
                 />
@@ -1162,7 +587,7 @@ const TemplateViewModal: React.FC<TemplateViewModalProps> = ({ uuid, onClose }) 
 
             {template.variables.length > 0 && (
               <div>
-                <h4 className="text-xs font-medium text-slate-500">Variables</h4>
+                <h4 className="text-xs font-medium text-muted-foreground">Variables</h4>
                 <div className="flex flex-wrap gap-1 mt-1">
                   {template.variables.map((v) => (
                     <Badge key={v} variant="outline" className="text-xs bg-indigo-50">
@@ -1175,21 +600,21 @@ const TemplateViewModal: React.FC<TemplateViewModalProps> = ({ uuid, onClose }) 
 
             {template.sample_values && (
               <div>
-                <h4 className="text-xs font-medium text-slate-500">Sample Values</h4>
-                <pre className="mt-1 rounded-lg bg-slate-50 p-3 font-mono text-sm">
+                <h4 className="text-xs font-medium text-muted-foreground">Sample Values</h4>
+                <pre className="mt-1 rounded-lg bg-muted p-3 font-mono text-sm">
                   {JSON.stringify(template.sample_values, null, 2)}
                 </pre>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-4 text-xs text-slate-400">
+            <div className="grid grid-cols-2 gap-4 text-xs text-muted-foreground">
               <div>Created: {format(new Date(template.created_at), "PPpp")}</div>
               <div>Updated: {format(new Date(template.updated_at), "PPpp")}</div>
             </div>
           </div>
         )}
 
-        <DialogFooter className="border-t border-slate-100 px-6 py-4">
+        <DialogFooter className="border-t border-border px-6 py-4">
           <Button type="button" variant="outline" onClick={onClose}>
             Close
           </Button>
@@ -1213,28 +638,24 @@ const TemplateTestModal: React.FC<TemplateTestModalProps> = ({ uuid, onClose }) 
 
   if (!uuid) return null;
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!email) {
       setError("Recipient email is required.");
       return;
     }
     setError(null);
-    toast.promise(testMutate(uuid, email), {
-      loading: "Sending test notification…",
-      success: "Test notification queued.",
-      error: "Failed to send test.",
-    });
-    onClose();
+    try{await testMutate(uuid,email.trim());toast.success('Test notification queued.');onClose();}catch(error){setError(parseApiError(error).message);}
+
   };
 
   return (
-    <Dialog open={!!uuid} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={!!uuid} onOpenChange={(o) => {if(!o&&!isPending)onClose();}}>
+      <DialogContent className="sm:max-w-md rounded-sm font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none">
         <DialogHeader>
           <DialogTitle>Send Test Notification</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-muted-foreground">
             Enter an email address to receive a test notification using this template.
           </p>
           <Input
@@ -1244,16 +665,16 @@ const TemplateTestModal: React.FC<TemplateTestModalProps> = ({ uuid, onClose }) 
             onChange={(e) => setEmail(e.target.value)}
             className={cn(error && "border-red-500")}
           />
-          {error && <p className="text-sm text-red-500">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={isPending} className="bg-[#1E1B4B] text-white hover:bg-[#2d2a6e]">
+          <Button onClick={handleSend} disabled={isPending} className="bg-primary text-primary-foreground hover:bg-primary/90">
             {isPending ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                <AppLoader variant="inline" label="" className="text-inherit"/>
                 Sending…
               </>
             ) : (
@@ -1268,113 +689,4 @@ const TemplateTestModal: React.FC<TemplateTestModalProps> = ({ uuid, onClose }) 
 
 // ─── ConfirmActionDialog ────────────────────────────────────────────────────
 
-interface ConfirmActionDialogProps {
-  action: { type: "delete" | "reset"; uuid: string; name: string } | null;
-  onClose: () => void;
-  onConfirm: () => void;
-  isPending: boolean;
-}
-
-const ConfirmActionDialog: React.FC<ConfirmActionDialogProps> = ({
-  action,
-  onClose,
-  onConfirm,
-  isPending,
-}) => {
-  if (!action) return null;
-
-  const { type, name } = action;
-  const descriptions = {
-    delete: `Are you sure you want to delete "${name}"? This action cannot be undone.`,
-    reset: `Resetting "${name}" will remove your customisations and restore the system default template.`,
-  };
-
-  return (
-    <AlertDialog open={!!action} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {type === "delete" ? "Delete template?" : "Reset to default?"}
-          </AlertDialogTitle>
-          <AlertDialogDescription>{descriptions[type]}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={onConfirm}
-            className={type === "delete" ? "bg-red-600 text-white hover:bg-red-700" : "bg-[#1E1B4B] text-white hover:bg-[#2d2a6e]"}
-            disabled={isPending}
-          >
-            {isPending ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                {type === "delete" ? "Deleting…" : "Resetting…"}
-              </>
-            ) : type === "delete" ? (
-              "Delete"
-            ) : (
-              "Reset"
-            )}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-};
-
-// ─── Loading / Empty States ─────────────────────────────────────────────────
-
-const LoadingSkeleton: React.FC = () => (
-  <div aria-label="Loading templates" className="divide-y divide-slate-50">
-    {Array.from({ length: 6 }).map((_, i) => (
-      <div key={i} className="flex animate-pulse items-center gap-4 px-5 py-4">
-        <div className="h-9 w-9 rounded-lg bg-slate-200" />
-        <div className="flex-1 space-y-2">
-          <div className="h-4 w-1/3 rounded bg-slate-200" />
-          <div className="h-3 w-1/4 rounded bg-slate-100" />
-        </div>
-        <div className="h-5 w-16 rounded-full bg-slate-100" />
-        <div className="h-5 w-20 rounded-full bg-slate-100" />
-        <div className="h-5 w-16 rounded-full bg-slate-100" />
-        <div className="h-8 w-8 rounded-full bg-slate-100" />
-      </div>
-    ))}
-  </div>
-);
-
-const EmptyState: React.FC<{ onNew: () => void; canManage: boolean; hasFilters: boolean }> = ({ onNew, canManage, hasFilters }) => (
-  <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
-    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-100">
-      {hasFilters ? (
-        <Filter className="h-8 w-8 text-slate-400" aria-hidden="true" />
-      ) : (
-        <Inbox className="h-8 w-8 text-slate-400" aria-hidden="true" />
-      )}
-    </div>
-    <div>
-      <p className="text-sm font-medium text-slate-700">
-        {hasFilters ? "No templates match your filters" : "No templates found"}
-      </p>
-      <p className="mt-1 text-xs text-slate-400">
-        {hasFilters
-          ? "Try adjusting your search or filters."
-          : canManage
-          ? "Create your first notification template."
-          : "You don't have permission to create templates."}
-      </p>
-    </div>
-    {canManage && !hasFilters && (
-      <Button onClick={onNew} className="mt-2 gap-2 bg-[#1E1B4B] text-white hover:bg-[#2d2a6e]">
-        <Plus className="h-4 w-4" aria-hidden="true" />
-        New Template
-      </Button>
-    )}
-  </div>
-);
-
-const DetailLoading: React.FC = () => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-3 py-24">
-    <Loader2 className="h-6 w-6 animate-spin text-[#1E1B4B]" aria-hidden="true" />
-    <p className="text-sm text-slate-500">Loading template…</p>
-  </div>
-);
+const DetailLoading:React.FC=()=> <AppLoader label="Loading template…"/>;

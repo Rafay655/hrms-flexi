@@ -19,7 +19,6 @@ import {
   DollarSign,
   Globe,
   Lock,
-  Loader2,
   Mail,
   MessageSquare,
   Phone,
@@ -42,13 +41,16 @@ import {
 import type {
   ChannelKey,
   ChannelPrefs,
+  PreferencesApiResponse,
   NotificationPreferenceItem,
   PrefsGrouped,
 } from "@/types/preferences";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppLoader } from "@/components/ui/app-loader";
+import SearchableSelect from "@/components/ui/searchable-select";
+import { parseApiError } from "@/lib/api-error";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
@@ -81,18 +83,10 @@ interface QuietHoursLocal {
 // FIX: Replaced near-black #1E1B4B (indigo-950) with #4338CA (indigo-700)
 // so buttons, active tabs, and focus rings read as indigo — not black.
 
-const INK = "#4338CA";
 
 type Accent = { chip: string; iconOn: string; ring: string; dot: string };
 
-const ACCENTS: Record<string, Accent> = {
-  leave:     { chip: "bg-sky-50 text-sky-700",      iconOn: "bg-sky-600",      ring: "ring-sky-200",      dot: "bg-sky-500" },
-  payroll:   { chip: "bg-emerald-50 text-emerald-700", iconOn: "bg-emerald-600",  ring: "ring-emerald-200",  dot: "bg-emerald-500" },
-  hr:        { chip: "bg-violet-50 text-violet-700",  iconOn: "bg-violet-600",   ring: "ring-violet-200",   dot: "bg-violet-500" },
-  approvals: { chip: "bg-amber-50 text-amber-700",   iconOn: "bg-amber-600",    ring: "ring-amber-200",    dot: "bg-amber-500" },
-  security:  { chip: "bg-rose-50 text-rose-700",     iconOn: "bg-rose-600",     ring: "ring-rose-200",     dot: "bg-rose-500" },
-  system:    { chip: "bg-slate-100 text-slate-600",  iconOn: "bg-slate-500",    ring: "ring-slate-200",    dot: "bg-slate-400" },
-};
+const ACCENTS: Record<string, Accent> = Object.fromEntries(['leave','payroll','hr','approvals','security','system'].map(key=>[key,{chip:'bg-primary/5 text-primary',iconOn:'bg-primary',ring:'ring-ring',dot:'bg-primary'}]));
 const DEFAULT_ACCENT = ACCENTS.system;
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -136,7 +130,7 @@ const CHANNELS: ChannelConfig[] = [
 // check-spinner doesn't get cut off. Gap tightened to avoid stray space
 // that pushed headers and data out of register.
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_repeat(5,48px)_24px] items-center gap-2 sm:gap-3";
+  "grid grid-cols-[minmax(260px,1fr)_repeat(5,84px)_40px] items-center gap-2 sm:gap-3";
 
 const COMMON_TIMEZONES = [
   "UTC",
@@ -161,37 +155,9 @@ const IN_APP_REASON_ID = "np-inapp-reason";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-const extractQuietHours = (data: any): QuietHoursLocal => {
-  if (!data || typeof data !== "object") {
-    return { enabled: false, start: "22:00", end: "07:00", timezone: "Asia/Karachi" };
-  }
+const extractQuietHours = (data: PreferencesApiResponse|undefined): QuietHoursLocal => ({enabled:data?.quiet_hours?.enabled??false,start:data?.quiet_hours?.start?.slice(0,5)??'22:00',end:data?.quiet_hours?.end?.slice(0,5)??'07:00',timezone:data?.quiet_hours?.timezone??'Asia/Karachi'});
 
-  if (data?.quiet_hours) {
-    return {
-      enabled:    data.quiet_hours.enabled ?? false,
-      start:      data.quiet_hours.start?.substring(0, 5) ?? "22:00",
-      end:        data.quiet_hours.end?.substring(0, 5) ?? "07:00",
-      timezone:   data.quiet_hours.timezone ?? "Asia/Karachi",
-    };
-  }
-
-  for (const items of Object.values(data)) {
-    if (!Array.isArray(items)) continue;
-    for (const item of items as any[]) {
-      if (item?.preferences?.quiet_hours_start) {
-        return {
-          enabled:  true,
-          start:    item.preferences.quiet_hours_start.substring(0, 5) ?? "22:00",
-          end:      item.preferences.quiet_hours_end?.substring(0, 5) ?? "07:00",
-          timezone: item.preferences.quiet_hours_timezone ?? "Asia/Karachi",
-        };
-      }
-    }
-  }
-  return { enabled: false, start: "22:00", end: "07:00", timezone: "Asia/Karachi" };
-};
-
-const normalizeTemplates = (templates: any[]): NotificationPreferenceItem[] => {
+const normalizeTemplates = (templates: PreferencesApiResponse["templates"]): NotificationPreferenceItem[] => {
   return templates.map((t) => {
     const name = t.template_key
       .split(/[._]/)
@@ -217,9 +183,9 @@ const groupByModule = (items: NotificationPreferenceItem[]): PrefsGrouped => {
   const grouped: PrefsGrouped = {};
   for (const item of items) {
     const rawModule = item.template_key.split(".")[0] || "other";
-    const module = MODULE_ALIASES[rawModule] ?? rawModule;
-    if (!grouped[module]) grouped[module] = [];
-    grouped[module].push(item);
+    const moduleKey = MODULE_ALIASES[rawModule] ?? rawModule;
+    if (!grouped[moduleKey]) grouped[moduleKey] = [];
+    grouped[moduleKey].push(item);
   }
   return grouped;
 };
@@ -278,23 +244,22 @@ const QuietHoursCard: React.FC<{ initialState: QuietHoursLocal }> = ({ initialSt
   return (
     <section
       aria-labelledby="qh-heading"
-      className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+      className="overflow-hidden rounded-sm bg-background border border-border shadow-none"
     >
       <div className="flex items-start justify-between gap-4 p-6">
         <div className="flex items-center gap-3.5">
-          {/* FIX: gradient uses the corrected INK so the icon block
-              reads indigo instead of near-black. */}
+          
           <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
-            style={{ background: `linear-gradient(135deg, ${INK}, #6366F1)` }}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-primary-foreground shadow-sm"
+            style={{ background: `linear-gradient(135deg, var(--brand-800), var(--brand-700))` }}
           >
             <BellOff className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="qh-heading" className="text-[15px] font-semibold tracking-tight text-slate-900">
+            <h2 id="qh-heading" className="text-[15px] font-semibold tracking-tight text-foreground">
               Do Not Disturb
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Pause non‑critical notifications during specific hours.
             </p>
           </div>
@@ -302,6 +267,7 @@ const QuietHoursCard: React.FC<{ initialState: QuietHoursLocal }> = ({ initialSt
         <Switch
           id="dnd-toggle"
           checked={local.enabled}
+          disabled={isPending}
           onCheckedChange={(v) => patch("enabled", v)}
           aria-label={local.enabled ? "Disable quiet hours" : "Enable quiet hours"}
           className="cursor-pointer"
@@ -309,78 +275,72 @@ const QuietHoursCard: React.FC<{ initialState: QuietHoursLocal }> = ({ initialSt
       </div>
 
       {local.enabled && (
-        <div className="space-y-4 border-t border-slate-100 bg-slate-50/60 px-6 py-5">
+        <div className="space-y-4 border-t border-border bg-muted/60 px-6 py-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {/* FIX: all focus:border & focus:ring colours updated to INK */}
+            
             <div className="space-y-1.5">
-              <label htmlFor="qh-start" className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <label htmlFor="qh-start" className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <Clock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 Start time
               </label>
               <input
                 id="qh-start"
+                disabled={isPending}
                 type="time"
                 value={local.start ?? ""}
                 onChange={(e) => patch("start", e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-2 focus:ring-[#4338CA]/20"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="qh-end" className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <label htmlFor="qh-end" className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <Clock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 End time
               </label>
               <input
                 id="qh-end"
+                disabled={isPending}
                 type="time"
                 value={local.end ?? ""}
                 onChange={(e) => patch("end", e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-2 focus:ring-[#4338CA]/20"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="qh-tz" className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <label htmlFor="qh-tz" className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <Globe className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 Timezone
               </label>
-              <select
-                id="qh-tz"
-                value={local.timezone ?? "Asia/Karachi"}
-                onChange={(e) => patch("timezone", e.target.value)}
-                className="w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#4338CA] focus:outline-none focus:ring-2 focus:ring-[#4338CA]/20"
-              >
-                {COMMON_TIMEZONES.map((tz) => (
-                  <option key={tz} value={tz}>{tz}</option>
-                ))}
-              </select>
+              <SearchableSelect id="qh-tz" aria-label="Quiet hours timezone" icon={Globe} value={local.timezone} onChange={value=>patch('timezone',value)} options={Array.from(new Set([...COMMON_TIMEZONES,local.timezone])).map(value=>({value,label:value}))} allowAll={false} widthClass="w-full" className="rounded-none h-9" disabled={isPending}/>
+
             </div>
           </div>
 
           {timeRangeInvalid && (
-            <p className="text-xs text-amber-600">
-              Start and end time are the same — quiet hours would cover the full day. That's fine if it's intentional.
+            <p className="text-xs text-destructive">
+              Start and end time are the same — quiet hours would cover the full day. That is fine if intentional.
             </p>
           )}
 
-          <div className="flex justify-end pt-1">
-            {/* FIX: button uses INK-based classes with correct hover
-                (indigo-800 #3730A3 instead of the old #2d2a6e). */}
+
+        </div>
+      )}
+      <div className="border-t border-border px-6 py-4">          <div className="flex justify-end pt-1">
+            
             <Button
               type="button"
               size="sm"
               onClick={handleSave}
               disabled={!dirty || isPending}
-              className="cursor-pointer bg-[#4338CA] text-white hover:bg-[#3730A3] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+              className="cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? (
-                <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" />Saving…</>
+                <AppLoader variant="inline" label="Saving…" className="text-inherit"/>
               ) : (
                 <><Save className="mr-2 h-3.5 w-3.5" aria-hidden="true" />Save quiet hours</>
               )}
             </Button>
-          </div>
-        </div>
-      )}
+          </div></div>
     </section>
   );
 };
@@ -437,6 +397,7 @@ const NotificationRow: React.FC<NotificationRowProps> = ({ item, moduleKey }) =>
   const prevValueRef = useRef<Partial<Record<ChannelKey, boolean>>>({});
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reconcile the row with server preference updates.
     setLocalPrefs(item.preferences);
   }, [item.preferences]);
 
@@ -464,7 +425,7 @@ const NotificationRow: React.FC<NotificationRowProps> = ({ item, moduleKey }) =>
                 label: "Retry",
                 onClick: () => {
                   setLocalPrefs((p) => ({ ...p, [channelKey]: value }));
-                  applyUpdate(channelKey, value);
+                  updatePref({templateKey:item.template_key,updates:{[channelKey]:value}}, {onSuccess:()=>setSaved(true),onError:()=>{setLocalPrefs(p=>({...p,[channelKey]:prevValueRef.current[channelKey]??!value}));toast.error(`Could not update ${item.name}.`);}});
                 },
               },
             });
@@ -487,198 +448,19 @@ const NotificationRow: React.FC<NotificationRowProps> = ({ item, moduleKey }) =>
     [isSecure, localPrefs, applyUpdate],
   );
 
-  return (
-    <li
-      className={cn(
-        ROW_GRID,
-        "px-4 py-3 transition-colors duration-150",
-        saved ? "bg-emerald-50/60" : "hover:bg-slate-50",
-      )}
-      aria-label={item.name}
-    >
-      {/* ── Column 1: notification name ── */}
-      <div className="min-w-0">
-        <p className={cn("truncate text-sm text-slate-800", isSecure ? "font-normal" : "font-medium")}>
-          {item.name}
-        </p>
-        {isSecure && (
-          <p id={rowSecurityReasonId} className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400">
-            <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-            Security — cannot be disabled
-          </p>
-        )}
-      </div>
-
-      {/* ── Columns 2-6: channel toggles ──
-          FIX: every cell now uses the same wrapper
-          `flex items-center justify-center relative` so the Switch is
-          always vertically & horizontally centred regardless of whether
-          it is locked, always-on, or editable. The old code wrapped
-          always-on in an extra `flex justify-center` div and stacked a
-          Lock icon below the switch in LockedToggle — both shifted the
-          switch off the centre line.
-
-          The "opt-in" micro-label is absolutely positioned at the
-          bottom of the cell so it never pushes the switch up. */}
-      {CHANNELS.map((ch) => {
-        const isOn = localPrefs[ch.key];
-        const isLocked = isSecure || !!ch.alwaysOn;
-
-        if (isLocked) {
-          const tooltipText = isSecure
-            ? "Security notifications cannot be disabled for your protection."
-            : "In-app notifications cannot be disabled — they power your notification bell.";
-
-          return (
-            <div key={ch.key} className="flex items-center justify-center">
-              <LockedToggle
-                checked={ch.alwaysOn ? true : isOn}
-                label={ch.label}
-                reasonId={isSecure ? rowSecurityReasonId : IN_APP_REASON_ID}
-                tooltipText={tooltipText}
-              />
-            </div>
-          );
-        }
-
-        return (
-          <div key={ch.key} className="flex items-center justify-center relative">
-            <Switch
-              checked={isOn}
-              onCheckedChange={(v) => handleToggle(ch.key, v)}
-              disabled={isPending}
-              aria-label={`${ch.label} for ${item.name}`}
-              className="cursor-pointer focus-visible:ring-2 focus-visible:ring-[#4338CA] focus-visible:ring-offset-1 disabled:cursor-wait"
-            />
-            {/* {ch.optIn && !isOn && (
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 text-[9px] font-medium text-slate-400">
-                opt-in
-              </span>
-            )} */}
-          </div>
-        );
-      })}
-
-      {/* ── Column 7: status indicator ── */}
-      <div aria-live="polite" aria-atomic="true" className="flex items-center justify-center">
-        {isPending ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-300" aria-label="Saving" />
-        ) : saved ? (
-          <Check className="h-4 w-4 animate-in fade-in zoom-in-75 text-emerald-500" aria-label="Saved" />
-        ) : null}
-      </div>
-    </li>
-  );
+  useEffect(()=>()=>{if(timerRef.current)clearTimeout(timerRef.current);},[]);
+  return <li className={cn(ROW_GRID,'px-4 py-4 border-b border-border last:border-b-0',saved?'bg-primary/5':'hover:bg-muted/30')} aria-label={item.name}><div className="min-w-0"><p className="truncate text-sm font-medium" title={item.name}>{item.name}</p>{isSecure&&<p id={rowSecurityReasonId} className="mt-1 text-xs text-muted-foreground">Security notification · required</p>}</div>{CHANNELS.map(ch=>{const isOn=localPrefs[ch.key];const locked=isSecure||!!ch.alwaysOn;return <div key={ch.key} className="flex items-center justify-center">{locked?<LockedToggle checked={ch.alwaysOn?true:isOn} label={ch.label} reasonId={isSecure?rowSecurityReasonId:IN_APP_REASON_ID} tooltipText={isSecure?'Security notifications cannot be disabled.':'In-app notifications cannot be disabled.'}/>:<Switch checked={isOn} onCheckedChange={value=>handleToggle(ch.key,value)} disabled={isPending} aria-label={`${ch.label} for ${item.name}`}/>}</div>;})}<div className="flex justify-center" aria-live="polite">{isPending?<AppLoader variant="inline" label=""/>:saved?<Check className="size-4 text-primary" aria-label="Saved"/>:null}</div></li>;
 };
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ColumnHeaders  (FIX: matching cell dimensions)
-// ══════════════════════════════════════════════════════════════════════════════
-
-const ColumnHeaders: React.FC = () => (
-  <div className={cn(ROW_GRID, "border-b border-slate-100 bg-slate-50/60 px-4 py-2.5")}>
-    <div />
-    {CHANNELS.map((ch) => (
-      /* FIX: `flex items-center justify-center` mirrors the data-row
-         cell wrapper so the icon+label block is centred in the same
-         48 px column the switch sits in. */
-      <div key={ch.key} className="flex flex-col items-center justify-center gap-0.5" aria-hidden="true">
-        <ch.Icon className="h-3.5 w-3.5 text-slate-400" />
-        <span className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-          {ch.shortLabel}
-        </span>
-      </div>
-    ))}
-    <div />
-  </div>
-);
-
-// ══════════════════════════════════════════════════════════════════════════════
-// ModulePanel
-// ══════════════════════════════════════════════════════════════════════════════
-
-interface ModulePanelProps {
-  moduleKey: string;
-  items: NotificationPreferenceItem[];
-}
-
-const ModulePanel: React.FC<ModulePanelProps> = ({ moduleKey, items }) => {
-  const isSecure = isSecurityModule(moduleKey);
-  const accent = ACCENTS[moduleKey] ?? DEFAULT_ACCENT;
-  const bannerId = "np-security-banner";
-
-  if (items.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl bg-white py-16 text-center ring-1 ring-slate-900/[0.06]">
-        <Bell className="h-9 w-9 text-slate-200" aria-hidden="true" />
-        <p className="mt-3 text-sm text-slate-400">No notification types configured for this module yet.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-      {isSecure && (
-        <div className="flex items-center gap-2 border-b border-amber-100 bg-amber-50 px-4 py-3">
-          <Shield className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-          <p id={bannerId} className="text-xs text-amber-700">
-            Security notifications are mandatory and cannot be disabled.
-          </p>
-        </div>
-      )}
-      <div className="overflow-x-auto">
-        <div className="min-w-[560px]">
-          <ColumnHeaders />
-          {/* FIX: tighter dividers — divide-slate-100 reads lighter so rows
-              feel less heavy and the toggle grid reads cleaner. */}
-          <ul role="list" className="divide-y divide-slate-100">
-            {items.map((item) => (
-              <NotificationRow key={item.template_key} item={item} moduleKey={moduleKey} />
-            ))}
-          </ul>
-        </div>
-      </div>
-      <div className={cn("h-1 w-full", accent.dot)} aria-hidden="true" />
-    </div>
-  );
-};
-
-// ══════════════════════════════════════════════════════════════════════════════
-// Loading skeleton
-// ══════════════════════════════════════════════════════════════════════════════
-
-const PreferencesSkeleton: React.FC = () => (
-  <div className="space-y-6">
-    <Skeleton className="h-24 w-full rounded-2xl" />
-    <div className="space-y-3">
-      <Skeleton className="h-9 w-80 rounded-full" />
-      <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06]">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-4 px-4 py-3.5">
-            <Skeleton className="h-4 flex-1 rounded" />
-            <div className="flex gap-5">
-              {CHANNELS.map((ch) => (
-                <Skeleton key={ch.key} className="h-[1.15rem] w-8 rounded-full" />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  </div>
-);
-
-// ══════════════════════════════════════════════════════════════════════════════
-// Page
-// ══════════════════════════════════════════════════════════════════════════════
+function ModulePanel({moduleKey,items}:{moduleKey:string;items:NotificationPreferenceItem[]}){return <section className="overflow-hidden rounded-sm border border-border bg-background">{isSecurityModule(moduleKey)&&<p className="border-b border-border bg-accent/20 px-4 py-3 text-xs text-accent-foreground">Security notifications are mandatory and cannot be disabled.</p>}<div className="overflow-x-auto"><div className="min-w-[840px]"><div className={cn(ROW_GRID,'border-b border-border bg-muted/50 px-4 py-3 text-xs font-medium text-muted-foreground')}><span>Notification type</span>{CHANNELS.map(channel=><span key={channel.key} className="text-center">{channel.label}{channel.optIn&&<span className="block text-[11px] font-normal">Opt-in</span>}</span>)}<span className="sr-only">Save status</span></div><ul>{items.map(item=><NotificationRow key={item.template_key} item={item} moduleKey={moduleKey}/>)}</ul></div></div></section>;}
 
 export default function NotificationPreferencesPage() {
   const qc = useQueryClient();
   const [resetOpen, setResetOpen] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [resetError,setResetError]=useState<string|null>(null);
 
   const { data: apiResponse, isLoading, isError } = usePreferences();
-  const responseData = (apiResponse as any)?.data ?? apiResponse;
+  const responseData = apiResponse;
 
   const grouped = useMemo<PrefsGrouped>(() => {
     if (!responseData || !responseData.templates) return {};
@@ -699,38 +481,37 @@ export default function NotificationPreferencesPage() {
   );
 
   const handleResetAll = useCallback(async () => {
-    setIsResetting(true);
+    setIsResetting(true);setResetError(null);
     try {
       const results = await Promise.allSettled(
         allTemplateKeys.map((key) => preferencesService.resetPreference(key)),
       );
       const failed = results.filter((r) => r.status === "rejected").length;
       if (failed === 0) {
-        toast.success("All preferences reset to company defaults.");
+        toast.success("All preferences reset to company defaults.");setResetOpen(false);
       } else {
-        toast.warning(`Reset complete with ${failed} error(s). Please retry.`);
+        setResetError(`${failed} preferences could not be reset. Successful resets were kept. Close and review before trying again.`);
       }
       await qc.invalidateQueries({ queryKey: preferencesKeys.list() });
     } catch (apiFailure) {
-      showApiError(apiFailure, { fallbackMessage: "Reset failed. Please try again." });
+      setResetError(parseApiError(apiFailure).message);
     } finally {
       setIsResetting(false);
-      setResetOpen(false);
     }
   }, [allTemplateKeys, qc]);
 
   if (isError) {
     return (
       <div role="alert" className="flex flex-col items-center justify-center py-24 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50">
-          <BellOff className="h-5 w-5 text-red-400" aria-hidden="true" />
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive">
+          <BellOff className="h-5 w-5 text-destructive" aria-hidden="true" />
         </div>
-        <p className="mt-4 text-sm font-medium text-slate-700">Failed to load your notification preferences.</p>
-        {/* FIX: link colour updated from old #1E1B4B to indigo-700 */}
+        <p className="mt-4 text-sm font-medium text-foreground">Failed to load your notification preferences.</p>
+        
         <button
           type="button"
           onClick={() => qc.invalidateQueries({ queryKey: preferencesKeys.list() })}
-          className="mt-3 cursor-pointer text-sm font-medium text-[#4338CA] underline-offset-4 hover:underline"
+          className="mt-3 cursor-pointer text-sm font-medium text-primary underline-offset-4 hover:underline"
         >
           Try again
         </button>
@@ -744,29 +525,28 @@ export default function NotificationPreferencesPage() {
         In-app notifications cannot be disabled — they power your notification bell.
       </span>
 
-      <div className="mx-auto max-w-4xl space-y-6 pb-16">
+      <div className="w-full min-w-0 space-y-5 py-2 font-sidebar [&_button:not([role=switch])]:rounded-none">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">Settings</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">Notification Preferences</h1>
-          <p className="mt-1.5 text-sm text-slate-500">Choose how and when you receive notifications.</p>
+          
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">Notification Preferences</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">Choose how and when you receive notifications.</p>
         </div>
 
         {isLoading ? (
-          <PreferencesSkeleton />
+          <AppLoader variant="page" label="Loading notification preferences…" />
         ) : (
           <>
             <QuietHoursCard initialState={quietHoursInitial} />
 
             {activeTabs.length === 0 ? (
-              <div className="rounded-2xl bg-white py-20 text-center ring-1 ring-slate-900/[0.06]">
-                <Bell className="mx-auto h-9 w-9 text-slate-200" aria-hidden="true" />
-                <p className="mt-3 text-sm text-slate-400">No notification templates are configured.</p>
+              <div className="rounded-sm bg-background py-20 text-center border border-border">
+                <Bell className="mx-auto h-9 w-9 text-muted-foreground" aria-hidden="true" />
+                <p className="mt-3 text-sm text-muted-foreground">No notification templates are configured.</p>
               </div>
             ) : (
               <Tabs defaultValue={activeTabs[0]?.key ?? ""}>
-                {/* FIX: TabsList uses flex-wrap + gap so pills never
-                    clip or overlap on narrow viewports. */}
-                <TabsList className="mb-4 h-auto flex-wrap gap-1.5 rounded-full bg-transparent p-0">
+                
+                <TabsList className="mb-4 h-auto flex-wrap gap-1.5 rounded-none bg-transparent p-0">
                   {activeTabs.map((tab) => {
                     const accent = ACCENTS[tab.key] ?? DEFAULT_ACCENT;
                     return (
@@ -777,19 +557,16 @@ export default function NotificationPreferencesPage() {
                           // FIX: added `group` so children can style on
                           //     data-[state=active] via group-data variant.
                           // FIX: active bg changed from #1E1B4B → #4338CA.
-                          "group flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-600 shadow-none transition-all",
-                          "data-[state=active]:border-transparent data-[state=active]:bg-[#4338CA] data-[state=active]:text-white",
+                          "group flex cursor-pointer items-center gap-1.5 rounded-none border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-foreground shadow-none transition-all",
+                          "data-[state=active]:border-transparent data-[state=active]:bg-primary data-[state=active]:text-primary-foreground",
                         )}
                       >
-                        {/* FIX: when the tab is active the icon circle
-                            fades to white/20 so it doesn't clash with the
-                            indigo active background. When inactive the
-                            per-module accent colour still shows. */}
+                        
                         <span
                           className={cn(
-                            "flex h-4 w-4 items-center justify-center rounded-full text-white transition-colors",
+                            "flex h-4 w-4 items-center justify-center rounded-full text-primary-foreground transition-colors",
                             accent.iconOn,
-                            "group-data-[state=active]:bg-white/20",
+                            "group-data-[state=active]:bg-background/20",
                           )}
                         >
                           <tab.Icon className="h-2.5 w-2.5" aria-hidden="true" />
@@ -811,17 +588,17 @@ export default function NotificationPreferencesPage() {
 
             {allTemplateKeys.length > 0 && (
               <div className="flex items-center justify-end pt-1">
-                <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+                <AlertDialog open={resetOpen} onOpenChange={value=>{if(!isResetting)setResetOpen(value);}}>
                   <AlertDialogTrigger asChild>
                     <button
                       type="button"
-                      className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-400 transition-colors hover:text-red-500"
+                      className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-destructive"
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                       Reset all preferences to company defaults
                     </button>
                   </AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent className="font-sidebar rounded-sm data-[state=open]:animate-none data-[state=closed]:animate-none">
                     <AlertDialogHeader>
                       <AlertDialogTitle>Reset all notification preferences?</AlertDialogTitle>
                       <AlertDialogDescription>
@@ -832,6 +609,7 @@ export default function NotificationPreferencesPage() {
                         be undone.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {resetError&&<p role="alert" className="text-sm text-destructive">{resetError}</p>}
                     <AlertDialogFooter>
                       <AlertDialogCancel disabled={isResetting}>Cancel</AlertDialogCancel>
                       <AlertDialogAction
@@ -840,10 +618,10 @@ export default function NotificationPreferencesPage() {
                           handleResetAll();
                         }}
                         disabled={isResetting}
-                        className="bg-red-600 text-white hover:bg-red-700 transition-colors"
+                        className="bg-destructive text-primary-foreground hover:bg-destructive transition-colors"
                       >
                         {isResetting ? (
-                          <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />Resetting…</>
+                          <AppLoader variant="inline" label="Resetting…" className="text-inherit"/>
                         ) : (
                           "Reset all preferences"
                         )}

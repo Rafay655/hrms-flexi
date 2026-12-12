@@ -46,7 +46,7 @@ it("opens Audit Trail on its dashboard while preserving the combined feed", () =
   expect(moduleDestination(22)).toEqual({ id: 22, path: "/audit-trail/dashboard" });
   expect(moduleRoute("/audit-trail/dashboard")?.id).toBe(22);
   expect(activeModuleLink("/audit-trail/dashboard", 22)).toBe("/audit-trail/dashboard");
-  expect(activeModuleLink("/audit-trail", 22)).toBe("/audit-trail");
+  expect(activeModuleLink("/audit-trail/combined-feed", 22)).toBe("/audit-trail/combined-feed");
   expect(activeModuleLink("/audit-trail/security", 22)).toBe("/audit-trail/security");
 });
 
@@ -56,3 +56,5 @@ it("opens Notify Pro on its dashboard and keeps Inbox as a separate screen", () 
   expect(activeModuleLink("/notify-pro/inbox", 23)).toBe("/notify-pro/inbox");
   expect(moduleRoute("/notify-pro/inbox")?.id).toBe(23);
 });
+
+it("opens My ESS and keeps employee section links in its workspace",()=>{expect(moduleDestination(40)).toEqual({id:40,path:"/my-ess"});expect(moduleRoute("/my-ess/documents")?.id).toBe(40);expect(activeModuleLink("/my-ess/documents",40)).toBe("/my-ess/documents");});

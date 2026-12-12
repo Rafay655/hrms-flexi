@@ -1,9 +1,10 @@
 // components/announcements/AnnouncementModal.tsx
 import React, { useEffect, useRef, useState } from "react";
+import {AppLoader} from "@/components/ui/app-loader";
+import {parseApiError} from "@/lib/api-error";
 import {toast} from "react-hot-toast";
 import {
   AlertCircle,
-  Loader2,
   X,
   Bell,
   Smartphone,
@@ -62,6 +63,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
   useEffect(() => {
     if (!open) return;
     if (editTarget) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Initialize the draft from the selected server record.
       setForm({
         title: editTarget.title,
         body: editTarget.body,
@@ -178,26 +180,26 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
     }
 
     if (isEdit) {
-      updateMutate({ uuid: editTarget!.uuid, formData }, { onSuccess: onSaved });
+      updateMutate({ uuid: editTarget!.uuid, formData }, { onSuccess: onSaved, onError:error=>setValidationError(parseApiError(error).message) });
     } else {
-      createMutate(formData, { onSuccess: onSaved });
+      createMutate(formData, { onSuccess: onSaved, onError:error=>setValidationError(parseApiError(error).message) });
     }
   };
 
-  const nowDatetimeLocal = new Date(Date.now() + 60_000).toISOString().slice(0, 16);
+  const [nowDatetimeLocal] = useState(()=>new Date(Date.now() + 60_000).toISOString().slice(0, 16));
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[90vh] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl" showCloseButton={false}>
-        <DialogHeader className="border-b border-slate-100 px-6 py-4">
-          <DialogTitle className="text-base font-semibold text-[#1E1B4B]">
+    <Dialog open={open} onOpenChange={(o) => {if(!o&&!isSaving)onClose();}}>
+      <DialogContent onEscapeKeyDown={event=>{if(isSaving)event.preventDefault();}} onInteractOutside={event=>{if(isSaving)event.preventDefault();}} className="flex max-h-[90dvh] w-full flex-col gap-0 overflow-hidden rounded-sm border-border bg-background p-0 font-sidebar sm:max-w-3xl data-[state=open]:animate-none data-[state=closed]:animate-none [&_input]:rounded-none [&_textarea]:rounded-none [&_button:not([role=switch])]:rounded-none" showCloseButton={false}>
+        <DialogHeader className="border-b border-border px-6 py-4">
+          <DialogTitle className="text-base font-semibold text-primary">
             {isEdit ? "Edit Announcement" : "New Announcement"}
           </DialogTitle>
         </DialogHeader>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {validationError && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               {validationError}
             </div>
@@ -240,30 +242,30 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
               placeholder="e.g. Office closed on public holiday"
               maxLength={255}
             />
-            <p className="text-right text-[10px] text-slate-400">{form.title.length} / 255</p>
+            <p className="text-right text-[10px] text-muted-foreground">{form.title.length} / 255</p>
           </div>
 
           {/* Body */}
           <div className="space-y-1.5">
             <Label htmlFor="ann-body">Body</Label>
-            <div className="flex items-center gap-1 rounded-t-md border border-b-0 border-input bg-slate-50 px-2 py-1.5">
+            <div className="flex items-center gap-1 rounded-t-md border border-b-0 border-input bg-muted px-2 py-1.5">
               {[
-                { Icon: Bold, title: "Bold", action: () => wrapSelection("**") },
-                { Icon: Italic, title: "Italic", action: () => wrapSelection("_") },
-                { Icon: Link2, title: "Link", action: () => wrapSelection("[", "](url)") },
-              ].map(({ Icon, title, action }) => (
+                { Icon: Bold, title: "Bold", prefix:"**",suffix:"**" },
+                { Icon: Italic, title: "Italic", prefix:"_",suffix:"_" },
+                { Icon: Link2, title: "Link", prefix:"[",suffix:"](url)" },
+              ].map(({ Icon, title, prefix, suffix }) => (
                 <button
                   key={title}
                   type="button"
-                  onClick={action}
+                  onClick={()=>wrapSelection(prefix,suffix)}
                   title={title}
                   aria-label={title}
-                  className="flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-200 hover:text-[#1E1B4B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1B4B]"
+                  className="flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ))}
-              <span className="ml-auto self-center pr-1 text-[10px] text-slate-400">Markdown supported</span>
+              <span className="ml-auto self-center pr-1 text-[10px] text-muted-foreground">Markdown supported</span>
             </div>
             <Textarea
               id="ann-body"
@@ -281,7 +283,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
             <Input id="ann-image" type="file" accept="image/*" onChange={handleImageChange} className="max-w-sm" />
             {imagePreview && (
               <div className="relative mt-2 inline-block">
-                <img src={imagePreview} alt="Preview" className="h-24 w-auto rounded-md border border-slate-200 object-cover" />
+                <img src={imagePreview} alt="Preview" className="h-24 w-auto rounded-md border border-border object-cover" />
                 <button
                   type="button"
                   onClick={() => {
@@ -289,7 +291,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
                     setImageFile(null);
                     setImagePreview(null);
                   }}
-                  className="absolute -right-2 -top-2 rounded-full bg-red-500 p-1 text-white hover:bg-red-600"
+                  className="absolute -right-2 -top-2 rounded-full bg-destructive/5 p-1 text-primary-foreground hover:bg-destructive/5"
                   aria-label="Remove image"
                 >
                   <X className="h-3 w-3" />
@@ -300,7 +302,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 
           {/* Importance */}
           <fieldset>
-            <legend className="mb-2 text-sm font-medium text-slate-700">Importance</legend>
+            <legend className="mb-2 text-sm font-medium text-foreground">Importance</legend>
             <div className="grid grid-cols-3 gap-3">
               {(["normal", "important", "urgent"] as ImportanceLevel[]).map((imp) => {
                 const cfg = IMPORTANCE_CONFIG[imp];
@@ -312,8 +314,8 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
                     onClick={() => set("importance", imp)}
                     aria-pressed={selected}
                     className={cn(
-                      "rounded-lg border px-3 py-2.5 text-xs font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1B4B]",
-                      selected ? cn(cfg.className, cfg.selectedRing) : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                      "rounded-lg border px-3 py-2.5 text-xs font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected ? cn(cfg.className, cfg.selectedRing) : "border-border bg-background text-foreground hover:border-border hover:bg-muted"
                     )}
                   >
                     {cfg.label}
@@ -325,10 +327,10 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 
           {/* Target Audience */}
           <div className="space-y-3">
-            <span className="text-sm font-medium text-slate-700">Target Audience</span>
+            <span className="text-sm font-medium text-foreground">Target Audience</span>
             <div className="flex items-center gap-2">
               <Checkbox id="target-all" checked={form.target_all} onCheckedChange={(checked) => set("target_all", !!checked)} />
-              <label htmlFor="target-all" className="cursor-pointer text-sm text-slate-700">All users</label>
+              <label htmlFor="target-all" className="cursor-pointer text-sm text-foreground">All users</label>
             </div>
             {!form.target_all && (
               <div className="ml-1 grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3">
@@ -339,7 +341,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
                       checked={form.target_roles.includes(role.value)}
                       onCheckedChange={() => toggleRole(role.value)}
                     />
-                    <label htmlFor={`role-${role.value}`} className="cursor-pointer text-sm text-slate-700">
+                    <label htmlFor={`role-${role.value}`} className="cursor-pointer text-sm text-foreground">
                       {role.label}
                     </label>
                   </div>
@@ -350,61 +352,61 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 
           {/* Delivery Channels */}
           <div className="space-y-3">
-            <span className="text-sm font-medium text-slate-700">Delivery Channels</span>
+            <span className="text-sm font-medium text-foreground">Delivery Channels</span>
             <div className="space-y-2">
-              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <div className="flex items-center gap-3 rounded-lg border border-border bg-muted px-3 py-2.5">
                 <Checkbox
                   id="ch-in-app"
                   checked={form.in_app_enabled}
                   onCheckedChange={(checked) => set("in_app_enabled", checked === true)}
                 />
-                <label htmlFor="ch-in-app" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-slate-700">
-                  <Bell className="h-4 w-4 text-[#1E1B4B]" aria-hidden="true" />
+                <label htmlFor="ch-in-app" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-foreground">
+                  <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
                   In-App Notification
                 </label>
               </div>
 
               <div className={cn(
                 "flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors",
-                form.push_enabled ? "border-slate-200 bg-white" : "border-slate-200 bg-slate-50"
+                form.push_enabled ? "border-border bg-background" : "border-border bg-muted"
               )}>
                 <Checkbox
                   id="ch-push"
                   checked={form.push_enabled}
                   onCheckedChange={(checked) => set("push_enabled", !!checked)}
                 />
-                <label htmlFor="ch-push" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-slate-700">
-                  <Smartphone className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <label htmlFor="ch-push" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-foreground">
+                  <Smartphone className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   Push Notification
                 </label>
               </div>
 
               <div className={cn(
                 "flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors",
-                form.email_enabled ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white"
+                form.email_enabled ? "border-indigo-300 bg-indigo-50" : "border-border bg-background"
               )}>
                 <Checkbox
                   id="ch-email"
                   checked={form.email_enabled}
                   onCheckedChange={(checked) => set("email_enabled", !!checked)}
                 />
-                <label htmlFor="ch-email" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-slate-700">
-                  <Mail className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <label htmlFor="ch-email" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-foreground">
+                  <Mail className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   Email
                 </label>
               </div>
 
               <div className={cn(
                 "flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors",
-                form.whatsapp_enabled ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white"
+                form.whatsapp_enabled ? "border-emerald-300 bg-emerald-50" : "border-border bg-background"
               )}>
                 <Checkbox
                   id="ch-whatsapp"
                   checked={form.whatsapp_enabled}
                   onCheckedChange={(checked) => set("whatsapp_enabled", !!checked)}
                 />
-                <label htmlFor="ch-whatsapp" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-slate-700">
-                  <MessageSquare className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <label htmlFor="ch-whatsapp" className="flex flex-1 cursor-pointer items-center gap-2 text-sm text-foreground">
+                  <MessageSquare className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   WhatsApp
                 </label>
               </div>
@@ -414,10 +416,10 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
           {/* Publish Timing (only if not draft) */}
           {!form.is_draft && (
             <div className="space-y-3">
-              <span className="text-sm font-medium text-slate-700">Publish Timing</span>
+              <span className="text-sm font-medium text-foreground">Publish Timing</span>
               <div className="flex gap-5">
                 {(["now", "schedule"] as const).map((mode) => (
-                  <label key={mode} className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                  <label key={mode} className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
                     <input
                       type="radio"
                       name="publish-mode"
@@ -432,7 +434,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
               </div>
               {form.publish_mode === "schedule" && (
                 <div className="space-y-1">
-                  <Label htmlFor="publish-at" className="text-xs text-slate-500">Schedule date &amp; time</Label>
+                  <Label htmlFor="publish-at" className="text-xs text-muted-foreground">Schedule date &amp; time</Label>
                   <Input
                     id="publish-at"
                     type="datetime-local"
@@ -448,8 +450,8 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 
           {/* Expires At */}
           <div className="space-y-1.5 pb-2">
-            <Label htmlFor="expires-at" className="text-sm font-medium text-slate-700">
-              Expires At <span className="font-normal text-slate-400">(optional)</span>
+            <Label htmlFor="expires-at" className="text-sm font-medium text-foreground">
+              Expires At <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <Input
               id="expires-at"
@@ -459,18 +461,18 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
               min={form.publish_at || nowDatetimeLocal}
               className="max-w-xs"
             />
-            <p className="text-xs text-slate-400">After this time the announcement will be marked as expired.</p>
+            <p className="text-xs text-muted-foreground">After this time the announcement will be marked as expired.</p>
           </div>
         </div>
 
-        <DialogFooter className="gap-2 border-t border-slate-100 px-6 py-4 sm:flex-row sm:justify-end">
+        <DialogFooter className="gap-2 border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
             Cancel
           </Button>
-          <Button type="button" onClick={handleSave} disabled={isSaving} className="bg-[#1E1B4B] text-white hover:bg-[#2d2a6e]">
+          <Button type="button" onClick={handleSave} disabled={isSaving} className="bg-primary text-primary-foreground hover:bg-[#2d2a6e]">
             {isSaving ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                <AppLoader variant="inline" label="" className="text-inherit"/>
                 Saving…
               </>
             ) : form.is_draft ? (

@@ -1,0 +1,12 @@
+import React from 'react';
+import {it,expect,vi,afterEach} from 'vitest';
+import {render,screen,fireEvent,cleanup,within} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import Page from './page';
+vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams()}));
+vi.mock('@/store/hooks',()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{user:{id:'u'},company:{id:'c'}}})}));
+vi.mock('@/lib/api',()=>({api:{get:vi.fn(async()=>({data:{success:true,data:{security:[{id:1,action:'login_failed',risk_level:'high',user_id:2,ip_address:'127.0.0.1',created_at:'2026-12-05T10:00:00Z'}],activity:[{id:1,action:'profile_updated',module:'PeopleHub',user_id:3,created_at:'2026-12-05T09:00:00Z'}],business:[]}}}))}}));
+vi.mock('@/hooks/useAuditTrail',()=>({useSecurityExport:()=>({mutate:vi.fn()}),useActivityExport:()=>({mutate:vi.fn()}),useBusinessExport:()=>({mutate:vi.fn()}),useAuditExportStatus:()=>({data:null})}));
+vi.mock('@/components/shared/listing-ui',async original=>{const ui=await original<typeof import('@/components/shared/listing-ui')>();return {...ui,ListingActions:({actions}:{actions:{label:string;onSelect:()=>void}[]})=><button onClick={actions[0].onSelect}>{actions[0].label}</button>};});
+afterEach(cleanup);
+it('shows distinct streams, searches the returned sample and opens event details',async()=>{const client=new QueryClient({defaultOptions:{queries:{retry:false}}});render(<QueryClientProvider client={client}><Page/></QueryClientProvider>);await screen.findByText('login failed');expect(screen.getByText('profile updated')).toBeInTheDocument();fireEvent.change(screen.getByLabelText('Search recent audit events…'),{target:{value:'login'}});expect(screen.queryByText('profile updated')).not.toBeInTheDocument();fireEvent.click(screen.getByRole('button',{name:'View details'}));expect(within(screen.getByRole('dialog')).getByText('127.0.0.1')).toBeInTheDocument();client.clear();});
