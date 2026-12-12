@@ -184,6 +184,8 @@ export const verifySignatureOtp = async (
     `/dms/signature-requests/${signatureRequestUuid}/verify`,
     { otp, ...(signatureImageUuid ? { signature_image_uuid: signatureImageUuid } : {}) },
   );
+  if (data?.success === false) throw Object.assign(new Error(data.message || 'Unable to sign the document.'), { response: { data } });
+  if (!data?.data || data.data.status !== 'signed') throw Object.assign(new Error('The server did not confirm a signed document. Refresh the request list to check its status.'), { code: 'SIGNATURE_CONFIRMATION_MISSING' });
   return data.data;
 };
 
@@ -267,9 +269,10 @@ export const resendSignatureOtp = async (
   signatureRequestUuid: string,
   signatoryUuid: string,
 ): Promise<void> => {
-  await api.post(
+  const { data } = await api.post(
     `/dms/signature-requests/${signatureRequestUuid}/signatories/${signatoryUuid}/resend-otp`,
   );
+  if (data?.success === false) throw Object.assign(new Error(data.message || 'Unable to send the signing code.'), { response: { data } });
 };
 
 export const verifySignatoryOtp = async (
@@ -282,6 +285,8 @@ export const verifySignatoryOtp = async (
     `/dms/signature-requests/${signatureRequestUuid}/signatories/${signatoryUuid}/verify`,
     { otp, ...(signatureImageUuid ? { signature_image_uuid: signatureImageUuid } : {}) },
   );
+  if (data?.success === false) throw Object.assign(new Error(data.message || 'Unable to sign the document.'), { response: { data } });
+  if (!data?.data || data.data.status !== 'signed') throw Object.assign(new Error('The server did not confirm a signed document. Refresh the request list to check its status.'), { code: 'SIGNATURE_CONFIRMATION_MISSING' });
   return data.data;
 };
 
