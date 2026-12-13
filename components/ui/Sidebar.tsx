@@ -9,12 +9,14 @@ import { usePermissions } from "@/hooks/use-permissions";
 import Lucide from "./Lucide";
 import { modules, getModuleIdForPath } from "@/lib/sidebarData";
 import { activeModuleLink } from "@/lib/module-navigation";
+import { filterMenuOrAll } from "@/lib/sidebar-permissions";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { toggleDropdown } from "@/store/sidebarSlice";
 import { useLeaveDelegation } from "@/hooks/useLeaveDelegation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 type RawSubMenu = {
+  permissions?: string[];
   disabled?: boolean;
   id: number;
   icon: string;
@@ -24,6 +26,7 @@ type RawSubMenu = {
 };
 
 type RawMenuItem = {
+  permissions?: string[];
   disabled?: boolean;
   id: number;
   icon: string;
@@ -41,14 +44,16 @@ type NavItem = {
   subMenu?: NavItem[];
 };
 
-const buildNavItemsFromModule = (moduleId: number) => {
+const buildNavItemsFromModule = (moduleId: number, permissions?: readonly string[], roles?: readonly string[]) => {
   const selectedModule = modules.find((m) => m.id === moduleId);
 
   if (!selectedModule) {
     return { navItems: [] as NavItem[], moduleName: "Flexi HRMS", moduleTagline: undefined as string | undefined };
   }
 
-  const navItems: NavItem[] = (selectedModule.Menu || []).map((menuItem: RawMenuItem) => {
+  // Entries that opted in with `permissions` are hidden from users who hold none of them; every other entry is untouched.
+  const visibleMenu = filterMenuOrAll((selectedModule.Menu || []) as RawMenuItem[], permissions, roles);
+  const navItems: NavItem[] = visibleMenu.map((menuItem: RawMenuItem) => {
     const subMenu: NavItem[] | undefined = menuItem.subMenu?.map((subItem: RawSubMenu) => ({
       id: subItem.id.toString(),
       label: subItem.title,
@@ -131,7 +136,9 @@ export const Sidebar: React.FC<{ collapsed?: boolean }> = ({ collapsed = false }
 
   const mounted = React.useSyncExternalStore(subscribeToHydration, clientHydrationSnapshot, serverHydrationSnapshot);
 
-  const { navItems: baseNavItems, moduleName, moduleTagline } = buildNavItemsFromModule(activeModuleId);
+  const userPermissions = useAppSelector((s) => s.auth.permissions);
+  const userRoles = useAppSelector((s) => s.auth.roles);
+  const { navItems: baseNavItems, moduleName, moduleTagline } = buildNavItemsFromModule(activeModuleId, userPermissions, userRoles);
   const delegation = useLeaveDelegation(activeModuleId === 5 || activeModuleId === 7);
   const temporaryLinks: NavItem[] = [];
   if (delegation.data?.is_temporary_approver && !delegation.isError) {

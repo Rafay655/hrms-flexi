@@ -36,6 +36,9 @@ export default function DashboardShell({
     if (!sidebarOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Escape belongs to whatever is on top: a dialog, menu or option list closes first (and returns focus to its own trigger).
+        // Without this the same keypress also collapsed the sidebar and stole focus from the dialog.
+        if (event.defaultPrevented || document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')) return;
         if (isDesktop) setDesktopOpen(false);
         else setMobileOpen(false);
         document.getElementById("sidebar-toggle")?.focus();
@@ -53,6 +56,12 @@ export default function DashboardShell({
 
   return (
     <div className="flex min-h-screen bg-background">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-[#1E1B4B] focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-lg focus:outline-2 focus:outline-offset-2 focus:outline-white"
+      >
+        Skip to main content
+      </a>
       {/* Keep navigation mounted so both opening and closing can animate. */}
       <div
         id="dashboard-sidebar"
@@ -83,7 +92,7 @@ export default function DashboardShell({
           sidebarOpen={sidebarOpen}
           onMenuClick={() => isDesktop ? setDesktopOpen((open) => !open) : setMobileOpen((open) => !open)}
           />
-        <div className="max-w-7xl mx-auto px-4 md:px-6 py-5">
+        <div id="main-content" tabIndex={-1} className="max-w-7xl mx-auto px-4 md:px-6 py-5 outline-none">
           <Breadcrumb />
           <PermissionBoundary><HrmsShiftProvider>{children}</HrmsShiftProvider></PermissionBoundary>
         </div>

@@ -7,16 +7,16 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { AssignSeatDialog, type AssignSeatValues } from '@/components/ams/RecordDialogs';
+import { RecordHistory, RecordDates } from '@/components/ams/RecordHistory';
 import { amsService } from '@/services/ams.service';
+import { LicenseDialog, type LicenseValues } from '@/components/ams/LicenseDialog';
+import { parseApiError, type ParsedApiError } from '@/lib/api-error';
+import { formatDate, formatMoney } from '@/lib/ams-format';
 import { employeeService } from '@/services/employee.service';
 import { useAppSelector } from '@/store/hooks';
 
@@ -39,12 +39,10 @@ export default function LicenseDetailPage() {
   const canManage = permissions.includes('ams.license.manage');
 
   const [assignOpen, setAssignOpen] = useState(false);
-  const [assignForm, setAssignForm] = useState({ employee_uuid: '', assigned_date: new Date().toISOString().slice(0, 10) });
+  const [assignError, setAssignError] = useState<ParsedApiError | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [editForm, setEditForm] = useState({
-    name: '', publisher_name: '', seats_purchased: '1', cost_per_seat: '',
-    billing_term: 'annual', purchase_date: '', expiry_date: '', notes: '',
-  });
+  const [editError, setEditError] = useState<ParsedApiError | null>(null);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [assignmentsPage, setAssignmentsPage] = useState(1);
 
@@ -60,7 +58,7 @@ export default function LicenseDetailPage() {
   const assignments = assignmentsRes?.data ?? [];
   const assignmentsMeta = assignmentsRes?.meta;
 
-  const { data: employees } = useQuery({
+  const { data: employees, isLoading: employeesLoading } = useQuery({
     queryKey: ['people-hub', 'employees', 'all'],
     queryFn: () => employeeService.getAll({ per_page: 500, detailed: 0 }),
   });
@@ -72,16 +70,13 @@ export default function LicenseDetailPage() {
   };
 
   const assign = useMutation({
-    mutationFn: () => amsService.assignLicense(uuid, {
-      employee_uuid: assignForm.employee_uuid, assigned_date: assignForm.assigned_date,
-    }),
+    mutationFn: (v: AssignSeatValues) => amsService.assignLicense(uuid, v),
     onSuccess: () => {
       toast.success('Seat assigned.');
-      setAssignOpen(false);
-      setAssignForm({ employee_uuid: '', assigned_date: new Date().toISOString().slice(0, 10) });
+      setAssignOpen(false); setAssignError(null);
       invalidate();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not assign seat.'),
+    onError: (e: unknown) => setAssignError(parseApiError(e)),   // stays in the open dialog
   });
 
   const revoke = useMutation({
@@ -90,29 +85,21 @@ export default function LicenseDetailPage() {
       toast.success('Seat revoked.');
       invalidate();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not revoke seat.'),
+    onError: (e: { response?: { data?: { message?: string } } }) => toast.error(e?.response?.data?.message ?? 'Could not revoke seat.'),
   });
 
+  // The dialog hands back clean values (a blank key is left out so the stored key is kept; only an explicit new key or "remove" changes it).
   const update = useMutation({
-    mutationFn: () => amsService.updateLicense(uuid, {
-      name: editForm.name,
-      publisher_name: editForm.publisher_name || null,
-      seats_purchased: Number(editForm.seats_purchased),
-      cost_per_seat: editForm.cost_per_seat ? Number(editForm.cost_per_seat) : null,
-      billing_term: editForm.billing_term,
-      purchase_date: editForm.purchase_date || null,
-      expiry_date: editForm.billing_term === 'perpetual' ? null : (editForm.expiry_date || null),
-      notes: editForm.notes || null,
-    }),
+    mutationFn: (values: LicenseValues) => amsService.updateLicense(uuid, { ...values }),
     onSuccess: () => {
       toast.success('License updated.');
       setEditOpen(false);
+      setEditError(null);
       invalidate();
     },
-    // Server 422s (e.g. downsize-below-active-count, expiry-before-purchase) surfaced
-    // verbatim rather than swallowed — design spec's invariants are only reachable
-    // through the product if their rejection is visible here.
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not update license.'),
+    // Server 422s (e.g. downsize-below-active-count, purchase date past assignment history) stay in the open dialog,
+    // under the field where there is one, with everything typed kept: the invariants are only usable if their rejection is visible.
+    onError: (e: unknown) => setEditError(parseApiError(e)),
   });
 
   const remove = useMutation({
@@ -124,23 +111,10 @@ export default function LicenseDetailPage() {
     },
     // e.g. delete-with-active-assignments 422 — surfaced verbatim, matching
     // vendors/page.tsx's deleteMutation.onError convention.
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not delete license.'),
+    onError: (e: { response?: { data?: { message?: string } } }) => toast.error(e?.response?.data?.message ?? 'Could not delete license.'),
   });
 
-  const openEdit = () => {
-    if (!license) return;
-    setEditForm({
-      name: license.name,
-      publisher_name: license.publisher_name ?? '',
-      seats_purchased: String(license.seats_purchased),
-      cost_per_seat: license.cost_per_seat ?? '',
-      billing_term: license.billing_term,
-      purchase_date: license.purchase_date ?? '',
-      expiry_date: license.expiry_date ?? '',
-      notes: license.notes ?? '',
-    });
-    setEditOpen(true);
-  };
+  const openEdit = () => { setEditError(null); setEditOpen(true); };
 
   if (isLoading || !license) {
     return <div className="p-6 text-center text-gray-500">Loading license...</div>;
@@ -151,13 +125,26 @@ export default function LicenseDetailPage() {
   return (
     <div className="p-3">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle className="text-2xl">{license.name}</CardTitle>
             <p className="text-sm text-gray-500">{license.publisher_name ?? '—'}</p>
+            <RecordDates createdAt={license.created_at} updatedAt={license.updated_at} />
+            <p className="text-xs text-gray-500" data-testid="license-meta">
+              {license.license_type ? license.license_type.charAt(0).toUpperCase() + license.license_type.slice(1) : 'Type not set'}
+              {license.is_active === false && <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-gray-700">Inactive</span>}
+              {license.has_license_key && (
+                <span className="ml-2" data-testid="license-key">
+                  Key: <span className="font-mono">{revealedKey ?? license.license_key_masked}</span>
+                  {canManage && (revealedKey === null
+                    ? <button type="button" className="ml-2 text-blue-700 underline" onClick={() => amsService.revealLicenseKey(uuid).then(setRevealedKey).catch(() => toast.error('Could not reveal the key.'))}>Reveal</button>
+                    : <button type="button" className="ml-2 text-blue-700 underline" onClick={() => setRevealedKey(null)}>Hide</button>)}
+                </span>
+              )}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge className={EXPIRY_COLORS[license.expiry_state]}>{license.expiry_date ?? 'Perpetual'}</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge className={EXPIRY_COLORS[license.expiry_state]}>{license.expiry_date ? formatDate(license.expiry_date) : 'Perpetual'}</Badge>
             {canManage && (
               <>
                 <Button size="sm" variant="outline" onClick={openEdit}>Edit</Button>
@@ -171,14 +158,14 @@ export default function LicenseDetailPage() {
             <div><p className="text-sm text-gray-500">Seats Purchased</p><p className="text-xl font-semibold">{license.seats_purchased}</p></div>
             <div><p className="text-sm text-gray-500">Active Assignments</p><p className="text-xl font-semibold">{license.active_assignments}</p></div>
             <div><p className="text-sm text-gray-500">Available</p><p className="text-xl font-semibold">{license.available_seats}</p></div>
-            <div><p className="text-sm text-gray-500">Cost / Seat</p><p className="text-xl font-semibold">{license.cost_per_seat ? `PKR ${license.cost_per_seat}` : '—'}</p></div>
+            <div><p className="text-sm text-gray-500">Cost / Seat</p><p className="text-xl font-semibold">{formatMoney(license.cost_per_seat)}</p></div>
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-medium">Assignment Roster</h3>
               {canManage && (
-                <Button size="sm" disabled={!canAssign} onClick={() => setAssignOpen(true)}>Assign Seat</Button>
+                <Button size="sm" disabled={!canAssign} onClick={() => { setAssignError(null); setAssignOpen(true); }}>Assign Seat</Button>
               )}
             </div>
             <div className="border border-gray-200 rounded-lg overflow-hidden overflow-x-auto">
@@ -197,9 +184,9 @@ export default function LicenseDetailPage() {
                   ) : (
                     assignments.map((a) => (
                       <tr key={a.uuid}>
-                        <td className="py-2 px-3">{a.employee ? `Employee ${a.employee.uuid.slice(0, 8)}` : `${a.asset?.asset_tag} — ${a.asset?.name}`}</td>
-                        <td className="py-2 px-3">{a.assigned_date}</td>
-                        <td className="py-2 px-3">{a.revoked_date ?? '—'}</td>
+                        <td className="py-2 px-3">{a.employee ? (a.employee.name || a.employee.employee_code || `Employee ${a.employee.uuid.slice(0, 8)}`) : `${a.asset?.asset_tag} — ${a.asset?.name}`}</td>
+                        <td className="py-2 px-3">{formatDate(a.assigned_date)}</td>
+                        <td className="py-2 px-3">{formatDate(a.revoked_date)}</td>
                         <td className="py-2 px-3 text-right">
                           {canManage && !a.revoked_date && (
                             <Button size="sm" variant="outline" onClick={() => revoke.mutate(a.uuid)} disabled={revoke.isPending}>Revoke</Button>
@@ -222,69 +209,30 @@ export default function LicenseDetailPage() {
               </div>
             )}
           </div>
+          <div>
+            <h3 className="font-medium mb-3">History</h3>
+            <RecordHistory queryKey={['ams', 'licenses', uuid, 'history']} load={() => amsService.getLicenseHistory(uuid)} />
+          </div>
         </CardContent>
       </Card>
 
-      <Dialog open={assignOpen} onOpenChange={setAssignOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Assign Seat</DialogTitle></DialogHeader>
-          <div className="grid gap-4">
-            <div>
-              <Label className="mb-2">Employee</Label>
-              <Select value={assignForm.employee_uuid} onValueChange={(uuid) => setAssignForm({ ...assignForm, employee_uuid: uuid })}>
-                <SelectTrigger><SelectValue placeholder="Search employee" /></SelectTrigger>
-                <SelectContent>
-                  {(employees ?? []).map((e) => (
-                    <SelectItem key={e.uuid} value={e.uuid}>{e.name ?? e.employee_code}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div><Label className="mb-2">Assigned Date</Label><Input type="date" value={assignForm.assigned_date} onChange={(e) => setAssignForm({ ...assignForm, assigned_date: e.target.value })} /></div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAssignOpen(false)}>Cancel</Button>
-            <Button disabled={!assignForm.employee_uuid || assign.isPending} onClick={() => assign.mutate()}>
-              {assign.isPending ? 'Assigning...' : 'Assign Seat'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {assignOpen && (
+        <AssignSeatDialog licenseName={license.name} availableSeats={license.available_seats}
+          employees={(employees ?? []).map((e) => ({ value: e.uuid, label: e.name && e.employee_code && e.name !== e.employee_code ? `${e.name} · ${e.employee_code}` : (e.name ?? e.employee_code ?? '') }))}
+          employeesLoading={employeesLoading} saving={assign.isPending} error={assignError}
+          onClose={() => { setAssignOpen(false); setAssignError(null); }} onSubmit={(v) => assign.mutate(v)} />
+      )}
 
-      {/* ── Edit license master fields (design spec §8, final-review fix #6) ── */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Edit License</DialogTitle></DialogHeader>
-          <div className="grid gap-4">
-            <div><Label className="mb-2">Name</Label><Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></div>
-            <div><Label className="mb-2">Publisher (optional)</Label><Input value={editForm.publisher_name} onChange={(e) => setEditForm({ ...editForm, publisher_name: e.target.value })} /></div>
-            <div><Label className="mb-2">Seats Purchased</Label><Input type="number" min={1} value={editForm.seats_purchased} onChange={(e) => setEditForm({ ...editForm, seats_purchased: e.target.value })} /></div>
-            <div><Label className="mb-2">Cost per Seat (optional)</Label><Input type="number" min={0} value={editForm.cost_per_seat} onChange={(e) => setEditForm({ ...editForm, cost_per_seat: e.target.value })} /></div>
-            <div>
-              <Label className="mb-2">Billing Term</Label>
-              <Select value={editForm.billing_term} onValueChange={(v) => setEditForm({ ...editForm, billing_term: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="monthly">Monthly</SelectItem>
-                  <SelectItem value="annual">Annual</SelectItem>
-                  <SelectItem value="perpetual">Perpetual</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div><Label className="mb-2">Purchase Date (optional)</Label><Input type="date" value={editForm.purchase_date} onChange={(e) => setEditForm({ ...editForm, purchase_date: e.target.value })} /></div>
-            {editForm.billing_term !== 'perpetual' && (
-              <div><Label className="mb-2">Expiry Date</Label><Input type="date" value={editForm.expiry_date} onChange={(e) => setEditForm({ ...editForm, expiry_date: e.target.value })} /></div>
-            )}
-            <div><Label className="mb-2">Notes (optional)</Label><Textarea value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} /></div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button disabled={!editForm.name || update.isPending} onClick={() => update.mutate()}>
-              {update.isPending ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {editOpen && license && (
+        <LicenseDialog
+          license={license}
+          saving={update.isPending}
+          error={editError}
+          onClose={() => { setEditOpen(false); setEditError(null); }}
+          onSubmit={(values) => update.mutate(values)}
+        />
+      )}
+
 
       {/* ── Delete confirmation (final-review fix #6) ── */}
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>

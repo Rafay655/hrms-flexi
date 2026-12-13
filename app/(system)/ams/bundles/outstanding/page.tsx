@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
+import { ListFooter } from '@/components/ams/ListFooter';
 import { amsService } from '@/services/ams.service';
 import type { BundleApplicationStatus } from '@/types/ams.types';
 
@@ -34,17 +36,21 @@ const STATUS_LABELS: Record<BundleApplicationStatus, string> = {
 // failure, so the wording must not say "Retry".
 export default function OutstandingBundlesPage() {
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(15);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['ams', 'bundle-applications', 'outstanding', page],
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+    queryKey: ['ams', 'bundle-applications', 'outstanding', page, perPage],
     queryFn: () => amsService.getBundleApplications({
       status: 'open,partially_fulfilled',
       page,
-      per_page: 15,
+      per_page: perPage,
     }),
+    placeholderData: (prev) => prev,
   });
   const applications = data?.data ?? [];
   const meta = data?.meta;
+  if (meta && meta.total > 0 && page > meta.last_page) setPage(meta.last_page);
+  const firstSerial = ((meta?.current_page ?? page) - 1) * perPage;
 
   return (
     <div className="p-3">
@@ -52,7 +58,7 @@ export default function OutstandingBundlesPage() {
         <CardHeader>
           <CardTitle className="text-2xl">Outstanding Bundle Fulfillments</CardTitle>
           <p className="text-sm text-gray-500">
-            Onboarding bundle applications still awaiting fulfillment.
+            Onboarding bundle applications still awaiting fulfillment{meta ? ` · ${meta.total} outstanding` : ''}.
           </p>
         </CardHeader>
         <CardContent>
@@ -60,6 +66,7 @@ export default function OutstandingBundlesPage() {
             <table className="w-full">
               <thead className="bg-gray-50 border-b">
                 <tr>
+                  <th className="py-3 px-3 text-left text-xs font-semibold text-gray-700 uppercase w-12">#</th>
                   <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Employee</th>
                   <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Bundle</th>
                   <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Status</th>
@@ -68,15 +75,22 @@ export default function OutstandingBundlesPage() {
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-100">
-                {isLoading ? (
-                  <tr><td colSpan={5} className="py-12 text-center text-gray-500">Loading...</td></tr>
+                {isLoading || (meta && meta.total > 0 && applications.length === 0) ? (
+                  <tr><td colSpan={6} className="p-0" data-testid="outstanding-loading"><LoadingSkeleton rows={6} /></td></tr>
+                ) : isError ? (
+                  <tr><td colSpan={6} className="py-10 text-center text-sm text-red-700" role="alert">
+                    Could not load outstanding fulfillments. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
+                  </td></tr>
                 ) : applications.length === 0 ? (
-                  <tr><td colSpan={5} className="py-12 text-center text-gray-500">No outstanding bundle fulfillments.</td></tr>
+                  <tr><td colSpan={6} className="py-10 text-center text-sm text-gray-600" data-testid="outstanding-empty">
+                    Nothing is waiting to be fulfilled. Applications appear here when HR completes onboarding for a designation that has a bundle, or when IT applies a bundle from the Assignments page.
+                  </td></tr>
                 ) : (
-                  applications.map((app) => {
+                  applications.map((app, i) => {
                     const outstanding = (app.items ?? []).reduce((sum, item) => sum + item.outstanding, 0);
                     return (
                       <tr key={app.uuid} className="hover:bg-gray-50">
+                        <td className="py-4 px-3 text-sm text-gray-500 tabular-nums" data-testid="serial-no">{firstSerial + i + 1}</td>
                         <td className="py-4 px-6 text-sm font-medium text-gray-900">
                           {app.employee?.name ?? `Employee ${app.employee?.uuid.slice(0, 8) ?? '—'}`}
                         </td>
@@ -98,15 +112,7 @@ export default function OutstandingBundlesPage() {
             </table>
           </div>
 
-          {meta && meta.last_page > 1 && (
-            <div className="flex justify-between items-center mt-4 text-sm text-gray-600">
-              <span>Page {meta.current_page} of {meta.last_page}</span>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
-                <Button variant="outline" size="sm" disabled={page === meta.last_page} onClick={() => setPage(page + 1)}>Next</Button>
-              </div>
-            </div>
-          )}
+          <ListFooter meta={meta} onPage={setPage} perPage={perPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} isFetching={isFetching} />
         </CardContent>
       </Card>
     </div>

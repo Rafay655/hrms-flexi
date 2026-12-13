@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { CsvDownloadButton, ReportBodyState } from '@/components/ams/ReportParts';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -16,10 +15,10 @@ export default function AmsUtilizationReportPage() {
 
   const { data: categories } = useQuery({
     queryKey: ['ams', 'categories', 'all'],
-    queryFn: () => amsService.getCategories({ per_page: 100 }),
+    queryFn: () => amsService.getCategories({ all: true }),
   });
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['ams', 'reports', 'utilization', categoryId],
     queryFn: () => amsService.getUtilizationReport(categoryId),
   });
@@ -35,13 +34,7 @@ export default function AmsUtilizationReportPage() {
               <CardTitle className="text-2xl font-bold text-gray-900">Asset Utilization</CardTitle>
               <p className="text-sm text-gray-500 mt-1">Status breakdown and assignment rate by category</p>
             </div>
-            <Button
-              variant="outline"
-              className="gap-2"
-              onClick={() => amsService.downloadReportCsv('utilization', categoryId)}
-            >
-              <Download className="h-4 w-4" /> Download CSV
-            </Button>
+            <CsvDownloadButton slug="utilization" categoryId={categoryId} />
           </div>
         </CardHeader>
         <CardContent className="p-6">
@@ -77,11 +70,9 @@ export default function AmsUtilizationReportPage() {
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-100">
-                  {isLoading ? (
-                    <tr><td colSpan={9} className="py-12 text-center text-gray-500">Loading...</td></tr>
-                  ) : rows.length === 0 ? (
-                    <tr><td colSpan={9} className="py-12 text-center text-gray-500">No assets found.</td></tr>
-                  ) : (
+                  <ReportBodyState colSpan={9} isLoading={isLoading} isError={isError} isEmpty={rows.length === 0}
+                    emptyText="No assets are registered yet, so there is nothing to break down." onRetry={() => refetch()} />
+                  {!isLoading && !isError && (
                     rows.map((row) => (
                       <tr key={row.category_id ?? 'uncategorized'} className="hover:bg-gray-50">
                         <td className="py-4 px-6 text-sm font-medium text-gray-900">{row.category_name ?? 'Uncategorized'}</td>
@@ -97,7 +88,7 @@ export default function AmsUtilizationReportPage() {
                     ))
                   )}
                 </tbody>
-                {!isLoading && rows.length > 0 && data && (
+                {!isLoading && !isError && rows.length > 0 && data && (
                   <tfoot className="bg-gray-50 border-t-2 border-gray-300 font-semibold">
                     <tr>
                       <td className="py-3 px-6 text-sm text-gray-900">Total</td>

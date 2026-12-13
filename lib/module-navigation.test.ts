@@ -5,6 +5,13 @@ import sidebar, { setActiveModuleId } from "@/store/sidebarSlice";
 
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 const letterForge = getModuleIdForPath("/letter-forge")!;
+it("opens the existing Insight360 overview from its module tile", () => {
+  expect(moduleDestination(10)).toEqual({ id: 10, path: "/insight360" });
+  expect(moduleRoute("/insight360")?.id).toBe(10);
+});
+it("opens the existing learning workspace from the SkillForge tile", () => {
+  expect(moduleDestination(27)).toEqual({ id: 27, path: "/perform-pro/learning" });
+});
 it("opens the recovered skills workspace from the PerformPro module tile", () => {
   expect(moduleDestination(4)).toEqual({ id: 4, path: "/perform-pro/skills" });
   expect(moduleRoute("/perform-pro/skills")?.id).toBe(4);

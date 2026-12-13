@@ -24,19 +24,23 @@ export function initRealtime(authToken: string, userId: number | string) {
     echo = null;
   }
 
+  const forceTLS = (process.env.NEXT_PUBLIC_REVERB_SCHEME || "https") === "https";
+  const port = Number(process.env.NEXT_PUBLIC_REVERB_PORT || (forceTLS ? 443 : 80));
+  // The API base includes /v1; broadcast authentication is mounted at /api.
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || "/api")
+    .replace(/\/+$/, "")
+    .replace(/\/v\d+$/, "");
+
   echo = new Echo({
     broadcaster: "reverb",
     key: process.env.NEXT_PUBLIC_REVERB_APP_KEY,
     wsHost:
       process.env.NEXT_PUBLIC_REVERB_HOST || "flexiapi.myflexihr.com",
-    // NOTE: currently plain ws:// on port 8080 — no TLS in front of
-    // Reverb yet. Switch to wsPort/wssPort 443 + forceTLS: true once
-    // SSL is set up on the Reverb server.
-  wsPort: 443,
-wssPort: 443,
-forceTLS: true,
-enabledTransports: ["wss"],
-    authEndpoint: "https://flexiapi.myflexihr.com/api/broadcasting/auth",
+    wsPort: port,
+    wssPort: port,
+    forceTLS,
+    enabledTransports: forceTLS ? ["wss"] : ["ws"],
+    authEndpoint: `${apiBase}/broadcasting/auth`,
     auth: {
       headers: {
         Authorization: `Bearer ${authToken}`,
