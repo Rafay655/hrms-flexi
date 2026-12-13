@@ -16,17 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +41,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
+import { FilterChips, type FilterChip } from '@/components/ams/FilterChips';
+import { CategoryDialog, type CategoryValues } from '@/components/ams/CategoryDialog';
+import { parseApiError, type ParsedApiError } from '@/lib/api-error';
+import { SortHeader } from '@/components/ams/SortHeader';
+import type { SortState } from '@/lib/ams-sort';
+import { useAmsCan } from '@/lib/ams-permissions';
+import { urlNumber, urlText, useUrlSync } from '@/lib/ams-url';
+import { initialSort } from '@/lib/ams-sort';
 import { amsService } from '@/services/ams.service';
 import type { AmsCategory, PageMeta } from '@/types/ams.types';
 
@@ -70,17 +69,6 @@ function useDebounced<T>(value: T, delay = 400) {
   return debounced;
 }
 
-// ── Types ──────────────────────────────────────────────
-type Form = Partial<AmsCategory>;
-const blank: Form = {
-  code: '',
-  name: '',
-  depreciation_method: 'straight_line',
-  useful_life_years: 3,
-  residual_value_pct: 10,
-  requires_serial: true,
-  is_active: true,
-};
 
 const DEPRECIATION_LABELS: Record<string, string> = {
   straight_line: 'Straight Line',
@@ -99,23 +87,27 @@ const getStatusBadge = (isActive: boolean) => {
 // ── Main Component ────────────────────────────────────
 export default function AmsCategoriesPage() {
   const queryClient = useQueryClient();
+  const can = useAmsCan();
 
   // ── Query params ────────────────────────────────────
-  const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState(10);
-  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(() => urlNumber('page', 1));
+  const [perPage, setPerPage] = useState(() => urlNumber('per', 10, [10, 15, 25, 50, 100]));
+  const [search, setSearch] = useState(() => urlText('q'));
+  const [sort, setSort] = useState<SortState>(() => initialSort(['code', 'name']));
   const debouncedSearch = useDebounced(search, 400);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(() => urlText('status'));
+  useUrlSync({ q: debouncedSearch, status: statusFilter, sort, page, per: perPage }, { q: '', status: '', sort: '', page: 1, per: 10 });
 
   // ── Fetch data ──────────────────────────────────────
-  const { data, isLoading, isFetching } = useQuery<CategoriesResponse>({
-    queryKey: ['ams', 'categories', { page, perPage, search: debouncedSearch, status: statusFilter }],
+  const { data, isLoading, isFetching, isError, refetch } = useQuery<CategoriesResponse>({
+    queryKey: ['ams', 'categories', { page, perPage, search: debouncedSearch, status: statusFilter, sort }],
     queryFn: async () => {
       const response = await amsService.getCategories({
         page,
         per_page: perPage,
         search: debouncedSearch || undefined,
         active_only: statusFilter === 'active' ? true : undefined,
+        sort: sort || undefined,
       });
       return response as CategoriesResponse;
     },
@@ -130,17 +122,22 @@ export default function AmsCategoriesPage() {
   // ── Mutations ───────────────────────────────────────
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['ams', 'categories'] });
 
+  // One dialog serves create and edit. A server complaint stays in the open dialog, under its field, with everything typed kept.
+  const [dialog, setDialog] = useState<{ category?: AmsCategory } | null>(null);
+  const [dialogError, setDialogError] = useState<ParsedApiError | null>(null);
+  const closeDialog = () => { setDialog(null); setDialogError(null); };
+
   const createMutation = useMutation({
-    mutationFn: (payload: Form) => amsService.createCategory(payload),
-    onSuccess: () => { toast.success('Category created.'); invalidate(); resetForm(); },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not create category.'),
+    mutationFn: (payload: CategoryValues) => amsService.createCategory(payload),
+    onSuccess: () => { toast.success('Category created.'); invalidate(); closeDialog(); },
+    onError: (e: unknown) => setDialogError(parseApiError(e)),
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ uuid, payload }: { uuid: string; payload: Form }) =>
+    mutationFn: ({ uuid, payload }: { uuid: string; payload: CategoryValues }) =>
       amsService.updateCategory(uuid, payload),
-    onSuccess: () => { toast.success('Category updated.'); invalidate(); resetForm(); },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not update category.'),
+    onSuccess: () => { toast.success('Category updated.'); invalidate(); closeDialog(); },
+    onError: (e: unknown) => setDialogError(parseApiError(e)),
   });
 
   const deleteMutation = useMutation({
@@ -150,48 +147,15 @@ export default function AmsCategoriesPage() {
   });
 
   // ── Modal state ─────────────────────────────────────
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState<AmsCategory | null>(null);
+  const openCreate = () => { setDialogError(null); setDialog({}); };
+  const openEdit = (category: AmsCategory) => { setDialogError(null); setDialog({ category }); };
 
-  const [form, setForm] = useState<Form>({ ...blank });
-  const [editUuid, setEditUuid] = useState<string | null>(null);
-
-  const resetForm = () => {
-    setForm({ ...blank });
-    setEditUuid(null);
-    setIsCreateModalOpen(false);
-    setIsEditModalOpen(false);
-  };
-
-  const openCreate = () => {
-    setForm({ ...blank });
-    setEditUuid(null);
-    setIsCreateModalOpen(true);
-  };
-
-  const openEdit = (category: AmsCategory) => {
-    setForm({ ...category });
-    setEditUuid(category.uuid);
-    setIsEditModalOpen(true);
-  };
-
-  const handleSave = () => {
-    if (!form.code || !form.name) {
-      toast.error('Code and name are required.');
-      return;
-    }
-    if (editUuid) {
-      updateMutation.mutate({ uuid: editUuid, payload: form });
-    } else {
-      createMutation.mutate(form);
-    }
-  };
-
-  // ── Reset page on filter change ─────────────────────
-  useEffect(() => {
-    setPage(1);
-  }, [perPage, debouncedSearch, statusFilter]);
+  const chips: FilterChip[] = [
+    ...(debouncedSearch ? [{ key: 'q', label: `Search: “${debouncedSearch}”`, clear: () => setSearch('') }] : []),
+    ...(statusFilter ? [{ key: 'status', label: 'Status: Active only', clear: () => setStatusFilter('') }] : []),
+  ];
+  const clearAllFilters = () => { setSearch(''); setStatusFilter(''); setPage(1); };
 
   const showingFrom = totalEntries > 0 ? (currentPage - 1) * perPage + 1 : 0;
   const showingTo = totalEntries > 0 ? Math.min(currentPage * perPage, totalEntries) : 0;
@@ -208,14 +172,17 @@ export default function AmsCategoriesPage() {
               <p className="text-sm text-gray-500 mt-1">
                 {totalEntries.toLocaleString()} categories • Depreciation rules and asset classification
               </p>
+              {!can.manageCategories && <p className="text-xs text-gray-500 mt-1" data-testid="read-only-note">You can view categories but not change them.</p>}
             </div>
-            <Button
-              className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2"
-              onClick={openCreate}
-              disabled={createMutation.isPending}
-            >
-              <Plus className="h-4 w-4" /> New Category
-            </Button>
+            {can.manageCategories && (
+              <Button
+                className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2"
+                onClick={openCreate}
+                disabled={createMutation.isPending}
+              >
+                <Plus className="h-4 w-4" /> New Category
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -227,13 +194,13 @@ export default function AmsCategoriesPage() {
               <Input
                 placeholder="Search by code or name..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 className="pl-10 border-gray-300 focus:border-[#1E1B4B] focus:ring-[#1E1B4B]"
               />
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm text-gray-600">Status</span>
-              <Select value={statusFilter || 'all'} onValueChange={(val) => setStatusFilter(val === 'all' ? '' : val)}>
+              <Select value={statusFilter || 'all'} onValueChange={(val) => { setStatusFilter(val === 'all' ? '' : val); setPage(1); }}>
                 <SelectTrigger className="w-36 border-gray-300">
                   <SelectValue placeholder="All" />
                 </SelectTrigger>
@@ -266,6 +233,8 @@ export default function AmsCategoriesPage() {
               <span className="text-sm text-gray-600">entries</span>
             </div>
           </div>
+
+          <FilterChips chips={chips} onClearAll={clearAllFilters} onChange={() => setPage(1)} />
 
           {/* Stats Bar */}
           <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-4 flex items-center justify-between">
@@ -301,8 +270,8 @@ export default function AmsCategoriesPage() {
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider w-12">SR. NO.</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">CODE</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">NAME</th>
+                    <SortHeader label="Code" sortKey="code" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
+                    <SortHeader label="Name" sortKey="name" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">DEPRECIATION</th>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">USEFUL LIFE</th>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">REQUIRES SERIAL</th>
@@ -312,18 +281,17 @@ export default function AmsCategoriesPage() {
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-100">
                   {isLoading ? (
-                    <tr>
-                      <td colSpan={8} className="py-12 text-center">
-                        <div className="flex items-center justify-center gap-2 text-gray-500">
-                          <div className="h-5 w-5 border-2 border-[#1E1B4B] border-t-transparent rounded-full animate-spin" />
-                          Loading categories...
-                        </div>
-                      </td>
-                    </tr>
+                    <tr><td colSpan={8} className="p-0" data-testid="categories-loading"><LoadingSkeleton rows={6} /></td></tr>
+                  ) : isError ? (
+                    <tr><td colSpan={8} className="py-10 text-center text-sm text-red-700" role="alert">
+                      Could not load categories. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
+                    </td></tr>
                   ) : categories.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-gray-500">
-                        No categories found. Try adjusting your filters.
+                      <td colSpan={8} className="py-10 text-center text-sm text-gray-600" data-testid="categories-empty">
+                        {chips.length > 0
+                          ? <>No categories match. <button type="button" className="text-blue-700 underline" onClick={clearAllFilters}>Clear all filters</button></>
+                          : <>No categories yet. A category sets the depreciation rules for the assets in it. {can.manageCategories && <button type="button" className="text-blue-700 underline" onClick={openCreate}>Create the first category</button>}</>}
                       </td>
                     </tr>
                   ) : (
@@ -351,9 +319,10 @@ export default function AmsCategoriesPage() {
                           </td>
                           <td className="py-4 px-6 text-sm">{getStatusBadge(category.is_active)}</td>
                           <td className="py-4 px-6 text-right">
-                            <DropdownMenu>
+                            {can.manageCategories && (
+<DropdownMenu>
                               <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${category.name}`}>
                                   <MoreVertical className="h-4 w-4" />
                                 </Button>
                               </DropdownMenuTrigger>
@@ -369,6 +338,7 @@ export default function AmsCategoriesPage() {
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
+                            )}
                           </td>
                         </tr>
                       );
@@ -467,216 +437,16 @@ export default function AmsCategoriesPage() {
         </CardContent>
       </Card>
 
-      {/* ── Create Modal ──────────────────────────────────── */}
-      <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add Asset Category</DialogTitle>
-            <DialogDescription>Create a new asset category.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="create-code" className="mb-2">Code</Label>
-                <Input
-                  id="create-code"
-                  value={form.code || ''}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  placeholder="e.g. LAPTOP"
-                />
-              </div>
-              <div>
-                <Label htmlFor="create-name" className="mb-2">Name</Label>
-                <Input
-                  id="create-name"
-                  value={form.name || ''}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Laptops"
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="create-icon" className="mb-2">Icon</Label>
-              <Input
-                id="create-icon"
-                value={form.icon || ''}
-                onChange={(e) => setForm({ ...form, icon: e.target.value })}
-                placeholder="e.g. laptop"
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <Label htmlFor="create-depreciation" className="mb-2">Depreciation Method</Label>
-                <Select
-                  value={form.depreciation_method || 'straight_line'}
-                  onValueChange={(v) => setForm({ ...form, depreciation_method: v as Form['depreciation_method'] })}
-                >
-                  <SelectTrigger id="create-depreciation" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="straight_line">Straight Line</SelectItem>
-                    <SelectItem value="wdv">Written Down Value</SelectItem>
-                    <SelectItem value="none">None</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="create-useful-life" className="mb-2">Useful Life (Years)</Label>
-                <Input
-                  id="create-useful-life"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={form.useful_life_years ?? ''}
-                  onChange={(e) => setForm({ ...form, useful_life_years: e.target.value === '' ? undefined : Number(e.target.value) })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="create-residual" className="mb-2">Residual Value (%)</Label>
-                <Input
-                  id="create-residual"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={form.residual_value_pct ?? ''}
-                  onChange={(e) => setForm({ ...form, residual_value_pct: e.target.value === '' ? undefined : Number(e.target.value) })}
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
-              <Label htmlFor="create-requires-serial">Requires Serial Number</Label>
-              <Switch
-                id="create-requires-serial"
-                checked={!!form.requires_serial}
-                onCheckedChange={(v) => setForm({ ...form, requires_serial: v })}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
-              <Label htmlFor="create-active">Active</Label>
-              <Switch
-                id="create-active"
-                checked={!!form.is_active}
-                onCheckedChange={(v) => setForm({ ...form, is_active: v })}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={resetForm}>Cancel</Button>
-            <Button
-              onClick={handleSave}
-              disabled={!form.code || !form.name || createMutation.isPending}
-              className="bg-[#1E1B4B] hover:bg-[#2A2675]"
-            >
-              {createMutation.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Edit Modal ────────────────────────────────────── */}
-      <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Category</DialogTitle>
-            <DialogDescription>Update the category details.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="edit-code" className="mb-2">Code</Label>
-                <Input
-                  id="edit-code"
-                  value={form.code || ''}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-name" className="mb-2">Name</Label>
-                <Input
-                  id="edit-name"
-                  value={form.name || ''}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="edit-icon" className="mb-2">Icon</Label>
-              <Input
-                id="edit-icon"
-                value={form.icon || ''}
-                onChange={(e) => setForm({ ...form, icon: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <Label htmlFor="edit-depreciation" className="mb-2">Depreciation Method</Label>
-                <Select
-                  value={form.depreciation_method || 'straight_line'}
-                  onValueChange={(v) => setForm({ ...form, depreciation_method: v as Form['depreciation_method'] })}
-                >
-                  <SelectTrigger id="edit-depreciation" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="straight_line">Straight Line</SelectItem>
-                    <SelectItem value="wdv">Written Down Value</SelectItem>
-                    <SelectItem value="none">None</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="edit-useful-life" className="mb-2">Useful Life (Years)</Label>
-                <Input
-                  id="edit-useful-life"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={form.useful_life_years ?? ''}
-                  onChange={(e) => setForm({ ...form, useful_life_years: e.target.value === '' ? undefined : Number(e.target.value) })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-residual" className="mb-2">Residual Value (%)</Label>
-                <Input
-                  id="edit-residual"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={form.residual_value_pct ?? ''}
-                  onChange={(e) => setForm({ ...form, residual_value_pct: e.target.value === '' ? undefined : Number(e.target.value) })}
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
-              <Label htmlFor="edit-requires-serial">Requires Serial Number</Label>
-              <Switch
-                id="edit-requires-serial"
-                checked={!!form.requires_serial}
-                onCheckedChange={(v) => setForm({ ...form, requires_serial: v })}
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
-              <Label htmlFor="edit-active">Active</Label>
-              <Switch
-                id="edit-active"
-                checked={!!form.is_active}
-                onCheckedChange={(v) => setForm({ ...form, is_active: v })}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={resetForm}>Cancel</Button>
-            <Button
-              onClick={handleSave}
-              disabled={!form.code || !form.name || updateMutation.isPending}
-              className="bg-[#1E1B4B] hover:bg-[#2A2675]"
-            >
-              {updateMutation.isPending ? 'Saving...' : 'Save'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {dialog && (
+        <CategoryDialog
+          key={dialog.category?.uuid ?? "new"}
+          category={dialog.category}
+          saving={createMutation.isPending || updateMutation.isPending}
+          error={dialogError}
+          onClose={closeDialog}
+          onSubmit={(values) => (dialog.category ? updateMutation.mutate({ uuid: dialog.category.uuid, payload: values }) : createMutation.mutate(values))}
+        />
+      )}
 
       {/* ── Delete Confirmation ──────────────────────────── */}
       <AlertDialog open={deleteItem !== null} onOpenChange={(open) => !open && setDeleteItem(null)}>

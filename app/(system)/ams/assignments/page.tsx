@@ -9,18 +9,31 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ApplyBundleDialog, ReturnDialog, type ApplyBundleValues, type ReturnValues } from '@/components/ams/AssignmentDialogs';
+import { parseApiError, type ParsedApiError } from '@/lib/api-error';
+import type { AmsAssignment } from '@/types/ams.types';
+import { ListFooter } from '@/components/ams/ListFooter';
+import { formatDate } from '@/lib/ams-format';
+import { initialParam, urlNumber, useUrlSync } from '@/lib/ams-url';
+import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
+import { SortHeader } from '@/components/ams/SortHeader';
+import { initialSort, type SortState } from '@/lib/ams-sort';
+import { useAmsCan } from '@/lib/ams-permissions';
 import { amsService } from '@/services/ams.service';
 import { employeeService } from '@/services/employee.service';
 
 export default function AssignmentManagerPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'active' | 'returned' | 'overdue'>('active');
-  const [returnUuid, setReturnUuid] = useState<string | null>(null);
-  const [returnCondition, setReturnCondition] = useState('good');
+  const can = useAmsCan();
+  const [tab, setTab] = useState<'active' | 'returned' | 'overdue'>(() => initialParam('tab', ['active', 'returned', 'overdue'] as const, 'active'));
+  const [page, setPage] = useState(() => urlNumber('page', 1));
+  const [sort, setSort] = useState<SortState>(() => initialSort(['assigned', 'type']));
+  const [perPage, setPerPage] = useState(() => urlNumber('per', 15, [10, 15, 25, 50, 100]));
+  useUrlSync({ tab, sort, page, per: perPage }, { tab: 'active', sort: '', page: 1, per: 15 });
+  const [returnTarget, setReturnTarget] = useState<AmsAssignment | null>(null);
+  const [returnError, setReturnError] = useState<ParsedApiError | null>(null);
+  const [applyError, setApplyError] = useState<ParsedApiError | null>(null);
 
   // ── Apply Bundle (Phase 3B) ──────────────────────────────
   // Lets IT provision a new hire's full onboarding kit in one action instead
@@ -31,73 +44,85 @@ export default function AssignmentManagerPage() {
   // getBundleApplication (Task 8) and the bundles settings page (Task 9) are
   // already wired.
   const [applyBundleOpen, setApplyBundleOpen] = useState(false);
-  const [applyForm, setApplyForm] = useState({ employee_uuid: '', bundle_uuid: '' });
 
-  const { data: employees } = useQuery({
+  const { data: employees, isLoading: employeesLoading } = useQuery({
     queryKey: ['people-hub', 'employees', 'all'],
     queryFn: () => employeeService.getAll({ per_page: 500, detailed: 0 }),
+    enabled: can.manageAssets,   // only feeds the Apply Bundle dialog; asking for it as a viewer was a 403 and an "unauthorized" toast
   });
+
+  const employeeOptions = (employees ?? []).map((e) => ({ value: e.uuid, label: e.name && e.employee_code && e.name !== e.employee_code ? `${e.name} · ${e.employee_code}` : (e.name ?? e.employee_code ?? "") }));
 
   const { data: bundlesRes } = useQuery({
     queryKey: ['ams', 'bundles', 'active'],
-    queryFn: () => amsService.getBundles({ active_only: true, per_page: 100 }),
+    queryFn: () => amsService.getBundles({ active_only: true, all: true }),
+    enabled: can.manageAssets,
   });
   const activeBundles = bundlesRes?.data ?? [];
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['ams', 'assignments', tab],
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+    queryKey: ['ams', 'assignments', tab, sort, page, perPage],
     queryFn: () => amsService.getAssignments({
       active_only: tab === 'active' ? true : undefined,
+      returned_only: tab === 'returned' ? true : undefined,
       overdue_only: tab === 'overdue' ? true : undefined,
+      sort: sort || undefined,
+      page,
+      per_page: perPage,
     }),
+    placeholderData: (prev) => prev,
   });
 
   const returnMutation = useMutation({
-    mutationFn: () => amsService.returnAssignment(returnUuid!, { condition_at_return: returnCondition }),
-    onSuccess: () => {
-      toast.success('Return recorded.');
+    mutationFn: (v: ReturnValues) => amsService.returnAssignment(returnTarget!.uuid, v),
+    onSuccess: (assignment) => {
+      toast.success(assignment.maintenance_opened ? 'Return recorded. The asset was reported damaged, so it is now in repair: a maintenance record was opened.' : 'Return recorded.');
       queryClient.invalidateQueries({ queryKey: ['ams', 'assignments'] });
       queryClient.invalidateQueries({ queryKey: ['ams', 'assets'] });
-      setReturnUuid(null);
+      setReturnTarget(null); setReturnError(null);
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not record return.'),
+    onError: (e: unknown) => setReturnError(parseApiError(e)),
   });
 
   const applyBundleMutation = useMutation({
-    mutationFn: () => amsService.applyBundle({
-      bundle_uuid: applyForm.bundle_uuid,
-      employee_uuid: applyForm.employee_uuid,
-    }),
+    mutationFn: (v: ApplyBundleValues) => amsService.applyBundle(v),
     onSuccess: (application) => {
       toast.success('Bundle applied. Confirm fulfillment for each item.');
       queryClient.invalidateQueries({ queryKey: ['ams', 'assignments'] });
-      setApplyBundleOpen(false);
-      setApplyForm({ employee_uuid: '', bundle_uuid: '' });
+      setApplyBundleOpen(false); setApplyError(null);
       router.push(`/ams/bundle-applications/${application.uuid}`);
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not apply bundle.'),
+    onError: (e: unknown) => setApplyError(parseApiError(e)),
   });
 
-  const assignments = (data?.data ?? []).filter((a) =>
-    tab === 'returned' ? !!a.returned_date : !a.returned_date,
-  );
+  const assignments = data?.data ?? [];
+  const meta = data?.meta;
+  // A page number past the end (the list shrank after a return) goes to the last real page rather than showing "nothing".
+  if (meta && meta.total > 0 && page > meta.last_page) setPage(meta.last_page);
 
   return (
     <div className="p-3">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-2xl">Assignment Manager</CardTitle>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" className="gap-2" onClick={() => setApplyBundleOpen(true)}>
-              <Package className="h-4 w-4" /> Apply Bundle
-            </Button>
-            <Button className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2" onClick={() => router.push('/ams/assignments/new')}>
-              <Plus className="h-4 w-4" /> Assign Asset
-            </Button>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-2xl">Assignment Manager</CardTitle>
+            {!can.manageAssignments && <p className="text-xs text-gray-500 mt-1" data-testid="read-only-note">You can view assignments but not change them.</p>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {can.manageAssets && (
+              <Button variant="outline" className="gap-2" onClick={() => setApplyBundleOpen(true)}>
+                <Package className="h-4 w-4" /> Apply Bundle
+              </Button>
+            )}
+            {can.manageAssignments && (
+              <Button className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2" onClick={() => router.push('/ams/assignments/new')}>
+                <Plus className="h-4 w-4" /> Assign Asset
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent>
-          <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="mb-4">
+          <Tabs value={tab} onValueChange={(v) => { setTab(v as typeof tab); setPage(1); }} className="mb-4">
             <TabsList>
               <TabsTrigger value="active">Active</TabsTrigger>
               <TabsTrigger value="returned">Returned</TabsTrigger>
@@ -109,23 +134,32 @@ export default function AssignmentManagerPage() {
             <table className="w-full">
               <thead className="bg-gray-50 border-b">
                 <tr>
+                  <th className="py-3 px-3 text-left text-xs font-semibold text-gray-700 uppercase w-12">#</th>
                   <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Asset</th>
-                  <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Assigned Date</th>
-                  <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Type</th>
+                  <SortHeader label="Assigned Date" sortKey="assigned" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
+                  <SortHeader label="Type" sortKey="type" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
                   <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Status</th>
                   <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase">Actions</th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-100">
-                {isLoading ? (
-                  <tr><td colSpan={5} className="py-12 text-center text-gray-500">Loading...</td></tr>
+                {isLoading || (meta && meta.total > 0 && assignments.length === 0) ? (
+                  <tr><td colSpan={6} className="p-0" data-testid="assignments-loading"><LoadingSkeleton rows={8} /></td></tr>
+                ) : isError ? (
+                  <tr><td colSpan={6} className="py-10 text-center text-sm text-red-700">
+                    Could not load assignments. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
+                  </td></tr>
                 ) : assignments.length === 0 ? (
-                  <tr><td colSpan={5} className="py-12 text-center text-gray-500">No assignments in this view.</td></tr>
+                  <tr><td colSpan={6} className="py-10 text-center text-sm text-gray-600" data-testid="assignments-empty">
+                    {tab === 'active' ? <>No assets are currently assigned. <button type="button" className="text-blue-700 underline" onClick={() => router.push('/ams/assignments/new')}>Assign an asset</button>.</>
+                      : tab === 'overdue' ? 'Nothing is overdue.' : 'No assets have been returned yet.'}
+                  </td></tr>
                 ) : (
-                  assignments.map((a) => (
+                  assignments.map((a, i) => (
                     <tr key={a.uuid} className="hover:bg-gray-50">
+                      <td className="py-4 px-3 text-sm text-gray-500 tabular-nums" data-testid="serial-no">{((meta?.current_page ?? page) - 1) * perPage + i + 1}</td>
                       <td className="py-4 px-6 text-sm font-medium">{a.asset?.asset_tag} — {a.asset?.name}</td>
-                      <td className="py-4 px-6 text-sm text-gray-600">{a.assigned_date}</td>
+                      <td className="py-4 px-6 text-sm text-gray-600">{formatDate(a.assigned_date)}</td>
                       <td className="py-4 px-6 text-sm text-gray-600 capitalize">{a.assignment_type}</td>
                       <td className="py-4 px-6 text-sm">
                         {a.is_overdue && <Badge className="bg-red-100 text-red-800">Overdue</Badge>}
@@ -133,8 +167,8 @@ export default function AssignmentManagerPage() {
                         {a.returned_date && <Badge className="bg-gray-100 text-gray-600">Returned</Badge>}
                       </td>
                       <td className="py-4 px-6 text-right">
-                        {!a.returned_date && (
-                          <Button size="sm" variant="outline" onClick={() => setReturnUuid(a.uuid)}>Record Return</Button>
+                        {!a.returned_date && can.manageAssignments && (
+                          <Button size="sm" variant="outline" onClick={() => setReturnTarget(a)}>Record Return</Button>
                         )}
                       </td>
                     </tr>
@@ -143,77 +177,30 @@ export default function AssignmentManagerPage() {
               </tbody>
             </table>
           </div>
+          <ListFooter meta={meta} onPage={setPage} perPage={perPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} isFetching={isFetching} />
         </CardContent>
       </Card>
 
-      <Dialog open={applyBundleOpen} onOpenChange={(open) => { setApplyBundleOpen(open); if (!open) setApplyForm({ employee_uuid: '', bundle_uuid: '' }); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Apply Bundle</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4">
-            <div>
-              <Label className="mb-2">Employee</Label>
-              <Select value={applyForm.employee_uuid} onValueChange={(uuid) => setApplyForm({ ...applyForm, employee_uuid: uuid })}>
-                <SelectTrigger><SelectValue placeholder="Search employee" /></SelectTrigger>
-                <SelectContent>
-                  {(employees ?? []).map((e) => (
-                    <SelectItem key={e.uuid} value={e.uuid}>{e.name ?? e.employee_code}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="mb-2">Bundle</Label>
-              <Select value={applyForm.bundle_uuid} onValueChange={(uuid) => setApplyForm({ ...applyForm, bundle_uuid: uuid })}>
-                <SelectTrigger><SelectValue placeholder="Select a bundle" /></SelectTrigger>
-                <SelectContent>
-                  {activeBundles.map((b) => (
-                    <SelectItem key={b.uuid} value={b.uuid}>{b.name} ({b.items.length} item{b.items.length === 1 ? '' : 's'})</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setApplyBundleOpen(false)}>Cancel</Button>
-            <Button
-              className="bg-[#1E1B4B] hover:bg-[#2A2675]"
-              disabled={!applyForm.employee_uuid || !applyForm.bundle_uuid || applyBundleMutation.isPending}
-              onClick={() => applyBundleMutation.mutate()}
-            >
-              {applyBundleMutation.isPending ? 'Applying...' : 'Apply'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {applyBundleOpen && (
+        <ApplyBundleDialog
+          employees={employeeOptions}
+          bundles={activeBundles.map((b) => ({ uuid: b.uuid, name: b.name, itemCount: b.items.length }))}
+          employeesLoading={employeesLoading}
+          saving={applyBundleMutation.isPending}
+          error={applyError}
+          onClose={() => { setApplyBundleOpen(false); setApplyError(null); }}
+          onSubmit={(v) => applyBundleMutation.mutate(v)}
+        />
+      )}
 
-      {returnUuid && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={() => setReturnUuid(null)}>
-          <div className="bg-white rounded-lg p-6 w-96" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-semibold mb-4">Record Asset Return</h3>
-            <label className="text-sm text-gray-600 mb-2 block">Condition at Return</label>
-            <Select value={returnCondition} onValueChange={setReturnCondition}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="good">Good</SelectItem>
-                <SelectItem value="fair">Fair</SelectItem>
-                <SelectItem value="poor">Poor</SelectItem>
-                <SelectItem value="damaged">Damaged</SelectItem>
-              </SelectContent>
-            </Select>
-            <div className="flex justify-end gap-2 mt-6">
-              <Button variant="outline" onClick={() => setReturnUuid(null)}>Cancel</Button>
-              <Button
-                className="bg-[#1E1B4B] hover:bg-[#2A2675]"
-                disabled={returnMutation.isPending}
-                onClick={() => returnMutation.mutate()}
-              >
-                {returnMutation.isPending ? 'Saving...' : 'Confirm Return'}
-              </Button>
-            </div>
-          </div>
-        </div>
+      {returnTarget && (
+        <ReturnDialog
+          assetLabel={`${returnTarget.asset?.asset_tag ?? ""} — ${returnTarget.asset?.name ?? ""}`}
+          saving={returnMutation.isPending}
+          error={returnError}
+          onClose={() => { setReturnTarget(null); setReturnError(null); }}
+          onSubmit={(v) => returnMutation.mutate(v)}
+        />
       )}
     </div>
   );

@@ -13,6 +13,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { parseApiError } from '@/lib/api-error';
+import { useAmsCan } from '@/lib/ams-permissions';
 import { amsService } from '@/services/ams.service';
 import type { AmsBundleApplicationLineItem, BundleApplicationStatus } from '@/types/ams.types';
 
@@ -40,6 +42,7 @@ interface LineFormState {
 export default function BundleApplicationDetailPage() {
   const { uuid } = useParams<{ uuid: string }>();
   const queryClient = useQueryClient();
+  const can = useAmsCan();
 
   const queryKey = ['ams', 'bundle-application', uuid];
 
@@ -77,7 +80,7 @@ export default function BundleApplicationDetailPage() {
       });
       invalidate();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not confirm fulfillment.'),
+    onError: (e: unknown) => toast.error(parseApiError(e).message),
   });
 
   const cancelMutation = useMutation({
@@ -88,7 +91,7 @@ export default function BundleApplicationDetailPage() {
       setCancelReason('');
       invalidate();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not cancel application.'),
+    onError: (e: unknown) => toast.error(parseApiError(e).message),
   });
 
   if (isError) {
@@ -99,19 +102,19 @@ export default function BundleApplicationDetailPage() {
     return <div className="p-6 text-center text-gray-500">Loading application...</div>;
   }
 
-  const canCancel = application.status === 'open' || application.status === 'partially_fulfilled';
+  const canCancel = can.manageAssets && (application.status === 'open' || application.status === 'partially_fulfilled');
 
   return (
     <div className="p-3">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle className="text-2xl">{application.bundle_name_snapshot}</CardTitle>
             <p className="text-sm text-gray-500">
               {application.employee?.name ?? `Employee ${application.employee?.uuid.slice(0, 8) ?? '—'}`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge className={STATUS_COLORS[application.status]}>{STATUS_LABELS[application.status]}</Badge>
             {canCancel && (
               <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700" onClick={() => setCancelOpen(true)}>
@@ -149,7 +152,9 @@ export default function BundleApplicationDetailPage() {
                       <td className="py-2 px-3 text-right">{item.fulfilled}</td>
                       <td className="py-2 px-3 text-right">{item.outstanding}</td>
                       <td className="py-2 px-3">
-                        {item.outstanding > 0 ? (
+                        {item.outstanding > 0 && !can.manageAssets ? (
+                          <span className="text-gray-500" data-testid="awaiting-it">Waiting to be issued by IT</span>
+                        ) : item.outstanding > 0 ? (
                           <div className="flex items-center gap-2">
                             <Select
                               value={form.asset_uuid}

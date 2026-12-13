@@ -22,6 +22,8 @@ import {
   Landmark,
   ShieldCheck,
   Users,
+  Headset,
+  Package,
   Search,
   Bell,
   HelpCircle,
@@ -57,6 +59,8 @@ const dummyMoreServicesNav = [
   { icon: Receipt, label: "Expense Management", href: "/ess/expenses", iconColor: "text-orange-400" },
   { icon: Landmark, label: "Loan Management", href: "/ess/loans", iconColor: "text-violet-400" },
   { icon: ShieldCheck, label: "Policies & Forms", href: "/ess/policies", iconColor: "text-sky-400" },
+  { icon: Package, label: "My Assets", href: "/ess/assets", iconColor: "text-amber-300" },
+  { icon: Headset, label: "Help Desk", href: "/ess/tickets", iconColor: "text-teal-300" },
   { icon: Users, label: "Directory", href: "/ess/directory", iconColor: "text-blue-300" },
 ];
 

@@ -22,6 +22,8 @@ export type Option = {
 type CommonProps = {
   id?: string;
   "aria-label"?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
   options: Option[]; // The array of options for the select dropdown
   placeholder?: string;
   searchPlaceholder?: string;
@@ -58,6 +60,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = (props) => {
   const {
     id,
     "aria-label": ariaLabel,
+    "aria-invalid": ariaInvalid,
+    "aria-describedby": ariaDescribedBy,
     options,
     placeholder = "Select…",
     searchPlaceholder = "Search…",
@@ -146,6 +150,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = (props) => {
           id={id}
           type="button"
           aria-label={ariaLabel}
+          aria-invalid={ariaInvalid}
+          aria-describedby={ariaDescribedBy}
           variant="outline"
           role="combobox"
           aria-expanded={open}

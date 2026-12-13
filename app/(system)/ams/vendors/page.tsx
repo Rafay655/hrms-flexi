@@ -16,18 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,6 +41,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
+import { FilterChips, type FilterChip } from '@/components/ams/FilterChips';
+import { VendorDialog, type VendorValues } from '@/components/ams/VendorDialog';
+import { parseApiError, type ParsedApiError } from '@/lib/api-error';
+import { SortHeader } from '@/components/ams/SortHeader';
+import type { SortState } from '@/lib/ams-sort';
+import { useAmsCan } from '@/lib/ams-permissions';
+import { urlNumber, urlText, useUrlSync } from '@/lib/ams-url';
+import { initialSort } from '@/lib/ams-sort';
 import { amsService } from '@/services/ams.service';
 import type { AmsVendor, PageMeta } from '@/types/ams.types';
 
@@ -71,19 +69,6 @@ function useDebounced<T>(value: T, delay = 400) {
   return debounced;
 }
 
-// ── Types ──────────────────────────────────────────────
-type Form = Partial<AmsVendor>;
-const blank: Form = {
-  name: '',
-  contact_person: '',
-  phone: '',
-  email: '',
-  address: '',
-  ntn_number: '',
-  vendor_type: '',
-  is_active: true,
-};
-
 // ── Helpers ────────────────────────────────────────────
 const getStatusBadge = (isActive: boolean) => {
   if (isActive) {
@@ -95,21 +80,25 @@ const getStatusBadge = (isActive: boolean) => {
 // ── Main Component ────────────────────────────────────
 export default function AmsVendorsPage() {
   const queryClient = useQueryClient();
+  const can = useAmsCan();
 
   // ── Query params ────────────────────────────────────
-  const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState(10);
-  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(() => urlNumber('page', 1));
+  const [perPage, setPerPage] = useState(() => urlNumber('per', 10, [10, 15, 25, 50, 100]));
+  const [search, setSearch] = useState(() => urlText('q'));
+  const [sort, setSort] = useState<SortState>(() => initialSort(['name', 'contact']));
   const debouncedSearch = useDebounced(search, 400);
+  useUrlSync({ q: debouncedSearch, sort, page, per: perPage }, { q: '', sort: '', page: 1, per: 10 });
 
   // ── Fetch data ──────────────────────────────────────
-  const { data, isLoading, isFetching } = useQuery<VendorsResponse>({
-    queryKey: ['ams', 'vendors', { page, perPage, search: debouncedSearch }],
+  const { data, isLoading, isFetching, isError, refetch } = useQuery<VendorsResponse>({
+    queryKey: ['ams', 'vendors', { page, perPage, search: debouncedSearch, sort }],
     queryFn: async () => {
       const response = await amsService.getVendors({
         page,
         per_page: perPage,
         search: debouncedSearch || undefined,
+        sort: sort || undefined,
       });
       return response as VendorsResponse;
     },
@@ -124,17 +113,22 @@ export default function AmsVendorsPage() {
   // ── Mutations ───────────────────────────────────────
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['ams', 'vendors'] });
 
+  // One dialog serves create and edit. A server complaint stays in the open dialog, under its field, with everything typed kept.
+  const [dialog, setDialog] = useState<{ vendor?: AmsVendor } | null>(null);
+  const [dialogError, setDialogError] = useState<ParsedApiError | null>(null);
+  const closeDialog = () => { setDialog(null); setDialogError(null); };
+
   const createMutation = useMutation({
-    mutationFn: (payload: Form) => amsService.createVendor(payload),
-    onSuccess: () => { toast.success('Vendor created.'); invalidate(); resetForm(); },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not create vendor.'),
+    mutationFn: (payload: VendorValues) => amsService.createVendor(payload),
+    onSuccess: () => { toast.success('Vendor created.'); invalidate(); closeDialog(); },
+    onError: (e: unknown) => setDialogError(parseApiError(e)),
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ uuid, payload }: { uuid: string; payload: Form }) =>
+    mutationFn: ({ uuid, payload }: { uuid: string; payload: VendorValues }) =>
       amsService.updateVendor(uuid, payload),
-    onSuccess: () => { toast.success('Vendor updated.'); invalidate(); resetForm(); },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not update vendor.'),
+    onSuccess: () => { toast.success('Vendor updated.'); invalidate(); closeDialog(); },
+    onError: (e: unknown) => setDialogError(parseApiError(e)),
   });
 
   const deleteMutation = useMutation({
@@ -144,48 +138,14 @@ export default function AmsVendorsPage() {
   });
 
   // ── Modal state ─────────────────────────────────────
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState<AmsVendor | null>(null);
+  const openCreate = () => { setDialogError(null); setDialog({}); };
+  const openEdit = (vendor: AmsVendor) => { setDialogError(null); setDialog({ vendor }); };
 
-  const [form, setForm] = useState<Form>({ ...blank });
-  const [editUuid, setEditUuid] = useState<string | null>(null);
-
-  const resetForm = () => {
-    setForm({ ...blank });
-    setEditUuid(null);
-    setIsCreateModalOpen(false);
-    setIsEditModalOpen(false);
-  };
-
-  const openCreate = () => {
-    setForm({ ...blank });
-    setEditUuid(null);
-    setIsCreateModalOpen(true);
-  };
-
-  const openEdit = (vendor: AmsVendor) => {
-    setForm({ ...vendor });
-    setEditUuid(vendor.uuid);
-    setIsEditModalOpen(true);
-  };
-
-  const handleSave = () => {
-    if (!form.name) {
-      toast.error('Name is required.');
-      return;
-    }
-    if (editUuid) {
-      updateMutation.mutate({ uuid: editUuid, payload: form });
-    } else {
-      createMutation.mutate(form);
-    }
-  };
-
-  // ── Reset page on filter change ─────────────────────
-  useEffect(() => {
-    setPage(1);
-  }, [perPage, debouncedSearch]);
+  const chips: FilterChip[] = [
+    ...(debouncedSearch ? [{ key: 'q', label: `Search: “${debouncedSearch}”`, clear: () => setSearch('') }] : []),
+  ];
+  const clearAllFilters = () => { setSearch(''); setPage(1); };
 
   const showingFrom = totalEntries > 0 ? (currentPage - 1) * perPage + 1 : 0;
   const showingTo = totalEntries > 0 ? Math.min(currentPage * perPage, totalEntries) : 0;
@@ -202,14 +162,17 @@ export default function AmsVendorsPage() {
               <p className="text-sm text-gray-500 mt-1">
                 {totalEntries.toLocaleString()} vendors • Asset suppliers and service providers
               </p>
+              {!can.manageCategories && <p className="text-xs text-gray-500 mt-1" data-testid="read-only-note">You can view vendors but not change them.</p>}
             </div>
-            <Button
-              className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2"
-              onClick={openCreate}
-              disabled={createMutation.isPending}
-            >
-              <Plus className="h-4 w-4" /> New Vendor
-            </Button>
+            {can.manageCategories && (
+              <Button
+                className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2"
+                onClick={openCreate}
+                disabled={createMutation.isPending}
+              >
+                <Plus className="h-4 w-4" /> New Vendor
+              </Button>
+            )}
           </div>
         </CardHeader>
 
@@ -221,7 +184,7 @@ export default function AmsVendorsPage() {
               <Input
                 placeholder="Search by name, contact person or NTN..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 className="pl-10 border-gray-300 focus:border-[#1E1B4B] focus:ring-[#1E1B4B]"
               />
             </div>
@@ -248,6 +211,8 @@ export default function AmsVendorsPage() {
               <span className="text-sm text-gray-600">entries</span>
             </div>
           </div>
+
+          <FilterChips chips={chips} onClearAll={clearAllFilters} onChange={() => setPage(1)} />
 
           {/* Stats Bar */}
           <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-4 flex items-center justify-between">
@@ -283,8 +248,8 @@ export default function AmsVendorsPage() {
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider w-12">SR. NO.</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">NAME</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">CONTACT PERSON</th>
+                    <SortHeader label="Name" sortKey="name" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
+                    <SortHeader label="Contact person" sortKey="contact" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">PHONE</th>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">EMAIL</th>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">TYPE</th>
@@ -294,18 +259,17 @@ export default function AmsVendorsPage() {
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-100">
                   {isLoading ? (
-                    <tr>
-                      <td colSpan={8} className="py-12 text-center">
-                        <div className="flex items-center justify-center gap-2 text-gray-500">
-                          <div className="h-5 w-5 border-2 border-[#1E1B4B] border-t-transparent rounded-full animate-spin" />
-                          Loading vendors...
-                        </div>
-                      </td>
-                    </tr>
+                    <tr><td colSpan={8} className="p-0" data-testid="vendors-loading"><LoadingSkeleton rows={6} /></td></tr>
+                  ) : isError ? (
+                    <tr><td colSpan={8} className="py-10 text-center text-sm text-red-700" role="alert">
+                      Could not load vendors. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
+                    </td></tr>
                   ) : vendors.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-gray-500">
-                        No vendors found. Try adjusting your filters.
+                      <td colSpan={8} className="py-10 text-center text-sm text-gray-600" data-testid="vendors-empty">
+                        {chips.length > 0
+                          ? <>No vendors match. <button type="button" className="text-blue-700 underline" onClick={clearAllFilters}>Clear all filters</button></>
+                          : <>No vendors yet. Vendors are the suppliers and service providers you buy assets from or send them to for repair. {can.manageCategories && <button type="button" className="text-blue-700 underline" onClick={openCreate}>Add the first vendor</button>}</>}
                       </td>
                     </tr>
                   ) : (
@@ -331,9 +295,10 @@ export default function AmsVendorsPage() {
                           </td>
                           <td className="py-4 px-6 text-sm">{getStatusBadge(vendor.is_active)}</td>
                           <td className="py-4 px-6 text-right">
-                            <DropdownMenu>
+                            {can.manageCategories && (
+<DropdownMenu>
                               <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${vendor.name}`}>
                                   <MoreVertical className="h-4 w-4" />
                                 </Button>
                               </DropdownMenuTrigger>
@@ -349,6 +314,7 @@ export default function AmsVendorsPage() {
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
+                            )}
                           </td>
                         </tr>
                       );
@@ -447,195 +413,16 @@ export default function AmsVendorsPage() {
         </CardContent>
       </Card>
 
-      {/* ── Create Modal ──────────────────────────────────── */}
-      <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add Vendor</DialogTitle>
-            <DialogDescription>Create a new asset vendor.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="create-name" className="mb-2">Name</Label>
-                <Input
-                  id="create-name"
-                  value={form.name || ''}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Dell Pakistan"
-                />
-              </div>
-              <div>
-                <Label htmlFor="create-contact-person" className="mb-2">Contact Person</Label>
-                <Input
-                  id="create-contact-person"
-                  value={form.contact_person || ''}
-                  onChange={(e) => setForm({ ...form, contact_person: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="create-phone" className="mb-2">Phone</Label>
-                <Input
-                  id="create-phone"
-                  value={form.phone || ''}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="create-email" className="mb-2">Email</Label>
-                <Input
-                  id="create-email"
-                  type="email"
-                  value={form.email || ''}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="create-address" className="mb-2">Address</Label>
-              <Textarea
-                id="create-address"
-                value={form.address || ''}
-                onChange={(e) => setForm({ ...form, address: e.target.value })}
-                rows={3}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="create-ntn" className="mb-2">NTN Number</Label>
-                <Input
-                  id="create-ntn"
-                  value={form.ntn_number || ''}
-                  onChange={(e) => setForm({ ...form, ntn_number: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="create-vendor-type" className="mb-2">Vendor Type</Label>
-                <Input
-                  id="create-vendor-type"
-                  value={form.vendor_type || ''}
-                  onChange={(e) => setForm({ ...form, vendor_type: e.target.value })}
-                  placeholder="e.g. Hardware"
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
-              <Label htmlFor="create-active">Active</Label>
-              <Switch
-                id="create-active"
-                checked={!!form.is_active}
-                onCheckedChange={(v) => setForm({ ...form, is_active: v })}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={resetForm}>Cancel</Button>
-            <Button
-              onClick={handleSave}
-              disabled={!form.name || createMutation.isPending}
-              className="bg-[#1E1B4B] hover:bg-[#2A2675]"
-            >
-              {createMutation.isPending ? 'Creating...' : 'Create'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Edit Modal ────────────────────────────────────── */}
-      <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Vendor</DialogTitle>
-            <DialogDescription>Update the vendor details.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="edit-name" className="mb-2">Name</Label>
-                <Input
-                  id="edit-name"
-                  value={form.name || ''}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-contact-person" className="mb-2">Contact Person</Label>
-                <Input
-                  id="edit-contact-person"
-                  value={form.contact_person || ''}
-                  onChange={(e) => setForm({ ...form, contact_person: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="edit-phone" className="mb-2">Phone</Label>
-                <Input
-                  id="edit-phone"
-                  value={form.phone || ''}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-email" className="mb-2">Email</Label>
-                <Input
-                  id="edit-email"
-                  type="email"
-                  value={form.email || ''}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                />
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="edit-address" className="mb-2">Address</Label>
-              <Textarea
-                id="edit-address"
-                value={form.address || ''}
-                onChange={(e) => setForm({ ...form, address: e.target.value })}
-                rows={3}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="edit-ntn" className="mb-2">NTN Number</Label>
-                <Input
-                  id="edit-ntn"
-                  value={form.ntn_number || ''}
-                  onChange={(e) => setForm({ ...form, ntn_number: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-vendor-type" className="mb-2">Vendor Type</Label>
-                <Input
-                  id="edit-vendor-type"
-                  value={form.vendor_type || ''}
-                  onChange={(e) => setForm({ ...form, vendor_type: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2">
-              <Label htmlFor="edit-active">Active</Label>
-              <Switch
-                id="edit-active"
-                checked={!!form.is_active}
-                onCheckedChange={(v) => setForm({ ...form, is_active: v })}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={resetForm}>Cancel</Button>
-            <Button
-              onClick={handleSave}
-              disabled={!form.name || updateMutation.isPending}
-              className="bg-[#1E1B4B] hover:bg-[#2A2675]"
-            >
-              {updateMutation.isPending ? 'Saving...' : 'Save'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {dialog && (
+        <VendorDialog
+          key={dialog.vendor?.uuid ?? "new"}
+          vendor={dialog.vendor}
+          saving={createMutation.isPending || updateMutation.isPending}
+          error={dialogError}
+          onClose={closeDialog}
+          onSubmit={(values) => (dialog.vendor ? updateMutation.mutate({ uuid: dialog.vendor.uuid, payload: values }) : createMutation.mutate(values))}
+        />
+      )}
 
       {/* ── Delete Confirmation ──────────────────────────── */}
       <AlertDialog open={deleteItem !== null} onOpenChange={(open) => !open && setDeleteItem(null)}>

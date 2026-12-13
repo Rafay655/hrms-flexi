@@ -1,14 +1,18 @@
 'use client';
 
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { SignaturePad } from '@/components/ams/SignaturePad';
+import { useAmsCan } from '@/lib/ams-permissions';
+import { parseApiError } from '@/lib/api-error';
 import { amsService } from '@/services/ams.service';
-import { useAppSelector } from '@/store/hooks';
+import { formatDate, formatDateTime } from '@/lib/ams-format';
 
 export default function HandoverNoteDetailPage() {
   const { uuid } = useParams<{ uuid: string }>();
@@ -26,8 +30,10 @@ export default function HandoverNoteDetailPage() {
   // frontend/app/(system)/flexi-import/new/page.tsx). Hiding the button for users who
   // lack that permission avoids showing a control that would always 403, with no
   // security implication either way since the backend enforces it regardless.
-  const permissions = useAppSelector((s) => s.auth.permissions);
-  const canHrSign = permissions.includes('ams.assignment.manage');
+  const [signError, setSignError] = useState<string | null>(null);
+  const [confirmHr, setConfirmHr] = useState(false);
+  const can = useAmsCan();
+  const canHrSign = can.manageAssignments;
 
   const { data: note, isLoading } = useQuery({
     queryKey: ['ams', 'handover-notes', uuid],
@@ -38,9 +44,10 @@ export default function HandoverNoteDetailPage() {
     mutationFn: (signature: string) => amsService.signHandoverNote(uuid, signature),
     onSuccess: () => {
       toast.success('Signature recorded.');
+      setSignError(null);
       queryClient.invalidateQueries({ queryKey: ['ams', 'handover-notes', uuid] });
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not save signature.'),
+    onError: (e: unknown) => setSignError(parseApiError(e).message),   // shown under the pad, which keeps the drawn signature
   });
 
   const hrSignMutation = useMutation({
@@ -49,7 +56,7 @@ export default function HandoverNoteDetailPage() {
       toast.success('Countersigned as HR/Admin.');
       queryClient.invalidateQueries({ queryKey: ['ams', 'handover-notes', uuid] });
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not countersign.'),
+    onError: (e: unknown) => toast.error(parseApiError(e).message),
   });
 
   // The PDF route requires auth:sanctum, so it must go through the authenticated
@@ -57,7 +64,7 @@ export default function HandoverNoteDetailPage() {
   // see amsService.downloadHandoverNotePdf.
   const downloadPdfMutation = useMutation({
     mutationFn: () => amsService.downloadHandoverNotePdf(uuid),
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not download PDF.'),
+    onError: (e: unknown) => toast.error(parseApiError(e).message),
   });
 
   if (isLoading || !note) {
@@ -67,14 +74,20 @@ export default function HandoverNoteDetailPage() {
   return (
     <div className="p-3 max-w-2xl">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle className="capitalize">{note.note_type} Handover Note</CardTitle>
           <Badge className={note.is_acknowledged ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}>
             {note.is_acknowledged ? 'Acknowledged' : 'Pending signature'}
           </Badge>
         </CardHeader>
         <CardContent className="grid gap-6">
-          <p className="text-sm text-gray-600">{note.asset_ids.length} asset(s) covered by this note, dated {note.note_date}.</p>
+          <div className="text-sm text-gray-600" data-testid="note-summary">
+            {note.employee?.name && <p>For <span className="font-medium text-gray-900">{note.employee.name}</span>{note.employee.employee_code ? ` (${note.employee.employee_code})` : ''}, dated {formatDate(note.note_date)}.</p>}
+            {!note.employee?.name && <p>Dated {formatDate(note.note_date)}.</p>}
+            {(note.assets ?? []).length > 0
+              ? <ul className="mt-2 list-disc pl-5">{(note.assets ?? []).map((a) => <li key={a.uuid}><span className="font-mono text-gray-900">{a.asset_tag}</span> — {a.name}</li>)}</ul>
+              : <p className="mt-1">{note.asset_ids.length} asset(s) covered by this note.</p>}
+          </div>
 
           {note.is_acknowledged && note.pdf_path && (
             <button
@@ -87,26 +100,42 @@ export default function HandoverNoteDetailPage() {
             </button>
           )}
 
-          {!note.employee_signed_at && (
+          {!note.employee_signed_at && !can.signHandover && (
+            <p className="text-sm text-gray-600" data-testid="cannot-sign">Waiting for the employee to sign. Only the employee named on this note can sign it.</p>
+          )}
+          {!note.employee_signed_at && can.signHandover && (
             <div>
               <p className="text-sm font-medium mb-2">Employee Signature</p>
-              <SignaturePad onSave={(dataUrl) => signMutation.mutate(dataUrl)} disabled={signMutation.isPending} />
+              <SignaturePad onSave={(dataUrl) => { setSignError(null); signMutation.mutate(dataUrl); }} disabled={signMutation.isPending} error={signError} />
             </div>
           )}
-          {note.employee_signed_at && <p className="text-sm text-green-700">✓ Employee signed on {new Date(note.employee_signed_at).toLocaleString()}</p>}
+          {note.employee_signed_at && <p className="text-sm text-green-700">✓ Employee signed on {formatDateTime(note.employee_signed_at)}</p>}
 
           {!note.hr_signed_at && canHrSign && (
             <Button
               className="bg-[#1E1B4B] hover:bg-[#2A2675] w-fit"
               disabled={hrSignMutation.isPending}
-              onClick={() => hrSignMutation.mutate()}
+              onClick={() => setConfirmHr(true)}
             >
               {hrSignMutation.isPending ? 'Signing...' : 'Countersign as HR/Admin'}
             </Button>
           )}
-          {note.hr_signed_at && <p className="text-sm text-green-700">✓ HR/Admin signed on {new Date(note.hr_signed_at).toLocaleString()}</p>}
+          {note.hr_signed_at && <p className="text-sm text-green-700">✓ HR/Admin signed on {formatDateTime(note.hr_signed_at)}</p>}
         </CardContent>
       </Card>
+
+      <AlertDialog open={confirmHr} onOpenChange={setConfirmHr}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Countersign this handover note?</AlertDialogTitle>
+            <AlertDialogDescription>This records your HR/Admin countersignature on this note.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Back</AlertDialogCancel>
+            <AlertDialogAction className="bg-[#1E1B4B] hover:bg-[#2A2675]" onClick={() => hrSignMutation.mutate()}>Countersign</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

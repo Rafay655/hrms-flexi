@@ -4,6 +4,8 @@ export type SubMenuItem = {
   title: string;
   pathname?: string;
   disabled?: boolean;
+  /** Opt-in: shown only to users holding at least one of these permissions (super_admin always). Omit to show to everyone. */
+  permissions?: string[];
   subMenu?: SubMenuItem[];
 };
 
@@ -14,6 +16,8 @@ export type MenuItem = {
   subMenu?: SubMenuItem[];
   pathname?: string;
   disabled?: boolean;
+  /** Opt-in: shown only to users holding at least one of these permissions (super_admin always). Omit to show to everyone. */
+  permissions?: string[];
 };
 
 export type ModuleItem = {
@@ -1934,66 +1938,91 @@ export const modules: ModuleItem[] = [
         icon: "LayoutDashboard",
         title: "Dashboard",
         pathname: "/ams/dashboard",
+        permissions: ["ams.asset.view", "ams.asset.manage"],
       },
       {
         id: 340200,
         icon: "Layers",
         title: "Categories",
         pathname: "/ams/categories",
+        permissions: ["ams.category.manage", "ams.asset.view", "ams.asset.manage"],
       },
       {
         id: 340300,
         icon: "Building2",
         title: "Vendors",
         pathname: "/ams/vendors",
+        permissions: ["ams.category.manage", "ams.asset.view", "ams.asset.manage"],
       },
       {
         id: 340400,
         icon: "Package",
         title: "Assets",
         pathname: "/ams/assets",
+        permissions: ["ams.asset.view", "ams.asset.manage", "ams.department.view"],
       },
       {
         id: 340500,
         icon: "UserRound",
         title: "Assignments",
         pathname: "/ams/assignments",
+        permissions: ["ams.assignment.view", "ams.assignment.manage"],
       },
       {
         id: 340600,
         icon: "FileText",
         title: "Handover Notes",
         pathname: "/ams/handover-notes",
+        permissions: ["ams.assignment.view", "ams.assignment.manage", "ams.handovernote.sign"],
+      },
+      {
+        id: 340650,
+        icon: "Wrench",
+        title: "Maintenance",
+        pathname: "/ams/maintenance",
+        permissions: ["ams.asset.view", "ams.maintenance.manage"],
       },
       {
         id: 340700,
         icon: "Trash2",
         title: "Disposals",
         pathname: "/ams/disposals",
+        permissions: ["ams.disposal.approve"],
       },
       {
         id: 340800,
         icon: "KeyRound",
         title: "Licenses",
         pathname: "/ams/licenses",
+        permissions: ["ams.license.view", "ams.license.manage"],
       },
       {
         id: 340850,
         icon: "Boxes",
         title: "Bundles",
         pathname: "/ams/settings/bundles",
+        permissions: ["ams.bundle.manage", "ams.asset.manage"],
       },
       {
         id: 340860,
         icon: "ClipboardList",
         title: "Outstanding Bundles",
         pathname: "/ams/bundles/outstanding",
+        permissions: ["ams.asset.manage"],
       },
       {
         id: 340900,
         icon: "BarChart3",
         title: "Reports",
-        pathname: "/ams/reports/utilization",
+        pathname: "/ams/reports",
+        permissions: ["ams.asset.view", "ams.asset.manage"],
+      },
+      {
+        id: 340950,
+        icon: "Settings2",
+        title: "Settings",
+        pathname: "/ams/settings",
+        permissions: ["ams.settings.manage", "ams.category.manage"],
       },
     ],
   },
@@ -2531,10 +2560,12 @@ export const modules: ModuleItem[] = [
 
 const MODULE_LANDING_OVERRIDES: Record<number, string> = {
   7: "/leave-ease",
-  9: "/connect-central", // Menu[0] is /connect-central/security; tile lands on the module root
-  12: "/system-flex", // Menu[0] is a sub-route; tile lands on the module root
-  14: "/flexi-meta", // Menu[0] is a sub-route; tile lands on the module root
-  23: "/notify-pro", // Module tile opens the dashboard
+  9: "/connect-central",  // Menu[0] is /connect-central/security; tile lands on the module root
+  10: "/insight360",      // Existing overview; legacy menu entries have no pathnames.
+  12: "/system-flex",     // Menu[0] is a sub-route; tile lands on the module root
+  14: "/flexi-meta",      // Menu[0] is a sub-route; tile lands on the module root
+  23: "/notify-pro",      // Menu[0] is a sub-route; tile lands on the module root
+  27: "/perform-pro/learning", // SkillForge currently uses the existing shared learning workspace.
 };
 
 export function getModuleLandingPath(id: number): string | undefined {

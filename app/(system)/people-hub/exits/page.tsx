@@ -656,8 +656,10 @@ const Page = () => {
     router.push(`/people-hub/exits/${item.id}/edit`);
   };
 
+  // View opens the exit detail page (Overview + Clearance). 44d95ec8 had replaced this with a modal and
+  // deleted the page; the page is restored, so navigate to it again (the id is the exit uuid).
   const openView = (item: ExitRow) => {
-    setSelectedExit(item);
+    router.push(`/people-hub/exits/${item.id}`);
   };
 
   const confirmCancel = async () => {

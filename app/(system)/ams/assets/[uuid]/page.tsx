@@ -2,19 +2,25 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
+import { AssetDocuments } from '@/components/ams/AssetDocuments';
+import { AssetPhoto } from '@/components/ams/AssetPhoto';
+import { AssetPlacement } from '@/components/ams/AssetPlacement';
+import { RecordHistory, RecordDates } from '@/components/ams/RecordHistory';
+import { MaintenanceStatusBadge, MaintenanceTypeLabel } from '@/components/ams/MaintenanceBadges';
+import { useAmsCan } from '@/lib/ams-permissions';
 import { amsService } from '@/services/ams.service';
+import { formatAmount, formatDate, formatMoney } from '@/lib/ams-format';
+import { CompleteRepairDialog, DisposalDialog, SendToRepairDialog, type CompleteValues, type DisposalValues, type RepairValues } from '@/components/ams/AssetActionDialogs';
+import { parseApiError, type ParsedApiError } from '@/lib/api-error';
+import { useAppSelector } from '@/store/hooks';
 import type { ValuationStatus } from '@/types/ams.types';
 
 const VALUATION_STATUS_MESSAGES: Record<ValuationStatus, string> = {
@@ -25,10 +31,6 @@ const VALUATION_STATUS_MESSAGES: Record<ValuationStatus, string> = {
   pre_acquisition: 'This asset’s purchase date is in the future.',
 };
 
-function formatMoney(value: string | null): string {
-  if (value === null) return '—';
-  return `PKR ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
 
 // Depreciation/Maintenance/Documents tabs from the Bible spec are Phase 2 —
 // only Overview and Assignment tabs shipped in Phase 1. Phase 2A added the
@@ -39,14 +41,18 @@ function formatMoney(value: string | null): string {
 export default function AssetDetailPage() {
   const { uuid } = useParams<{ uuid: string }>();
   const queryClient = useQueryClient();
+  const can = useAmsCan();
+  const canManageAssets = useAppSelector((st) => st.auth.permissions).includes('ams.asset.manage');
   const [scheduleExpanded, setScheduleExpanded] = useState(false);
   const [sendToRepairOpen, setSendToRepairOpen] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [disposalOpen, setDisposalOpen] = useState(false);
 
-  const [repairForm, setRepairForm] = useState({ description: '', started_date: new Date().toISOString().slice(0, 10), cost: '', notes: '' });
-  const [completeForm, setCompleteForm] = useState({ cost: '', notes: '' });
-  const [disposalForm, setDisposalForm] = useState({ disposal_method: 'sold', reason: '', disposed_at: new Date().toISOString().slice(0, 10), sale_proceeds: '' });
+  // A server refusal stays in the open dialog under its field, with everything typed kept (each dialog mounts fresh when opened).
+  const [repairError, setRepairError] = useState<ParsedApiError | null>(null);
+  const [completeError, setCompleteError] = useState<ParsedApiError | null>(null);
+  const [disposalError, setDisposalError] = useState<ParsedApiError | null>(null);
+  const { data: disposalDocs } = useQuery({ queryKey: ['ams', 'asset-documents', uuid], queryFn: () => amsService.getAssetDocuments(uuid), enabled: disposalOpen });
 
   const { data: asset, isLoading } = useQuery({
     queryKey: ['ams', 'assets', uuid],
@@ -64,7 +70,8 @@ export default function AssetDetailPage() {
     queryFn: () => amsService.getAssetMaintenance(uuid),
   });
   const maintenanceHistory = maintenanceRes?.data ?? [];
-  const openMaintenance = maintenanceHistory.find((m) => m.is_open) ?? null;
+  // Only an open REPAIR takes the asset out of circulation; inspections, AMC visits and scheduled work do not.
+  const openMaintenance = maintenanceHistory.find((m) => m.is_open && m.maintenance_type === 'repair') ?? null;
 
   const invalidateAsset = () => {
     queryClient.invalidateQueries({ queryKey: ['ams', 'assets', uuid] });
@@ -72,28 +79,25 @@ export default function AssetDetailPage() {
   };
 
   const sendToRepair = useMutation({
-    mutationFn: () => amsService.createMaintenance(uuid, {
-      description: repairForm.description, started_date: repairForm.started_date,
-      cost: repairForm.cost ? Number(repairForm.cost) : undefined, notes: repairForm.notes || undefined,
-    }),
+    mutationFn: (values: RepairValues) => amsService.createMaintenance(uuid, values),
     onSuccess: () => {
       toast.success('Asset sent for repair.');
       setSendToRepairOpen(false);
+      setRepairError(null);
       invalidateAsset();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not send asset for repair.'),
+    onError: (e: unknown) => setRepairError(parseApiError(e)),
   });
 
   const completeRepair = useMutation({
-    mutationFn: () => amsService.completeMaintenance(openMaintenance!.uuid, {
-      cost: completeForm.cost ? Number(completeForm.cost) : undefined, notes: completeForm.notes || undefined,
-    }),
+    mutationFn: (values: CompleteValues) => amsService.completeMaintenance(openMaintenance!.uuid, values),
     onSuccess: () => {
       toast.success('Repair marked complete.');
       setCompleteOpen(false);
+      setCompleteError(null);
       invalidateAsset();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not complete repair.'),
+    onError: (e: unknown) => setCompleteError(parseApiError(e)),
   });
 
   const cancelRepair = useMutation({
@@ -102,20 +106,18 @@ export default function AssetDetailPage() {
       toast.success('Maintenance record cancelled.');
       invalidateAsset();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not cancel.'),
+    onError: (e: unknown) => toast.error(parseApiError(e).message),
   });
 
   const initiateDisposal = useMutation({
-    mutationFn: () => amsService.initiateDisposal(uuid, {
-      disposal_method: disposalForm.disposal_method, reason: disposalForm.reason, disposed_at: disposalForm.disposed_at,
-      sale_proceeds: disposalForm.disposal_method === 'sold' && disposalForm.sale_proceeds ? Number(disposalForm.sale_proceeds) : undefined,
-    }),
+    mutationFn: (values: DisposalValues) => amsService.initiateDisposal(uuid, values),
     onSuccess: () => {
       toast.success('Disposal request submitted for approval.');
       setDisposalOpen(false);
+      setDisposalError(null);
       invalidateAsset();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.message ?? 'Could not initiate disposal.'),
+    onError: (e: unknown) => setDisposalError(parseApiError(e)),
   });
 
   if (isLoading || !asset) {
@@ -128,12 +130,19 @@ export default function AssetDetailPage() {
   return (
     <div className="p-3">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-2xl">{asset.name}</CardTitle>
-            <p className="text-sm text-gray-500 font-mono">{asset.asset_tag}</p>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4">
+            <AssetPhoto uuid={uuid} hasImage={asset.has_image} canManage={canManageAssets} />
+            <div>
+              <CardTitle className="text-2xl">{asset.name}</CardTitle>
+              <p className="text-sm text-gray-500 font-mono">{asset.asset_tag}</p>
+              <RecordDates createdAt={asset.created_at} updatedAt={asset.updated_at} />
+            </div>
           </div>
           <div className="flex items-center gap-2">
+            {canManageAssets && (
+              <Link href={`/ams/assets/${uuid}/edit`} className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-[#1E1B4B] hover:bg-gray-50">Edit</Link>
+            )}
             {asset.pending_disposal && (
               <Badge className="bg-purple-100 text-purple-800">Disposal Pending</Badge>
             )}
@@ -146,6 +155,8 @@ export default function AssetDetailPage() {
               <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="assignment">Assignment</TabsTrigger>
               <TabsTrigger value="maintenance">Maintenance</TabsTrigger>
+              <TabsTrigger value="documents">Documents</TabsTrigger>
+              <TabsTrigger value="history">History</TabsTrigger>
             </TabsList>
             <TabsContent value="overview" className="pt-4 space-y-6">
               <div className="grid grid-cols-2 gap-4">
@@ -154,7 +165,8 @@ export default function AssetDetailPage() {
                 <div><p className="text-sm text-gray-500">Make / Model</p><p className="font-medium">{asset.make ?? '—'} {asset.model ?? ''}</p></div>
                 <div><p className="text-sm text-gray-500">Serial Number</p><p className="font-medium">{asset.serial_number ?? '—'}</p></div>
                 <div><p className="text-sm text-gray-500">Vendor</p><p className="font-medium">{asset.vendor?.name ?? '—'}</p></div>
-                <div><p className="text-sm text-gray-500">Purchase Price</p><p className="font-medium">{asset.purchase_price ? `PKR ${asset.purchase_price.toLocaleString()}` : '—'}</p></div>
+                <div><p className="text-sm text-gray-500">Purchase Price</p><p className="font-medium">{formatMoney(asset.purchase_price)}</p></div>
+                <AssetPlacement asset={asset} canManage={canManageAssets} />
                 <div><p className="text-sm text-gray-500">Warranty Expiry</p><p className="font-medium">{asset.warranty_expiry ?? '—'}</p></div>
               </div>
 
@@ -215,10 +227,10 @@ export default function AssetDetailPage() {
                                       <tr key={row.year}>
                                         <td className="py-2 px-3">{row.year}</td>
                                         <td className="py-2 px-3 text-right">{row.months_depreciated}</td>
-                                        <td className="py-2 px-3 text-right">{Number(row.opening_value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                        <td className="py-2 px-3 text-right">{Number(row.depreciation_charge).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                        <td className="py-2 px-3 text-right">{Number(row.accumulated_depreciation).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                                        <td className="py-2 px-3 text-right">{Number(row.closing_value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                                        <td className="py-2 px-3 text-right">{formatAmount(row.opening_value)}</td>
+                                        <td className="py-2 px-3 text-right">{formatAmount(row.depreciation_charge)}</td>
+                                        <td className="py-2 px-3 text-right">{formatAmount(row.accumulated_depreciation)}</td>
+                                        <td className="py-2 px-3 text-right">{formatAmount(row.closing_value)}</td>
                                       </tr>
                                     ))}
                                   </tbody>
@@ -233,7 +245,7 @@ export default function AssetDetailPage() {
                 </CardContent>
               </Card>
 
-              {canInitiateDisposal && (
+              {canInitiateDisposal && can.initiateDisposal && (
                 <Button variant="outline" onClick={() => setDisposalOpen(true)}>Initiate Disposal</Button>
               )}
             </TabsContent>
@@ -242,7 +254,7 @@ export default function AssetDetailPage() {
                 <div>
                   <p className="text-sm text-gray-500">Currently assigned to</p>
                   <p className="font-medium">{asset.current_assignment.employee_name}</p>
-                  <p className="text-sm text-gray-500 mt-2">Since {asset.current_assignment.assigned_date}</p>
+                  <p className="text-sm text-gray-500 mt-2">Since {formatDate(asset.current_assignment.assigned_date)}</p>
                 </div>
               ) : (
                 <p className="text-gray-500">Not currently assigned.</p>
@@ -253,14 +265,14 @@ export default function AssetDetailPage() {
                 <div className="p-4 bg-amber-50 rounded-lg border border-amber-200">
                   <p className="font-medium">Currently in repair</p>
                   <p className="text-sm text-gray-600">{openMaintenance.description}</p>
-                  <p className="text-sm text-gray-500 mt-1">Since {openMaintenance.started_date}{openMaintenance.vendor ? ` · ${openMaintenance.vendor.name}` : ''}</p>
+                  <p className="text-sm text-gray-500 mt-1">Since {formatDate(openMaintenance.started_date)}{openMaintenance.vendor ? ` · ${openMaintenance.vendor.name}` : ''}</p>
                   <div className="flex gap-2 mt-3">
-                    <Button size="sm" onClick={() => setCompleteOpen(true)}>Mark Complete</Button>
-                    <Button size="sm" variant="outline" onClick={() => cancelRepair.mutate()} disabled={cancelRepair.isPending}>Cancel</Button>
+                    {can.manageMaintenance && <Button size="sm" onClick={() => setCompleteOpen(true)}>Mark Complete</Button>}
+                    {can.manageMaintenance && <Button size="sm" variant="outline" onClick={() => cancelRepair.mutate()} disabled={cancelRepair.isPending}>Cancel</Button>}
                   </div>
                 </div>
               ) : (
-                canSendToRepair && (
+                canSendToRepair && can.manageMaintenance && (
                   <Button size="sm" onClick={() => setSendToRepairOpen(true)}>Send to Repair</Button>
                 )
               )}
@@ -269,25 +281,27 @@ export default function AssetDetailPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-gray-100">
                     <tr>
+                      <th className="py-2 px-3 text-left">Type</th>
                       <th className="py-2 px-3 text-left">Description</th>
                       <th className="py-2 px-3 text-left">Vendor</th>
                       <th className="py-2 px-3 text-left">Started</th>
                       <th className="py-2 px-3 text-left">Ended</th>
-                      <th className="py-2 px-3 text-left">Outcome</th>
+                      <th className="py-2 px-3 text-left">Status</th>
                       <th className="py-2 px-3 text-right">Cost</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 bg-white">
                     {maintenanceHistory.length === 0 ? (
-                      <tr><td colSpan={6} className="py-6 text-center text-gray-500">No maintenance history.</td></tr>
+                      <tr><td colSpan={7} className="py-6 text-center text-gray-500">No maintenance history.</td></tr>
                     ) : (
                       maintenanceHistory.map((m) => (
                         <tr key={m.uuid}>
-                          <td className="py-2 px-3">{m.description}</td>
+                          <td className="py-2 px-3"><MaintenanceTypeLabel type={m.maintenance_type} /></td>
+                          <td className="py-2 px-3"><a className="text-blue-700 hover:underline" href={`/ams/maintenance/${m.uuid}`}>{m.description}</a></td>
                           <td className="py-2 px-3">{m.vendor?.name ?? '—'}</td>
-                          <td className="py-2 px-3">{m.started_date}</td>
+                          <td className="py-2 px-3">{formatDate(m.started_date)}</td>
                           <td className="py-2 px-3">{m.ended_date ?? '—'}</td>
-                          <td className="py-2 px-3 capitalize">{m.outcome ?? 'in progress'}</td>
+                          <td className="py-2 px-3"><MaintenanceStatusBadge status={m.status} /></td>
                           <td className="py-2 px-3 text-right">{m.cost ? formatMoney(m.cost) : '—'}</td>
                         </tr>
                       ))
@@ -296,74 +310,25 @@ export default function AssetDetailPage() {
                 </table>
               </div>
             </TabsContent>
+            <TabsContent value="documents" className="pt-4">
+              <AssetDocuments uuid={uuid} canManage={canManageAssets} />
+            </TabsContent>
+            <TabsContent value="history" className="pt-4">
+              <RecordHistory queryKey={['ams', 'assets', uuid, 'history']} load={() => amsService.getAssetHistory(uuid)} />
+            </TabsContent>
           </Tabs>
         </CardContent>
       </Card>
 
-      <Dialog open={sendToRepairOpen} onOpenChange={setSendToRepairOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Send to Repair</DialogTitle></DialogHeader>
-          <div className="grid gap-4">
-            <div><Label className="mb-2">Description</Label><Textarea value={repairForm.description} onChange={(e) => setRepairForm({ ...repairForm, description: e.target.value })} /></div>
-            <div><Label className="mb-2">Started Date</Label><Input type="date" value={repairForm.started_date} onChange={(e) => setRepairForm({ ...repairForm, started_date: e.target.value })} /></div>
-            <div><Label className="mb-2">Estimated Cost (optional)</Label><Input type="number" value={repairForm.cost} onChange={(e) => setRepairForm({ ...repairForm, cost: e.target.value })} /></div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSendToRepairOpen(false)}>Cancel</Button>
-            <Button disabled={!repairForm.description || sendToRepair.isPending} onClick={() => sendToRepair.mutate()}>
-              {sendToRepair.isPending ? 'Submitting...' : 'Send to Repair'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={completeOpen} onOpenChange={setCompleteOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Complete Repair</DialogTitle></DialogHeader>
-          <div className="grid gap-4">
-            <div><Label className="mb-2">Final Cost (optional)</Label><Input type="number" value={completeForm.cost} onChange={(e) => setCompleteForm({ ...completeForm, cost: e.target.value })} /></div>
-            <div><Label className="mb-2">Notes (optional)</Label><Textarea value={completeForm.notes} onChange={(e) => setCompleteForm({ ...completeForm, notes: e.target.value })} /></div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCompleteOpen(false)}>Cancel</Button>
-            <Button disabled={completeRepair.isPending} onClick={() => completeRepair.mutate()}>
-              {completeRepair.isPending ? 'Saving...' : 'Mark Complete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={disposalOpen} onOpenChange={setDisposalOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Initiate Disposal</DialogTitle></DialogHeader>
-          <div className="grid gap-4">
-            <div>
-              <Label className="mb-2">Method</Label>
-              <Select value={disposalForm.disposal_method} onValueChange={(v) => setDisposalForm({ ...disposalForm, disposal_method: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="sold">Sold</SelectItem>
-                  <SelectItem value="scrapped">Scrapped</SelectItem>
-                  <SelectItem value="donated">Donated</SelectItem>
-                  <SelectItem value="lost">Lost</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div><Label className="mb-2">Reason</Label><Textarea value={disposalForm.reason} onChange={(e) => setDisposalForm({ ...disposalForm, reason: e.target.value })} /></div>
-            <div><Label className="mb-2">Effective Disposal Date</Label><Input type="date" value={disposalForm.disposed_at} onChange={(e) => setDisposalForm({ ...disposalForm, disposed_at: e.target.value })} /></div>
-            {disposalForm.disposal_method === 'sold' && (
-              <div><Label className="mb-2">Sale Proceeds (optional)</Label><Input type="number" value={disposalForm.sale_proceeds} onChange={(e) => setDisposalForm({ ...disposalForm, sale_proceeds: e.target.value })} /></div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDisposalOpen(false)}>Cancel</Button>
-            <Button disabled={!disposalForm.reason || initiateDisposal.isPending} onClick={() => initiateDisposal.mutate()}>
-              {initiateDisposal.isPending ? 'Submitting...' : 'Submit for Approval'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {sendToRepairOpen && (
+        <SendToRepairDialog saving={sendToRepair.isPending} error={repairError} onClose={() => { setSendToRepairOpen(false); setRepairError(null); }} onSubmit={(v) => sendToRepair.mutate(v)} />
+      )}
+      {completeOpen && openMaintenance && (
+        <CompleteRepairDialog saving={completeRepair.isPending} error={completeError} onClose={() => { setCompleteOpen(false); setCompleteError(null); }} onSubmit={(v) => completeRepair.mutate(v)} />
+      )}
+      {disposalOpen && (
+        <DisposalDialog documents={disposalDocs ?? []} saving={initiateDisposal.isPending} error={disposalError} onClose={() => { setDisposalOpen(false); setDisposalError(null); }} onSubmit={(v) => initiateDisposal.mutate(v)} />
+      )}
     </div>
   );
 }

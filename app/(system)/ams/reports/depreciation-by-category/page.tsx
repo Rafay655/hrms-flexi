@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { CsvDownloadButton, ReportBodyState } from '@/components/ams/ReportParts';
+import { formatAmount } from '@/lib/ams-format';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -16,10 +16,10 @@ export default function AmsDepreciationByCategoryReportPage() {
 
   const { data: categories } = useQuery({
     queryKey: ['ams', 'categories', 'all'],
-    queryFn: () => amsService.getCategories({ per_page: 100 }),
+    queryFn: () => amsService.getCategories({ all: true }),
   });
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['ams', 'reports', 'depreciation-by-category', categoryId],
     queryFn: () => amsService.getDepreciationByCategoryReport(categoryId),
   });
@@ -35,13 +35,7 @@ export default function AmsDepreciationByCategoryReportPage() {
               <CardTitle className="text-2xl font-bold text-gray-900">Depreciation by Category</CardTitle>
               <p className="text-sm text-gray-500 mt-1">Current book value and accumulated depreciation, grouped by category</p>
             </div>
-            <Button
-              variant="outline"
-              className="gap-2"
-              onClick={() => amsService.downloadReportCsv('depreciation-by-category', categoryId)}
-            >
-              <Download className="h-4 w-4" /> Download CSV
-            </Button>
+            <CsvDownloadButton slug="depreciation-by-category" categoryId={categoryId} />
           </div>
         </CardHeader>
         <CardContent className="p-6">
@@ -67,38 +61,36 @@ export default function AmsDepreciationByCategoryReportPage() {
                   <tr>
                     <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Category</th>
                     <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Assets</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Purchase Price</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Book Value</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Accumulated Depreciation</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Purchase Price (PKR)</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Book Value (PKR)</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Accumulated Depreciation (PKR)</th>
                     <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Excluded</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-100">
-                  {isLoading ? (
-                    <tr><td colSpan={6} className="py-12 text-center text-gray-500">Loading...</td></tr>
-                  ) : rows.length === 0 ? (
-                    <tr><td colSpan={6} className="py-12 text-center text-gray-500">No assets found.</td></tr>
-                  ) : (
+                  <ReportBodyState colSpan={6} isLoading={isLoading} isError={isError} isEmpty={rows.length === 0}
+                    emptyText="No assets are registered yet, so there is no book value to report." onRetry={() => refetch()} />
+                  {!isLoading && !isError && (
                     rows.map((row) => (
                       <tr key={row.category_id ?? 'uncategorized'} className="hover:bg-gray-50">
                         <td className="py-4 px-6 text-sm font-medium text-gray-900">{row.category_name ?? 'Uncategorized'}</td>
                         <td className="py-4 px-6 text-sm text-right text-gray-700">{row.asset_count}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{Number(row.total_purchase_price).toLocaleString()}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{Number(row.total_book_value).toLocaleString()}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{Number(row.total_accumulated_depreciation).toLocaleString()}</td>
+                        <td className="py-4 px-6 text-sm text-right text-gray-700">{formatAmount(row.total_purchase_price)}</td>
+                        <td className="py-4 px-6 text-sm text-right text-gray-700">{formatAmount(row.total_book_value)}</td>
+                        <td className="py-4 px-6 text-sm text-right text-gray-700">{formatAmount(row.total_accumulated_depreciation)}</td>
                         <td className="py-4 px-6 text-sm text-right text-gray-400">{row.excluded_count}</td>
                       </tr>
                     ))
                   )}
                 </tbody>
-                {!isLoading && rows.length > 0 && data && (
+                {!isLoading && !isError && rows.length > 0 && data && (
                   <tfoot className="bg-gray-50 border-t-2 border-gray-300 font-semibold">
                     <tr>
                       <td className="py-3 px-6 text-sm text-gray-900">Total</td>
                       <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.asset_count}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{Number(data.totals.total_purchase_price).toLocaleString()}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{Number(data.totals.total_book_value).toLocaleString()}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{Number(data.totals.total_accumulated_depreciation).toLocaleString()}</td>
+                      <td className="py-3 px-6 text-sm text-right text-gray-900">{formatAmount(data.totals.total_purchase_price)}</td>
+                      <td className="py-3 px-6 text-sm text-right text-gray-900">{formatAmount(data.totals.total_book_value)}</td>
+                      <td className="py-3 px-6 text-sm text-right text-gray-900">{formatAmount(data.totals.total_accumulated_depreciation)}</td>
                       <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.excluded_count}</td>
                     </tr>
                   </tfoot>
