@@ -1,447 +1,257 @@
-# My ESS Dashboard — backend API handoff
+# My ESS Dashboard — API Handoff and Response
 
-Date: 11 December 2026  
-Frontend module: **My ESS**  
-Dashboard route: `/my-ess`
+Updated: 14 December 2026. Frontend route: `/my-ess`.
 
-## 1. Current status and scope
+## Integration status
 
-The dashboard and its employee sidebar exist with **sample data**. Dashboard widget order, visibility and width currently use a dummy browser-storage adapter, scoped by signed-in user and selected company. This document is a **proposed backend contract**, not evidence that these endpoints exist or are deployed.
+The dashboard, layout and employee shortcuts are connected to the existing ESS services. This document describes the consumed snapshot and the **requested leave/announcement additions**. The frontend now supports those additions, but their presence in authenticated production responses must be verified. Examples are illustrative and do not establish backend deployment.
 
-Deliver two capabilities:
+The additions are `announcements.items[].image_url`, `image_alt`, optional Markdown `body`, `importance`, `expires_at`, and leave `summary.used_days`, `summary.exhausted_types`, per-type `used_days`, `total_days`, `is_exhausted` and `href`. Backend should add them to the existing snapshot rather than create duplicate dashboard calculations.
 
-1. A company-scoped, employee-owned dashboard snapshot assembled from existing HRMS services.
-2. Persistent dashboard layout preferences with company defaults and reset support.
+## Authentication and scope
 
-Reuse existing attendance, leave, payroll, document, loan, expense, asset, ticket and notification logic. Do not duplicate their calculations or let the dashboard write directly to their tables. The sample sidebar destination screens are not complete API-connected modules; this handoff primarily covers the dashboard and layout.
-
-Suggested API namespace below: `/api/v1/people-hub/ess`. Confirm final routes before frontend integration. The shared frontend API base already includes `/api/v1`.
-
-## 2. Authentication, employee identity and scope
-
-```http
-Authorization: Bearer {{authToken}}
-Accept: application/json
-X-Company-ID: {{selected_company_uuid}}
-Content-Type: application/json
-```
-
-Use Sanctum/session authentication and the authorized company UUID or numeric ID convention already used by the application. Resolve the employee from the authenticated user/company association. **Do not accept `employee_id`, `user_id` or `company_id` in dashboard or layout requests.** A foreign company must not expose another employee's dashboard, payroll, layout or documents.
-
-Apply the existing ESS read permissions and individual module/document capabilities server-side. Confirm the actual permissions with the backend team; this proposal does not introduce grants or a permission bypass. Hiding a widget does not authorize its API or actions. The frontend has no new My ESS-specific permission gate at present.
-
-Return a clear employee-not-linked state (recommended HTTP 409 with a stable application error code) rather than showing another employee or fake zero balances. Profile/session identity can still be shown in that state.
-
-Use `Cache-Control: private, no-store` for personal dashboard data, payslip amounts and downloads. Never put payroll/CNIC/bank values in browser persistent storage, URL query strings or logs.
-
-## 3. Proposed endpoints
-
-| Method | Relative path | Purpose |
-| --- | --- | --- |
-| GET | `/people-hub/ess/dashboard` | Employee dashboard snapshot, widget availability, navigation and action capabilities. |
-| GET | `/people-hub/ess/dashboard/layout` | Effective layout, company defaults, widget catalogue and layout version. |
-| PUT | `/people-hub/ess/dashboard/layout` | Replace the signed-in user's complete layout preference. |
-| DELETE | `/people-hub/ess/dashboard/layout` | Remove the user's override and return the current company default layout. |
-| GET | `/people-hub/ess/dashboard/payslips/{uuid}/amounts` | Proposed optional endpoint to reveal an owned payslip's amounts on demand. |
-| GET | `/people-hub/ess/dashboard/payslips/{uuid}/download` | Proposed optional owned payslip download; existing equivalent may be reused. |
-
-There is no dashboard-wide create/update employee endpoint. Use existing module action APIs or navigate to their existing employee workflows. Ask Flexi requires a separate approved assistant contract; the current preview is not a real AI integration.
-
-## 4. Dashboard snapshot
+Paths are relative to the shared base ending in `/api/v1`.
 
 ```http
 GET {{base_url}}/people-hub/ess/dashboard
+Authorization: Bearer {{authToken}}
+Accept: application/json
+X-Company-ID: {{selected_company_uuid}}
 ```
 
-No date, employee or company query filters are required for the initial dashboard. Determine today and the current week using the company timezone. Return ISO timestamps with offsets and date-only strings where appropriate.
+Resolve the linked employee from the session. Never accept another employee/user/company owner selector in the body. Enforce company scope and existing ESS/module authorization server-side. Return `Cache-Control: private, no-store` for personal data and amounts. Query keys include signed-in user and selected company; discard old state on scope change and cancel obsolete reads.
 
-### Suggested response
-
-Values below are examples only, not production records:
+## Dashboard response example
 
 ```json
 {
   "success": true,
-  "message": "Employee dashboard retrieved successfully.",
+  "message": "Your workspace retrieved successfully.",
   "data": {
-    "generated_at": "2026-12-11T12:00:00+05:00",
-    "reporting_date": "2026-12-11",
+    "generated_at": "2026-12-14T14:00:00+05:00",
+    "reporting_date": "2026-12-14",
     "timezone": "Asia/Karachi",
-    "currency": "PKR",
     "employee": {
       "uuid": "877f0a7c-001a-4000-a000-000000000001",
-      "name": "Example Employee",
-      "employee_code": "EMP-0009",
-      "avatar_url": null,
-      "designation": "HR Operations Executive",
-      "department": "Human Resources"
+      "name": "Example Employee"
     },
     "company": {
-      "uuid": "6eca7723-dee6-411b-918a-830915d8605a",
-      "name": "Example Company",
-      "branch_name": "Lahore"
+      "name": "Example Company"
     },
-    "attention_count": 3,
     "attendance": {
-      "date": "2026-12-11",
-      "status": "checked_in",
+      "status": "present",
       "worked_minutes": 223,
-      "unpaid_break_minutes": 30,
-      "first_in_at": "2026-12-11T09:07:00+05:00",
-      "last_out_at": null,
-      "shift": {
-        "uuid": "11111111-2222-4333-8444-555555555555",
-        "name": "General shift",
-        "starts_at": "2026-12-11T09:00:00+05:00",
-        "ends_at": "2026-12-11T18:00:00+05:00"
-      },
-      "location": {
-        "label": "Head office, Lahore",
-        "geofence_status": "unverified"
-      },
-      "capabilities": {
-        "can_clock_in": false,
-        "can_clock_out": true,
-        "requires_location": true,
-        "blocked_reason": null
-      },
+      "live_endpoint": "/time-sync/attendance/today",
       "week": [
-        {"date": "2026-12-07", "status": "present", "is_today": false},
-        {"date": "2026-12-08", "status": "present", "is_today": false},
-        {"date": "2026-12-09", "status": "present", "is_today": false},
-        {"date": "2026-12-10", "status": "present", "is_today": false},
-        {"date": "2026-12-11", "status": "checked_in", "is_today": true},
-        {"date": "2026-12-12", "status": "weekly_off", "is_today": false},
-        {"date": "2026-12-13", "status": "weekly_off", "is_today": false}
+        {
+          "date": "2026-12-14",
+          "status": "present"
+        }
       ]
     },
-    "attention": [
-      {
-        "id": "document:contract-uuid",
-        "kind": "document_signature",
-        "title": "Employment contract",
-        "note": "Signature required",
-        "due_at": "2026-12-12T23:59:59+05:00",
-        "action_label": "Review and sign",
-        "href": "/my-ess/documents",
-        "can_act": true
-      }
-    ],
-    "quick_actions": [
-      {"key": "apply_leave", "label": "Apply leave", "href": "/my-ess/leave", "available": true, "reason": null},
-      {"key": "attendance", "label": "Check in/out", "href": "/my-ess/attendance", "available": true, "reason": null}
-    ],
     "leave": {
       "year": 2026,
-      "pending_requests_count": 2,
+      "summary": {
+        "used_days": 19,
+        "exhausted_types": 1
+      },
       "balances": [
         {
-          "leave_type_uuid": "22222222-3333-4444-8555-666666666666",
-          "name": "Annual",
-          "code": "AL",
+          "id": "annual-balance-uuid",
+          "leave_type": {
+            "uuid": "annual-type-uuid",
+            "name": "Annual leave",
+            "code": "AL"
+          },
+          "total_days": 20,
           "available_days": 14,
-          "total_entitlement_days": 20,
-          "pending_deduction_days": 1,
-          "projected_days": 13
+          "used_days": 6,
+          "is_exhausted": false,
+          "href": "/my-ess/leave"
+        },
+        {
+          "id": "sick-balance-uuid",
+          "leave_type": {
+            "uuid": "sick-type-uuid",
+            "name": "Sick leave",
+            "code": "SL"
+          },
+          "total_days": 10,
+          "available_days": 0,
+          "used_days": 10,
+          "is_exhausted": true,
+          "href": "/my-ess/leave"
+        },
+        {
+          "id": "casual-balance-uuid",
+          "leave_type": {
+            "uuid": "casual-type-uuid",
+            "name": "Casual leave",
+            "code": "CL"
+          },
+          "total_days": 10,
+          "available_days": 7,
+          "used_days": 3,
+          "is_exhausted": false,
+          "href": "/my-ess/leave"
         }
-      ],
-      "can_apply": true
+      ]
     },
     "payslip": {
-      "uuid": "33333333-4444-4555-8666-777777777777",
+      "uuid": "payslip-uuid",
       "period_label": "November 2026",
-      "status": "published",
-      "published_at": "2026-12-02T10:00:00+05:00",
-      "currency": "PKR",
-      "net_pay_display": "masked",
+      "status": "paid",
       "can_reveal": true,
-      "can_download": true,
-      "current_period_note": "December payslip is not published yet."
+      "can_download": true
     },
     "requests": {
-      "total_pending": 4,
+      "total_pending": 1,
       "items": [
         {
           "id": "leave:request-uuid",
-          "module": "leave_ease",
           "title": "Annual leave",
           "status": "pending",
-          "status_label": "Awaiting approval",
-          "waiting_on": "Manager",
-          "submitted_at": "2026-12-10T11:00:00+05:00",
-          "href": "/my-ess/requests"
+          "status_label": "Awaiting approval"
         }
       ]
     },
-    "money": {
-      "expenses": {"pending_count": 2, "pending_amount": "18500.00", "currency": "PKR"},
-      "loan": {"active_count": 1, "outstanding_amount": "91663.00", "next_installment_amount": "8333.00", "next_due_date": "2026-12-25", "currency": "PKR"},
-      "statutory": {"period_label": "Tax year to date", "income_tax_amount": "67250.00", "currency": "PKR", "note": "Based on posted payroll records"}
-    },
-    "assets_tickets": {
-      "assigned_assets_count": 4,
-      "pending_acknowledgments_count": 1,
-      "open_tickets_count": 2,
-      "latest_ticket": {"uuid": "ticket-uuid", "reference": "IT-4821", "subject": "Laptop performance", "status_label": "In progress"}
-    },
     "announcements": {
-      "unread_count": 5,
+      "unread_count": 1,
       "items": [
-        {"uuid": "announcement-uuid", "title": "Year-end leave reminder", "published_at": "2026-12-10T09:00:00+05:00", "is_pinned": true, "is_read": false, "href": "/my-ess/services"}
+        {
+          "uuid": "announcement-uuid",
+          "title": "Quaid-e-Azam Day",
+          "published_at": "2026-12-14T09:00:00+05:00",
+          "is_pinned": true,
+          "is_read": false,
+          "image_url": "https://cdn.example.com/announcements/quaid-day.png",
+          "image_alt": "Quaid-e-Azam Day — 25 December",
+          "body": "Our office will observe the announced company holiday.",
+          "href": "/notify-pro/announcements"
+        }
       ]
     },
-    "upcoming": [
-      {"id": "holiday:holiday-uuid", "kind": "holiday", "title": "Quaid-e-Azam Day", "date": "2026-12-25", "href": "/my-ess/leave"}
-    ],
     "services": [
-      {"key": "leave", "label": "Leave", "href": "/my-ess/leave", "available": true, "reason": null},
-      {"key": "help_desk", "label": "Help desk", "href": "/my-ess/help", "available": true, "reason": null}
+      {
+        "id": "leave",
+        "label": "My leave",
+        "module": "leave-ease",
+        "href": "/my-ess/leave",
+        "icon": "CalendarDays",
+        "available": true
+      }
     ],
-    "assistant": {"available": false, "reason": "Assistant service is not connected.", "suggestions": []},
     "availability": {
-      "attendance_today": {"available": true, "reason": null},
-      "needs_attention": {"available": true, "reason": null},
-      "quick_actions": {"available": true, "reason": null},
-      "leave_balances": {"available": true, "reason": null},
-      "latest_payslip": {"available": true, "reason": null},
-      "my_requests": {"available": true, "reason": null},
-      "ask_flexi": {"available": false, "reason": "Assistant service is not connected."},
-      "money_compliance": {"available": true, "reason": null},
-      "assets_tickets": {"available": true, "reason": null},
-      "announcements": {"available": true, "reason": null},
-      "upcoming": {"available": true, "reason": null},
-      "your_services": {"available": true, "reason": null}
+      "attendance_today": {
+        "available": true,
+        "reason": null
+      },
+      "leave_balances": {
+        "available": true,
+        "reason": null
+      },
+      "latest_payslip": {
+        "available": true,
+        "reason": null
+      },
+      "my_requests": {
+        "available": true,
+        "reason": null
+      },
+      "announcements": {
+        "available": true,
+        "reason": null
+      },
+      "ask_flexi": {
+        "available": false,
+        "reason": "Employee assistant is not available."
+      }
     }
   }
 }
 ```
 
-The example arrays are abbreviated. `attention_count`, `requests.total_pending` and `announcements.unread_count` represent complete owned totals; they must not be calculated from the limited preview arrays. Return, for example, the first 3 attention items, 4 requests, 3 announcements and 4 upcoming items in a documented deterministic order.
+The example contains only one attendance-week entry for readability. Return the actual week as supported by the existing endpoint. Catalogue items, leave types, dates, IDs and links are supplied by the backend; do not copy the example values into production.
 
-## 5. Widget calculation and data rules
+## Leave balances and exhausted leave
 
-| Widget | Source and semantics |
-| --- | --- |
-| Attendance today | Existing TimeSync employee attendance/punch service, effective shift and break rules. Support overnight shifts and already clocked-out employees. Never hardcode check-in time, office-zone validity or worked minutes. |
-| Needs your attention | Only actions assigned to this employee: signatures, acknowledgments, attendance exceptions or existing approval tasks. Use composite IDs and count each source action once. |
-| Quick actions | Existing employee workflow destinations with server capabilities; hide/disable unavailable actions with a useful reason. |
-| Leave balances | Existing LeaveEase balances. Keep available, entitlement, pending and projected amounts distinct; support fractions and zero denominators. |
-| Latest payslip | Most recent employee-visible published payslip, not the most recently created draft payroll record. No payslip means null plus a useful note. |
-| My requests | Owned leave, letter, expense, asset and support requests. Preserve source status and provide a human label; do not treat every module's lifecycle as identical. |
-| Ask Flexi | Return unavailable until a real assistant integration exists. Do not fabricate authoritative answers. |
-| Money & compliance | Existing posted expense/loan/payroll/statutory data. Distinguish pending reimbursement from paid amounts and posted tax from estimates. |
-| My assets & tickets | Employee assignments and owned support tickets only. Acknowledgment count is not total assets count. |
-| Announcements | Published, unexpired, audience-eligible employee announcements and true unread state. Do not return HR drafts. |
-| Upcoming | Employee schedule changes, applicable holidays and privacy-approved workplace celebrations. Do not expose birth years or hidden personal dates. |
-| Your services | Available employee services and safe frontend links. The reference includes leave, expenses, attendance, documents/letters, assets, help desk, policies/forms and directory. |
+- Return every employee-eligible leave type in `leave.balances`; do not hardcode Annual/Sick/Casual or assume exactly three entries. The frontend wraps additional types into rows.
+- Supply stable balance/type identifiers, the actual name/code and optional per-type `href`. Each View details action uses that returned link. Use existing verified employee destinations; query parameters should only be supplied if the destination supports them.
+- `available_days`: current recorded availability. `used_days`: consumed leave days for this employee/type/year, including fractional days when applicable. `total_days`: authoritative entitlement if available, otherwise null. The dashboard never reconstructs payroll/leave ledger arithmetic.
+- `summary.used_days`: authoritative total consumed days across the eligible types in the snapshot. It is not a count of requests.
+- `summary.exhausted_types`: number of eligible leave types whose usable balance is exhausted under company policy. It is a count of types, not the total days used. Backend decides eligibility, negative balances, zero entitlement and other policy details.
+- `is_exhausted`: authoritative per-type status, independently returned by backend. Do not infer exhaustion merely from a missing balance.
+- Numeric zero must render as zero. Null/missing usage/counts render a dash; unavailable balances must not become fake zeroes. Legacy available_balance/used_balance and flat name/code remain supported by the frontend.
+- Internal hrefs use application navigation. External links must be HTTP(S), open a new tab and use noopener noreferrer. Never return javascript/data links or storage paths.
 
-General rules:
+## Announcement image modal
 
-- Return measured zero as `0`; unavailable metrics as null with `availability` reasons. Empty available lists are `[]`.
-- Amounts should be decimal strings with currency; durations are integer minutes. Do not convert a missing amount into zero.
-- Availability can be refined within a combined widget, e.g. loan data available but statutory data unavailable. Include per-part availability if access differs; avoid hiding an entire useful widget because one source is unavailable.
-- A hidden layout widget is a presentation choice, not an authorization state. An unavailable widget may remain in a stored layout without rendering forbidden data.
-- Use batch/aggregate queries to avoid one query per card item. Do not let an optional missing module crash all other sections.
-- Return only approved relative application routes in `href`; no arbitrary JavaScript or external redirects. Frontend will validate destinations. Current `/my-ess/*` pages are previews and require integration before real actions are enabled.
-- The layout controls do not change financial, attendance or employee records.
+Clicking an announcement row opens an in-app modal with its title, full image and optional Markdown body. It no longer immediately redirects the user away. The modal intentionally has no More details action. `href` is not used as a substitute for image_url.
 
-## 6. Layout widget catalogue and stable IDs
+`image_url` must resolve to an employee-visible image or a short-lived signed image URL. It may point to an authenticated endpoint on the configured API origin; the frontend retrieves that file through the bearer client and uses a temporary blob URL. External image URLs load without forwarding the API bearer token. Preserve access checks at the file endpoint; do not expose HR-only images or internal storage locations. Signed URLs must live long enough for the user to open the modal; refreshing the snapshot should issue a fresh URL when necessary.
 
-**Current frontend stores English widget titles as IDs.** Before connecting a backend, migrate through an adapter to stable keys below; UI labels must not be permanent database identifiers. Old browser preferences can be mapped using this table. Do not automatically upload an old browser layout over a server-saved layout.
+Keep the complete banner visible with object-contain. Show loading and image errors in the modal. Missing image_url shows No announcement image is available, with no invented sample image. image_alt falls back to the announcement title. Publication dates use data.timezone. Opening the modal does not silently mark an announcement read: no read mutation was supplied in this contract, so unread_count/is_read stay server-authoritative.
 
-| Stable API ID | Current UI ID/title | Default width |
+## Existing companion endpoints
+
+| Method | Relative path | Purpose |
 | --- | --- | --- |
-| `attendance_today` | Attendance today | half |
-| `needs_attention` | Needs your attention | half |
-| `quick_actions` | Quick actions | full |
-| `leave_balances` | Leave balances | half |
-| `latest_payslip` | Latest payslip | half |
-| `my_requests` | My requests | half |
-| `ask_flexi` | Ask Flexi | half |
-| `money_compliance` | Money & compliance | half |
-| `assets_tickets` | My assets & tickets | half |
-| `announcements` | Announcements | half |
-| `upcoming` | Upcoming | half |
-| `your_services` | Your services | full |
+| GET | `/people-hub/ess/dashboard/layout` | Widget catalogue, effective layout, defaults and versions |
+| PUT | `/people-hub/ess/dashboard/layout` | Save the complete layout |
+| DELETE | `/people-hub/ess/dashboard/layout` | Reset employee override to company defaults |
+| GET | `/people-hub/ess/dashboard/services` | Employee service catalogue |
+| GET | `/people-hub/ess/dashboard/shortcuts` | Personal ordered shortcuts |
+| PUT | `/people-hub/ess/dashboard/shortcuts` | Save full shortcut list with expected_version |
+| GET | `/people-hub/ess/dashboard/payslips/{uuid}/amounts` | Reveal owned latest payslip amounts |
+| GET | `/people-hub/ess/dashboard/payslips/{uuid}/download` | Authenticated latest payslip attachment |
 
-Default order is the table order. All widgets are initially visible; availability still controls data/action access. Greeting/header is fixed and is not a draggable widget.
-
-Company defaults may later be managed by an authorized administrator. No company-default editor endpoint is requested in this first employee phase. Seed/configure those defaults server-side and return them through layout GET.
-
-### GET effective layout
-
-```http
-GET {{base_url}}/people-hub/ess/dashboard/layout
-```
+### Layout save request and response
 
 ```json
-{
-  "success": true,
-  "data": {
-    "schema_version": 1,
-    "version": 3,
-    "source": "user",
-    "catalogue_version": 1,
-    "widgets": [
-      {"id": "attendance_today", "label": "Attendance today", "allowed_widths": ["half", "full"], "available": true},
-      {"id": "quick_actions", "label": "Quick actions", "allowed_widths": ["half", "full"], "available": true}
-    ],
-    "layout": {
-      "order": ["attendance_today", "needs_attention", "quick_actions", "leave_balances", "latest_payslip", "my_requests", "ask_flexi", "money_compliance", "assets_tickets", "announcements", "upcoming", "your_services"],
-      "hidden": [],
-      "wide": ["quick_actions", "your_services"]
-    },
-    "defaults": {
-      "order": ["attendance_today", "needs_attention", "quick_actions", "leave_balances", "latest_payslip", "my_requests", "ask_flexi", "money_compliance", "assets_tickets", "announcements", "upcoming", "your_services"],
-      "hidden": [],
-      "wide": ["quick_actions", "your_services"]
-    },
-    "can_customize": true,
-    "updated_at": "2026-12-11T10:00:00+05:00"
-  }
-}
+{"schema_version":1,"expected_version":2,"layout":{"order":["Attendance today","Leave balances","Announcements"],"hidden":[],"wide":["Announcements"]}}
 ```
 
-`widgets` is abbreviated in the example; return the complete catalogue. `source` is `user`, `company_default` or `system_default`. A user without a saved override receives resolved defaults immediately, not 404. Layout and catalogue should be normalized to the same version.
-
-### PUT complete layout
-
-```http
-PUT {{base_url}}/people-hub/ess/dashboard/layout
-```
+The shortened order above illustrates the payload shape only. A real save sends the complete ordered widget list returned by the catalogue. IDs are existing stable widget identifiers, even if their displayed headings change.
 
 ```json
-{
-  "schema_version": 1,
-  "expected_version": 3,
-  "layout": {
-    "order": ["leave_balances", "attendance_today", "needs_attention", "quick_actions", "latest_payslip", "my_requests", "ask_flexi", "money_compliance", "assets_tickets", "announcements", "upcoming", "your_services"],
-    "hidden": ["ask_flexi"],
-    "wide": ["quick_actions", "your_services", "latest_payslip"]
-  }
-}
+{"success":true,"message":"Layout saved.","data":{"schema_version":1,"catalogue_version":1,"version":3,"source":"employee","widgets":[{"id":"Announcements","label":"Company announcements"}],"layout":{"order":["Attendance today","Leave balances","Announcements"],"hidden":[],"wide":["Announcements"]},"defaults":{"order":["Attendance today","Leave balances","Announcements"],"hidden":[],"wide":[]},"can_customize":true,"updated_at":"2026-12-14T14:05:00+05:00"}}
 ```
 
-Respond HTTP 200 with the normalized effective layout, incremented version and updated timestamp, using the same shape as GET. Store only layout settings, not dashboard record contents or sensitive financial values.
+Layout GET/save/reset return the same record shape. Example widget catalogue/layout is shortened; production returns its complete supported catalogue. Reset uses DELETE with JSON `{ "expected_version": 3 }`. Preserve draft and review current state on version conflicts; never blindly replay stale writes.
 
-Validation and concurrency:
-
-- Unique `order` entries from the known catalogue; include all current widget IDs exactly once, including hidden widgets.
-- `hidden` and `wide` are unique subsets of `order`. A hidden widget can retain its width for later restoration.
-- Validate allowed widths; reject unknown IDs, malformed arrays and unsupported schema versions with 422. Return current catalogue/version if a client needs to refresh.
-- On read, migrate retired IDs and append newly introduced widget IDs deterministically using company defaults. Do not duplicate widgets or fail an entire dashboard because a widget was retired.
-- Reject stale `expected_version` with 409 and return/allow fetching the current layout. Do not silently overwrite another device's newer settings.
-- Scope storage by authenticated user **and company**. Never accept an arbitrary target user in this employee API.
-- Saving an unchanged layout is safe; avoid creating needless history entries. Decide whether no-op saves retain the version and document it.
-
-### Reset to company default
-
-```http
-DELETE {{base_url}}/people-hub/ess/dashboard/layout
-Content-Type: application/json
-```
+### Shortcuts save request and response
 
 ```json
-{"expected_version": 4}
+{"expected_version":0,"items":[{"id":"877f0a7c-001a-4000-a000-000000000090","label":"My schedule","href":"/my-ess/schedule","icon":"CalendarDays"}]}
+```
+```json
+{"success":true,"message":"Shortcuts saved.","data":{"version":1,"catalogue_version":1,"max_items":8,"items":[{"id":"877f0a7c-001a-4000-a000-000000000090","label":"My schedule","href":"/my-ess/schedule","icon":"CalendarDays"}]}}
 ```
 
-Remove only this user's override. Return HTTP 200 with the current effective company/system default layout and `source` set accordingly. Maintain an effective-layout revision so stale requests remain detectable after reset. A repeated reset is safe and must not affect other users or company defaults.
+Return the actual max_items, not an assumed constant. Save on modal Save only, retain drafts on error, and handle ESS_SHORTCUTS_CONFLICT by reviewing current state. See `my-ess-services-shortcuts-api-handoff.md` for full details.
 
-**Current modal interaction:** Reset to default changes the modal draft; Cancel discards it. Backend reset should execute only after the user clicks Apply changes. Keep a client-side `reset_requested` intent: reset then additional edits must become a PUT of the edited default layout, while applying an untouched reset draft can use DELETE. Do not send DELETE immediately when Reset is clicked.
-
-### Dragging and half-width gaps
-
-- Dashboard is one column on small screens and two columns on desktop.
-- A full-width widget spans both desktop columns; all widgets use one column on mobile.
-- Persist order and width, not browser pixel coordinates, grid row heights, transient transforms or drag-overlay dimensions.
-- When a half slot is empty before a full-width row or at the end, the UI creates a temporary `ess-gap:*` drop target.
-- Dropping into a gap inserts the widget at that location; dropping a full-width widget there also removes it from `wide` so it fits as half width.
-- Gap IDs are **never persisted or sent to the API**. The UI recomputes them from visible order/width.
-- Drag cancellation must not save anything. Save once on a completed drop, not on pointer movement.
-- Drag layout saves and modal Apply both use the same version-aware persistence service. Coalesce/serialize rapid changes so late responses cannot overwrite newer local edits.
-- Layout must load across devices after backend integration. Browser storage is only the current dummy implementation, not the future source of truth.
-
-## 7. Real employee actions
-
-### Attendance
-
-Reuse the existing web punch endpoint if it remains the approved contract:
-
-```http
-POST {{base_url}}/time-sync/punches/web
-```
+### Latest payslip amount response
 
 ```json
-{
-  "punch_type": "out",
-  "client_idempotency_key": "44444444-5555-4666-8777-888888888888",
-  "lat": 31.53129,
-  "lng": 74.35296,
-  "accuracy_meters": 15
-}
+{"success":true,"message":"Payslip amounts retrieved.","data":{"net_pay":129000,"currency":"PKR"}}
 ```
 
-Resolve employee identity server-side. Detect location on explicit click if required, handle denial/timeouts and use existing geofence/company rules. Use a new idempotency key for each intentional action; preserve it for retries of that action. The server must validate sequence and duplicate punches regardless of button state. Refresh dashboard attendance after success. The current sample check-out toggle must be removed from the live path.
+No amounts in the initial snapshot. Reveal only after user action and clear on hide/scope change. Binary downloads honor attachment filename. The separate full payslip screen uses `/people-hub/ess/payslips`; see `my-ess-payslip-api-handoff.md`.
 
-### Payslip reveal and download
-
-Preferred privacy model: the dashboard contains only published payslip metadata. On explicit reveal, fetch owned amounts from the proposed amounts endpoint or an existing equivalent:
+## Errors and acceptance checks
 
 ```json
-{
-  "success": true,
-  "data": {
-    "payslip_uuid": "33333333-4444-4555-8666-777777777777",
-    "currency": "PKR",
-    "net_pay": "125000.00"
-  }
-}
+{"success":false,"error":{"code":"ESS_EMPLOYEE_NOT_LINKED","message":"No linked employee is available.","status":409}}
 ```
 
-Reveal does not authorize unpublished/other-employee payslips. Keep amounts in component/query memory with no persistent storage and clear them when user/company changes. Hide values initially. Download uses an authenticated binary request with attachment filename or a private time-limited signed URL. No public permanent payroll links.
+Use shared 401 session handling. Show distinct denied company/access (403), unlinked employee (409), unavailable UUID (404), inline field errors (422) and retryable temporary failures. Unavailable widgets use availability.available:false and its reason, rather than fabricated counts.
 
-### Tasks, requests, documents and services
+Verify dynamic leave types (including more than three), fractional used days, available zero, null metrics, exhausted type count, backend-provided links, image modal open/close, missing/expired images, private image authentication, company switching, scoped layout/shortcut conflicts, no preloaded pay amounts and no fake read acknowledgments. Production verification requires linked employee accounts and the updated backend snapshot.
 
-Dashboard attention items should navigate to an approved existing detail/action workflow. Do not sign documents, approve requests, acknowledge policies or submit leave through an arbitrary `href`. Existing action endpoints keep their validations and authorization. A visible count is not permission to act.
+### Announcement formatting
 
-Ask Flexi remains explicitly unavailable until a separate safe assistant API exists. Suggestions must not imply a live AI response while using sample strings.
+Body stays Markdown in create/update payloads. The shared creation preview, Notify Pro details and ESS modal render bold, italic, strikethrough, safe links, headings, numbered/bullet lists, quotes, inline code, fenced code, dividers and line breaks. Raw HTML is shown as text, never executed. Basic toolbar tools insert the same Markdown; no new write endpoint or payload format is introduced. ESS also displays importance, pinned state and expiry when returned. Failed attachments show a compact retry state without hiding the formatted text; this does not repair a missing backend image or network configuration.
 
-## 8. Errors, loading and availability
+## Additional snapshot widgets
 
-Use the application's standard success/error envelope with real HTTP statuses:
-
-- 401: session expired; shared session handling.
-- 403: permission or company-scope denial.
-- 409: employee not linked or layout revision conflict, with distinguishable codes.
-- 422: invalid layout/action fields, including field errors.
-- Retryable 5xx: temporary source/API failure; do not render fabricated data.
-
-Use shared loaders instead of skeletons. Initial dashboard failure needs Retry. Optional widget failures can be isolated with availability/retry notes. Do not reuse the prior company/employee's data during a scope switch. Do not show “saved” before the backend confirms a layout write.
-
-## 9. Frontend integration points
-
-Current files:
-
-- `app/(system)/my-ess/page.tsx`: module dashboard entry.
-- `app/(system)/my-ess/workspace.tsx`: sample dashboard widget content and sample section screens; replace fixtures only in the live data path.
-- `app/(system)/my-ess/dashboard-layout.tsx`: dragging, empty-half drop targets, modal draft, width and visibility controls.
-- `lib/my-ess/dashboard-layout.ts`: default/normalization/reordering rules.
-- `services/ess-layout.service.ts`: **dummy adapter using localStorage**, to replace with agreed backend calls and async save/conflict handling.
-- `lib/sidebarData.ts`: My ESS module and sidebar destinations.
-
-Add a dashboard service/hook with keys containing signed-in user and company, AbortSignal support, no previous-scope placeholder data, and no sample fallback after API errors. Adapt stable API widget keys to current UI titles or refactor the frontend to use stable IDs before integration. Preserve the current global font/color tokens and layout behavior.
-
-## 10. Backend verification checklist
-
-1. Linked employee receives only their own data; unlinked user gets the documented state. Foreign company and foreign payslip IDs are denied.
-2. Empty balances/requests/assets/tickets work; measured zero, fractional leave days and unavailable nulls remain distinct.
-3. Attendance correctly handles workdays, weekly off, holidays, overnight shifts, breaks, duplicates and location failure. A read-only dashboard request never creates a punch.
-4. Counts match source modules across the complete result set, not limited preview lists. Published/audience restrictions are respected.
-5. Payslip values start masked, only authorized published amounts can be revealed/downloaded, and private data is not cached publicly or persisted client-side.
-6. Default layout returns for a new user; drag order, hide/show, full/half widths and gap placement round-trip correctly.
-7. Reset restores current company defaults only after Apply; Cancel leaves server settings unchanged. Other user/company layouts are unaffected.
-8. Unknown/duplicate widget IDs and stale versions return 422/409. Newly added/retired widgets migrate safely. Temporary gap IDs are never saved.
-9. Test parallel tabs, rapid drags, scope changes, slow/failing saves and reload persistence. Do not let old responses overwrite newer layouts.
-10. Return one redacted dashboard response, GET/PUT/reset layout responses, conflict response and the actual action endpoint contracts for frontend integration.
-
-No backend deployment commands are prescribed here because the implementation and migration names have not been supplied. Backend team should confirm endpoint names, authorization, source metric semantics, supported widget catalogue and deployment requirements before the frontend switches off dummy mode.
+Action centre now consumes attention/attention_count; Money & benefits consumes money.expenses/loan/statutory; Assets & support consumes assets_tickets. All three honor their availability flags. See [remaining source contract](my-ess-dashboard-missing-sources.md) for the exact response and source/ownership rules. The supplied production response has these sources unavailable, so backend aggregation is still required. Coming Up and Ask Flexi remain unchanged.

@@ -1,10 +1,13 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 import {render,screen,waitFor} from '@testing-library/react';
 import {ModuleVisibilityBoundary} from './ModuleVisibilityBoundary';
-const fixture=vi.hoisted(()=>({replace:vi.fn(),visibility:{ready:true,visible:[] as {id:number}[],data:{default_module_id:null as number|null},isPending:false,error:null,requiresCompany:false,refetch:vi.fn()}}));
+const fixture=vi.hoisted(()=>({pathname:'/ams/assets',replace:vi.fn(),visibility:{ready:true,visible:[] as {id:number}[],data:{default_module_id:null as number|null},isPending:false,error:null,requiresCompany:false,refetch:vi.fn()}}));
 vi.mock('@/hooks/use-module-visibility',()=>({useModuleVisibility:()=>fixture.visibility}));
-vi.mock('next/navigation',()=>({usePathname:()=>'/ams/assets',useRouter:()=>({replace:fixture.replace})}));
-beforeEach(()=>{fixture.replace.mockClear();fixture.visibility.visible=[];fixture.visibility.data.default_module_id=null;});
+vi.mock('next/navigation',()=>({usePathname:()=>fixture.pathname,useRouter:()=>({replace:fixture.replace})}));
+beforeEach(()=>{fixture.pathname='/ams/assets';fixture.replace.mockClear();fixture.visibility.visible=[];fixture.visibility.data.default_module_id=null;});
 it('shows a neutral empty workspace instead of opening an arbitrary module',()=>{render(<ModuleVisibilityBoundary><p>Old module content</p></ModuleVisibilityBoundary>);expect(screen.getByRole('heading',{name:'No modules assigned'})).toBeInTheDocument();expect(screen.queryByText('Old module content')).not.toBeInTheDocument();expect(fixture.replace).not.toHaveBeenCalled();});
 it('moves a hidden current module to the server-selected permitted landing',async()=>{fixture.visibility.visible=[{id:40}];fixture.visibility.data.default_module_id=40;render(<ModuleVisibilityBoundary><p>Old module content</p></ModuleVisibilityBoundary>);await waitFor(()=>expect(fixture.replace).toHaveBeenCalledWith('/my-ess'));expect(screen.queryByText('Old module content')).not.toBeInTheDocument();});
 it('does not invent a landing when the server has no valid default',()=>{fixture.visibility.visible=[{id:40}];render(<ModuleVisibilityBoundary><p>Old module content</p></ModuleVisibilityBoundary>);expect(screen.getByText(/Choose an assigned module/)).toBeInTheDocument();expect(fixture.replace).not.toHaveBeenCalled();});
+
+it('keeps the signed-in personal profile accessible without the People Hub module',()=>{fixture.pathname='/people-hub/ess-profile';fixture.visibility.visible=[{id:40}];fixture.visibility.data.default_module_id=40;render(<ModuleVisibilityBoundary><p>My own profile</p></ModuleVisibilityBoundary>);expect(screen.getByText('My own profile')).toBeInTheDocument();expect(fixture.replace).not.toHaveBeenCalled();});
+it('allows the personal profile even with an empty module selection',()=>{fixture.pathname='/people-hub/ess-profile';render(<ModuleVisibilityBoundary><p>My own profile</p></ModuleVisibilityBoundary>);expect(screen.getByText('My own profile')).toBeInTheDocument();expect(fixture.replace).not.toHaveBeenCalled();});

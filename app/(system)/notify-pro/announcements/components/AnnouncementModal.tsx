@@ -1,8 +1,9 @@
 // components/announcements/AnnouncementModal.tsx
 import React, { useEffect, useRef, useState } from "react";
+import {AnnouncementContent} from "@/components/announcement-content";
 import {AppLoader} from "@/components/ui/app-loader";
 import {parseApiError} from "@/lib/api-error";
-import {toast} from "react-hot-toast";
+import Image from "next/image";
 import {
   AlertCircle,
   X,
@@ -13,6 +14,7 @@ import {
   Bold,
   Italic,
   Link2,
+  Strikethrough, List, ListOrdered, Heading2, Quote, Code2, Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -54,6 +56,7 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [showPreview,setShowPreview] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const { mutate: createMutate, isPending: isCreating } = useCreateAnnouncement();
@@ -88,12 +91,11 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
     }
     setValidationError(null);
 
-    return () => {
-      if (imagePreview && imagePreview.startsWith("blob:")) {
-        URL.revokeObjectURL(imagePreview);
-      }
-    };
   }, [open, editTarget]);
+
+  useEffect(() => () => {
+    if (imagePreview?.startsWith("blob:")) URL.revokeObjectURL(imagePreview);
+  }, [imagePreview]);
 
   const wrapSelection = (prefix: string, suffix: string = prefix) => {
     const el = textareaRef.current;
@@ -106,6 +108,14 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
       el.focus();
       el.setSelectionRange(start + prefix.length, start + prefix.length + selected.length);
     });
+  };
+
+  const prefixLines = (prefix:string) => {
+    const el=textareaRef.current;if(!el)return;
+    const start=el.value.lastIndexOf('\n',el.selectionStart-1)+1;const end=el.value.indexOf('\n',el.selectionEnd);const stop=end<0?el.value.length:end;
+    const selected=el.value.slice(start,stop)||'Text';const replacement=selected.split('\n').map((line,index)=>`${prefix==='1. '?`${index+1}. `:prefix}${line}`).join('\n');
+    setForm(f=>({...f,body:el.value.slice(0,start)+replacement+el.value.slice(stop)}));
+    requestAnimationFrame(()=>{el.focus();el.setSelectionRange(start,start+replacement.length);});
   };
 
   const set = <K extends keyof AnnouncementFormState>(key: K, value: AnnouncementFormState[K]) =>
@@ -248,11 +258,13 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
           {/* Body */}
           <div className="space-y-1.5">
             <Label htmlFor="ann-body">Body</Label>
-            <div className="flex items-center gap-1 rounded-t-md border border-b-0 border-input bg-muted px-2 py-1.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-t-md border border-b-0 border-input bg-muted px-2 py-1.5">
               {[
                 { Icon: Bold, title: "Bold", prefix:"**",suffix:"**" },
                 { Icon: Italic, title: "Italic", prefix:"_",suffix:"_" },
-                { Icon: Link2, title: "Link", prefix:"[",suffix:"](url)" },
+                { Icon: Link2, title: "Link", prefix:"[",suffix:"](https://example.com)" },
+                { Icon: Strikethrough, title: "Strikethrough", prefix:"~~",suffix:"~~" },
+                { Icon: Code2, title: "Inline code", prefix:"`",suffix:"`" },
               ].map(({ Icon, title, prefix, suffix }) => (
                 <button
                   key={title}
@@ -265,25 +277,27 @@ export const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ))}
-              <span className="ml-auto self-center pr-1 text-[10px] text-muted-foreground">Markdown supported</span>
+              {[{Icon:Heading2,title:'Heading',prefix:'## '},{Icon:List,title:'Bullet list',prefix:'- '},{Icon:ListOrdered,title:'Numbered list',prefix:'1. '},{Icon:Quote,title:'Quote',prefix:'> '}].map(({Icon,title,prefix})=><button key={title} type="button" title={title} aria-label={title} onClick={()=>prefixLines(prefix)} className="flex size-7 items-center justify-center text-muted-foreground hover:bg-background hover:text-primary"><Icon className="size-3.5"/></button>)}
+              <Button type="button" variant="ghost" size="sm" className="ml-auto h-7 gap-1 px-2 text-xs" aria-pressed={showPreview} onClick={()=>setShowPreview(value=>!value)}><Eye className="size-3.5"/>{showPreview?'Hide preview':'Preview'}</Button>
             </div>
             <Textarea
               id="ann-body"
               ref={textareaRef}
               value={form.body}
               onChange={(e) => set("body", e.target.value)}
-              placeholder="Write your announcement here. Supports **bold**, _italic_, and [links](url)."
+              placeholder="Write your announcement. Select text to format it, then use Preview to check the result."
               className="min-h-[140px] rounded-t-none"
             />
           </div>
 
+          {showPreview&&<section aria-label="Announcement body preview" className="rounded-lg border border-border bg-muted/10 p-4"><h3 className="mb-4 text-xs font-semibold text-muted-foreground">Announcement preview</h3><AnnouncementContent body={form.body||'Your announcement will appear here.'}/></section>}
           {/* Image Upload */}
           <div className="space-y-2">
             <Label htmlFor="ann-image">Image (optional)</Label>
             <Input id="ann-image" type="file" accept="image/*" onChange={handleImageChange} className="max-w-sm" />
             {imagePreview && (
               <div className="relative mt-2 inline-block">
-                <img src={imagePreview} alt="Preview" className="h-24 w-auto rounded-md border border-border object-cover" />
+                <Image unoptimized width={320} height={160} src={imagePreview} alt="Preview" className="h-24 w-auto rounded-md border border-border object-cover" />
                 <button
                   type="button"
                   onClick={() => {

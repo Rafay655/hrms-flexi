@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { EmployeeAvatar } from "@/components/people-hub/employee-avatar";
 import { AppLoader } from "@/components/ui/app-loader";
 import { ApiErrorState } from "@/components/ui/api-error-state";
 import {
@@ -38,6 +38,7 @@ export default function ESSProfilePage() {
   return <Profile key={`${company}-${user}`} company={company} user={user} />;
 }
 function Profile({ company, user }: { company?: string; user?: string }) {
+  const sessionPhoto = useAppSelector(state => state.auth.user?.avatar);
   const client = useQueryClient();
   const { canVisit } = usePermissions();
   const service = essProfileService;
@@ -156,18 +157,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
       </header>
       <section className="rounded-sm border-t-4 border border-t-brand-800 bg-gradient-to-r from-[#322E53]/[0.05] via-white to-[#EEC293]/15 p-5">
         <div className="flex flex-wrap items-center gap-4">
-          <Avatar className="h-14 w-14 rounded-full">
-            {employee.avatar_url && (
-              <AvatarImage src={employee.avatar_url} alt={name} className="object-cover" />
-            )}
-            <AvatarFallback className="rounded-full bg-brand-100 text-brand-800">
-              {name
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((part) => part[0])
-                .join("")}
-            </AvatarFallback>
-          </Avatar>
+          <EmployeeAvatar name={name} photo={employee.avatar_url} sessionPhoto={sessionPhoto} className="h-14 w-14" />
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-semibold text-brand-900">{name}</h2>
             <p className="mt-1 text-sm text-gray-600">
