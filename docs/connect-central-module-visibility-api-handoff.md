@@ -7,7 +7,7 @@ Frontend route: `/connect-central/access/modules`
 
 List every company-accessible role and let an authorised administrator choose the modules visible in its workspace module dropdowns. Only selected modules are shown for configured roles. Existing page/action/API permissions remain authoritative.
 
-**New endpoints below are proposed for backend implementation, not already deployed.** The frontend currently reads roles from the existing access matrix and saves visibility to company-scoped browser preview storage. That preview cannot update other users/devices. Replace it with these APIs and server-computed effective visibility after deployment. Never migrate browser preview rules into production automatically.
+**Frontend integration is implemented. Backend bundle deployment and authenticated production verification remain pending.** The listing uses the module catalogue/role APIs and versioned PUT requests. Both module menus use `/access/my-modules`, seeded from the login user’s `module_visibility` when available. Browser preview rules are ignored and are never uploaded automatically.
 
 ## Base and headers
 
@@ -239,10 +239,10 @@ HTTP 422:
 
 Keep the module-selection modal open and preserve checkbox selections. Show field/general errors inline. Reuse existing shared 401 handling; 403 for denied access/company context; 404 for an unavailable role; transient failures offer Retry. Do not report failed reads as a successful empty configuration.
 
-## Frontend integration after deployment
+## Implemented frontend integration
 
-- Replace browser adapter in `hooks/use-module-visibility.ts` with canonical session state plus my-modules refresh; never treat browser role rules as authoritative.
-- Update `/connect-central/access/modules` to load the new catalogue/roles and PUT the selected role with its version.
+- `hooks/use-module-visibility.ts` reads the canonical server selection and refreshes on window focus. It is scoped by tenant, user and the selected company used by the shared client.
+- `/connect-central/access/modules` loads the complete server catalogue and roles, paginates/searches roles locally and sends the selected role revision and catalogue revision on save.
 - Store keys by tenant, user and company. Pass AbortSignal to obsolete reads; clear old scope. Save only on modal Save, block duplicate writes, close only after confirmed success.
 - Keep the module IDs stable and include normal and Admin Center modules. Filter both `DashboardHeader` module panels.
 - Use returned can_manage flags and existing grants to present edit controls. Backend remains authoritative.
@@ -260,3 +260,7 @@ Keep the module-selection modal open and preserve checkbox selections. Show fiel
 8. Test two accounts, two browsers and two companies to verify real persistence, refresh and scope separation.
 
 No backend schema/routes have been implemented by this frontend task. Backend may add role-company module configuration storage and revision tracking through its normal migration/deployment process. Share the implemented contracts and redacted responses before replacing the preview adapter.
+
+## Frontend verification status
+
+Local tests cover empty selections, ignoring browser preview rules, protected/zero-user roles, validation errors, stale-version review, response-shape validation, selected-company changes and scoped Redux persistence. A missing or denied effective-module API is shown as a retryable access-loading error rather than an all-module fallback. Deploy the backend endpoints before using this frontend in production. Live two-account/company verification still requires authenticated deployed backend access.

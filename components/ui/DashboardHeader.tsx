@@ -64,7 +64,9 @@ const formatUserRole = (userType?: string | null, roles?: string[]) => {
 
 const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => {
   const [moduleMenu, setModuleMenu] = React.useState<"modules" | "admin" | null>(null);
-  const { visible: visibleModules } = useModuleVisibility();
+  const visibility = useModuleVisibility();
+  const visibleModules=visibility.visible;
+  const moduleStatus=visibility.isPending?<span role="status">Loading module access…</span>:visibility.requiresCompany?<span>Select a company to load modules.</span>:visibility.error?<span role="alert">Could not refresh module access. <button className="underline" onClick={()=>visibility.refetch()}>Retry</button></span>:null;
   const router = useRouter();
   const dispatch = useAppDispatch();
 
@@ -101,8 +103,8 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
       router.replace("/auth/login");
     },
 
-    onError: (error: any) => {
-      if (error?.response?.status === 401) {
+    onError: (error: unknown) => {
+      if ((error as {response?:{status?:number}})?.response?.status === 401) {
         dispatch(clearAuth());
         router.replace("/auth/login");
         return;
@@ -165,6 +167,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
               <ModuleGridPanel
                 title="Modules"
                 modules={visibleModules.filter((m) => !m.admin)}
+                status={moduleStatus}
                 activeId={currentModule}
                 onSelect={handleModuleChange}
               />
@@ -187,6 +190,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
               <ModuleGridPanel
                 title="Admin Center"
                 modules={visibleModules.filter((m) => m.admin)}
+                status={moduleStatus}
                 activeId={currentModule}
                 onSelect={handleModuleChange}
               />

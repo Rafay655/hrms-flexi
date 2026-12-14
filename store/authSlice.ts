@@ -1,4 +1,5 @@
 // store/authSlice.ts
+import type {EffectiveModuleVisibility} from "@/services/module-visibility.service";
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 
 export type AuthCompany = {
@@ -15,6 +16,8 @@ export type AuthTenant = {
 } | null;
 
 export type AuthUser = {
+  module_visibility?: EffectiveModuleVisibility;
+  module_visibility_scope?: string;
   id: string;
   name: string;
   email: string;
@@ -80,14 +83,14 @@ const authSlice = createSlice({
       const permissions = user.permissions ?? [];
 
       state.token = token;
-      state.user = user;
+      state.user = {...user,...(user.module_visibility?{module_visibility_scope:user.module_visibility_scope??`${user.tenant?.id??''}:${user.id}:${company?.id??''}`}:{})};
       state.company = company;
       state.roles = roles;
       state.permissions = permissions;
 
       if (typeof window !== "undefined") {
         localStorage.setItem("accessToken", token);
-        localStorage.setItem("authUser", JSON.stringify(user));
+        localStorage.setItem("authUser", JSON.stringify(state.user));
         localStorage.setItem("authCompany", JSON.stringify(company));
         localStorage.setItem("roles", JSON.stringify(roles));
         localStorage.setItem("permissions", JSON.stringify(permissions));
@@ -101,6 +104,14 @@ const authSlice = createSlice({
       }
     },
 
+    setModuleVisibility: (state, action:PayloadAction<{userId:string;companyId:string;tenantId?:string;data:EffectiveModuleVisibility}>) => {
+      const {userId,companyId,tenantId,data}=action.payload;
+      const selectedCompany=typeof window!=='undefined'?(localStorage.getItem('companyId')??state.company?.id):state.company?.id;
+      if(state.user?.id!==userId||selectedCompany!==companyId||(state.user?.tenant?.id??'')!==(tenantId??''))return;
+      state.user.module_visibility=data;
+      state.user.module_visibility_scope=`${tenantId??''}:${userId}:${companyId}`;
+      if(typeof window!=='undefined'){try{localStorage.setItem('authUser',JSON.stringify(state.user));}catch{/* Redux/session remains usable without browser storage. */}}
+    },
     clearAuth: (state) => {
       state.token = null;
       state.user = null;
@@ -123,5 +134,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { setAuth, clearAuth } = authSlice.actions;
+export const { setAuth, clearAuth, setModuleVisibility } = authSlice.actions;
 export default authSlice.reducer;

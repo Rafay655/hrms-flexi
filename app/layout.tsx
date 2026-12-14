@@ -25,7 +25,7 @@ const poppins = localFont({
 export const metadata = {
   title: "Flexi HRMS",
   icons: {
-    icon: "/favicon.svg",
+    icon: "/favicon.svg?v=white",
   },
 };
 export default function RootLayout({

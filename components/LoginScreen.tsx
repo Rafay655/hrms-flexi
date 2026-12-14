@@ -1,6 +1,7 @@
 // components/LoginScreen.tsx
 "use client";
 
+import { FlexiBrandIcon } from "@/components/ui/flexi-brand-icon";
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import axios from "axios";
@@ -603,9 +604,7 @@ export default function LoginScreen() {
              <div className="mx-auto my-auto w-full max-w-md">
               {/* Brand */}
               <div className="flex items-center gap-3">
-                <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/25">
-                  <span className="text-base font-extrabold">F</span>
-                </div>
+                <FlexiBrandIcon className="size-10" />
                 <span className="text-base font-semibold text-slate-900">
                   Flexi HRMS
                 </span>

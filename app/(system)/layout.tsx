@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAppDispatch } from "@/store/hooks";
 import { setActiveModuleId } from "@/store/sidebarSlice";
 import { moduleRoute } from "@/lib/module-navigation";
+import { ModuleVisibilityBoundary } from "@/components/shared/ModuleVisibilityBoundary";
+import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import { PermissionBoundary } from "@/components/shared/PermissionBoundary";
 import DashboardHeader from "@/components/ui/DashboardHeader";
 import { Sidebar } from "@/components/ui/Sidebar";
@@ -25,6 +27,7 @@ export default function DashboardShell({
 }: {
   children: React.ReactNode;
 }) {
+  const visibility=useModuleVisibility();
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const isDesktop = useSyncExternalStore(subscribeToViewport, isDesktopViewport, serverViewport);
@@ -72,7 +75,7 @@ export default function DashboardShell({
           if (!isDesktop && (event.target as HTMLElement).closest("a")) setMobileOpen(false);
         }}
       >
-        <Sidebar collapsed={isDesktop && !desktopOpen} />
+        {visibility.ready&&visibility.visible.length>0?<Sidebar collapsed={isDesktop && !desktopOpen} />:<div className="h-full border-r border-border bg-primary"/>}
       </div>
 
       <button
@@ -94,7 +97,7 @@ export default function DashboardShell({
           />
         <div id="main-content" tabIndex={-1} className="max-w-7xl mx-auto px-4 md:px-6 py-5 outline-none">
           <Breadcrumb />
-          <PermissionBoundary><HrmsShiftProvider>{children}</HrmsShiftProvider></PermissionBoundary>
+          <ModuleVisibilityBoundary><PermissionBoundary><HrmsShiftProvider>{children}</HrmsShiftProvider></PermissionBoundary></ModuleVisibilityBoundary>
         </div>
       </main>
           </RealtimeProvider>

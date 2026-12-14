@@ -16,6 +16,7 @@ function header(){
     if(name==='next/navigation')return {useRouter:()=>({replace:path=>effects.redirect.push(path)})};
     if(name==='@tanstack/react-query')return {useMutation:options=>{mutation=options;return {mutate:()=>{},isPending:false};}};
     if(name==='@/store/hooks')return {useAppDispatch:()=>action=>effects.dispatch.push(action),useAppSelector:select=>select({auth:{user:{name:'QA',user_type:'employee'},roles:[]},sidebar:{activeModuleId:1}})};
+    if(name==='@/hooks/use-module-visibility')return {useModuleVisibility:()=>({visible:[],ready:true})};
     if(name==='@/store/authSlice')return {clearAuth:()=>({type:'auth/clear'})};
     if(name==='@/lib/sidebarData')return {modules:[]};
     if(name==='@/lib/api')return {api:{post:async path=>{effects.requests.push(path);return {data:{success:true}};}}};

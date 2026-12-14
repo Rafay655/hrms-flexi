@@ -12,9 +12,10 @@ export interface ModuleGridPanelProps {
   modules: ModuleItem[];
   activeId: number | null;
   onSelect: (id: number) => void;
+  status?: React.ReactNode;
 }
 
-export default function ModuleGridPanel({ title, modules, activeId, onSelect }: ModuleGridPanelProps) {
+export default function ModuleGridPanel({ title, modules, activeId, onSelect,status }: ModuleGridPanelProps) {
   const [search, setSearch] = useState("");
   const filtered = modules.filter((module) => module.name.toLowerCase().includes(search.trim().toLowerCase()));
   return (
@@ -28,6 +29,7 @@ export default function ModuleGridPanel({ title, modules, activeId, onSelect }: 
           {search && <button type="button" aria-label="Clear search" onClick={() => setSearch("")} className="rounded p-1 text-slate-400 hover:text-slate-700"><Icons.X className="h-3 w-3" /></button>}
         </div>
       </div>
+      {status&&<div className="border-b border-border p-3 text-xs text-muted-foreground">{status}</div>}
       <div className="min-h-0 overflow-y-auto p-2">
         <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
           {filtered.map((module) => {
@@ -40,9 +42,9 @@ export default function ModuleGridPanel({ title, modules, activeId, onSelect }: 
             </button>;
           })}
         </div>
-        {filtered.length === 0 && <p className="px-4 py-10 text-center text-[12px] text-slate-500">No modules found. Try another name.</p>}
+        {filtered.length === 0 && (!status||modules.length>0) && <p className="px-4 py-10 text-center text-[12px] text-slate-500">{modules.length?"No modules found. Try another name.":"No modules assigned here. Contact your administrator if access is needed."}</p>}
       </div>
-      <div className="shrink-0 border-t border-slate-100 px-4 py-2.5 text-[10px] text-slate-400">{filtered.length} of {modules.length} modules</div>
+      <div className="shrink-0 border-t border-slate-100 px-4 py-2.5 text-[10px] text-slate-400">{status&&!modules.length?"Module access not loaded":`${filtered.length} of ${modules.length} modules`}</div>
     </div>
   );
 }

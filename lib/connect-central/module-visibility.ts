@@ -1,2 +1,2 @@
-export type RoleModuleRules=Record<string,number[]>;
-export function visibleModuleIds(ids:number[],roles:string[],rules:RoleModuleRules){if(!roles.length||roles.some(role=>!Object.hasOwn(rules,role)))return ids;const allowed=new Set(roles.flatMap(role=>rules[role]));return ids.filter(id=>allowed.has(id));}
+/** Effective selections are already resolved by the server. Missing data and explicit empty lists never grant modules. */
+export function visibleModuleIds(catalogue:number[],effective:{module_ids:number[]}|undefined){const ids=new Set(effective?.module_ids??[]);return catalogue.filter(id=>ids.has(id));}

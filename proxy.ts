@@ -62,6 +62,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Exclude Firebase service worker and other static assets
-    "/((?!api|_next/static|_next/image|favicon.ico|images|assets|logo|avatars|firebase-messaging-sw\\.js).*)",
+    "/((?!api|_next/static|_next/image|favicon\\.(?:ico|svg)$|flexi[-_]icon\\.svg$|images|assets|logo|avatars|firebase-messaging-sw\\.js).*)",
   ],
 };

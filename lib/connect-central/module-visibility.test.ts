@@ -1,4 +1,6 @@
-import {it,expect} from 'vitest';
+import {expect,it} from 'vitest';
 import {visibleModuleIds} from './module-visibility';
-it('shows the union for configured roles and respects an explicit empty selection',()=>{expect(visibleModuleIds([1,2,3],['employee','manager'],{employee:[1],manager:[2]})).toEqual([1,2]);expect(visibleModuleIds([1,2],['employee'],{employee:[]})).toEqual([]);});
-it('preserves the documented all-module default for unconfigured roles',()=>{expect(visibleModuleIds([1,2],['employee','manager'],{employee:[1]})).toEqual([1,2]);expect(visibleModuleIds([1,2],[],{})).toEqual([1,2]);});
+it('uses the canonical server selection',()=>expect(visibleModuleIds([1,9,40],{module_ids:[40]})).toEqual([40]));
+it('keeps an explicitly empty list empty',()=>expect(visibleModuleIds([1,9,40],{module_ids:[]})).toEqual([]));
+it('does not grant modules before loading server data',()=>expect(visibleModuleIds([1,9,40],undefined)).toEqual([]));
+it('ignores modules without a supported frontend identity',()=>expect(visibleModuleIds([9,40],{module_ids:[40,999]})).toEqual([40]));

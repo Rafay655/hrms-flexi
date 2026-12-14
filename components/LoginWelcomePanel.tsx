@@ -1,5 +1,6 @@
 "use client";
 
+import { FlexiBrandIcon } from "@/components/ui/flexi-brand-icon";
 import {motion,AnimatePresence,useReducedMotion} from "framer-motion";
 import {useState,useEffect,type ReactNode} from "react";
 import {ArrowUpRight,CalendarCheck2,CheckCheck,Layers3,UsersRound,Wallet,Pause,Play} from "lucide-react";
@@ -27,7 +28,7 @@ export default function LoginWelcomePanel(){
   <div aria-hidden="true" className="pointer-events-none absolute -right-44 top-16 size-[440px] rounded-full border border-white/[0.045]"/>
   <div aria-hidden="true" className="pointer-events-none absolute -right-32 top-28 size-[340px] rounded-full border border-white/[0.045]"/>
   <header className="relative flex flex-wrap items-center justify-between gap-4">
-   <div className="flex items-center gap-3"><div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-lg font-semibold text-brand-800">F</div><div><p className="text-[15px] font-semibold tracking-tight">Flexi HRMS</p><p className="mt-1 text-[11px] tracking-wide text-white/55">People · Payroll · Operations</p></div></div>
+   <div className="flex items-center gap-3"><FlexiBrandIcon variant="white" className="size-11" /><div><p className="text-[15px] font-semibold tracking-tight">Flexi HRMS</p><p className="mt-1 text-[11px] tracking-wide text-white/55">People · Payroll · Operations</p></div></div>
    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] text-white/70"><Layers3 className="size-3.5" aria-hidden="true"/>One workspace</span>
   </header>
   <div className="relative flex flex-1 flex-col justify-center py-10 xl:py-12 [@media(max-height:800px)]:py-5">
