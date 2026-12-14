@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Page from "./page";
@@ -18,6 +18,7 @@ describe("Disposal approval queue", () => {
     Element.prototype.setPointerCapture = () => {};
     Element.prototype.releasePointerCapture = () => {};
     Element.prototype.scrollIntoView = () => {};
+    window.history.replaceState({},"","/");
     vi.clearAllMocks();
     svc.getDisposalQueue.mockResolvedValue({ data: [d(1)], meta: { total: 1, current_page: 1, last_page: 1, from: 1, to: 1 } });
   });
@@ -25,9 +26,9 @@ describe("Disposal approval queue", () => {
   it("requests a page and shows the total with a serial number", async () => {
     wrap();
     await screen.findByText(/LAP-1/);
-    expect(svc.getDisposalQueue).toHaveBeenCalledWith(expect.objectContaining({ status: "pending_approval", page: 1, per_page: 15 }));
+    expect(svc.getDisposalQueue).toHaveBeenCalledWith(expect.objectContaining({ status: "pending_approval", page: 1, per_page: 15 }), expect.any(AbortSignal));
     expect(screen.getByTestId("serial-no")).toHaveTextContent("1");
-    expect(screen.getByText(/Showing 1–1 of 1/)).toBeInTheDocument();
+    expect(screen.getByText(/1–1 of 1/)).toBeInTheDocument();
   });
 
   it("lets an approver reach requests past the first page", async () => {
@@ -63,6 +64,7 @@ describe("Disposal approval queue", () => {
 
 describe("Disposal queue: reject dialog", () => {
   beforeEach(() => {
+    window.history.replaceState({},"","/");
     vi.clearAllMocks();
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
     Element.prototype.hasPointerCapture = () => false; Element.prototype.setPointerCapture = () => {}; Element.prototype.releasePointerCapture = () => {}; Element.prototype.scrollIntoView = () => {};
@@ -73,7 +75,8 @@ describe("Disposal queue: reject dialog", () => {
     svc.rejectDisposal.mockResolvedValue({});
     wrap();
     await screen.findByText(/LAP-1/);
-    await userEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for LAP-1" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reject" }));
     await screen.findByRole("dialog");
     await userEvent.click(screen.getAllByRole("button", { name: "Reject" }).at(-1)!);
     expect(await screen.findByText("Give the reason for rejecting this request.")).toBeInTheDocument();
@@ -87,10 +90,28 @@ describe("Disposal queue: reject dialog", () => {
     svc.rejectDisposal.mockRejectedValue({ response: { status: 422, data: { message: "invalid", errors: { rejection_reason: ["Too short."] } } } });
     wrap();
     await screen.findByText(/LAP-1/);
-    await userEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for LAP-1" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reject" }));
     await userEvent.type(await screen.findByLabelText(/Reason for rejection/), "no");
     await userEvent.click(screen.getAllByRole("button", { name: "Reject" }).at(-1)!);
     expect(await screen.findByText("Too short.")).toBeInTheDocument();
     expect(screen.getByLabelText(/Reason for rejection/)).toHaveValue("no");
   });
+});
+
+describe("Disposal approval confirmation",()=>{
+ beforeEach(()=>{window.history.replaceState({},"","/");vi.clearAllMocks();svc.getDisposalQueue.mockResolvedValue({data:[d(1)],meta:{total:1,current_page:1,last_page:1}});});
+ it("waits for confirmation before applying approval",async()=>{
+  svc.approveDisposal.mockResolvedValue({});wrap();await screen.findByText(/LAP-1/);
+  await userEvent.click(screen.getByRole("button",{name:"Actions for LAP-1"}));await userEvent.click(screen.getByRole("menuitem",{name:"Approve"}));
+  const modal=await screen.findByRole("dialog");expect(svc.approveDisposal).not.toHaveBeenCalled();
+  await userEvent.click(within(modal).getByRole("button",{name:"Approve disposal"}));
+  await waitFor(()=>expect(svc.approveDisposal).toHaveBeenCalledWith("d1"));expect(await screen.findByRole("heading",{name:"Decision recorded"})).toBeInTheDocument();
+ });
+ it("keeps an approval failure in the confirmation dialog",async()=>{
+  svc.approveDisposal.mockRejectedValue({response:{status:409,data:{message:"This request was already decided."}}});wrap();await screen.findByText(/LAP-1/);
+  await userEvent.click(screen.getByRole("button",{name:"Actions for LAP-1"}));await userEvent.click(screen.getByRole("menuitem",{name:"Approve"}));
+  const modal=await screen.findByRole("dialog");await userEvent.click(within(modal).getByRole("button",{name:"Approve disposal"}));
+  expect(await within(modal).findByRole("alert")).toHaveTextContent("already decided");
+ });
 });

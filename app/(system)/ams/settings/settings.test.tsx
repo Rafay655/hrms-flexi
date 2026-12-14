@@ -36,7 +36,7 @@ describe("AMS settings (R-B7)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(svc.updateSettings).toHaveBeenCalled());
     expect(svc.updateSettings.mock.calls[0][0]).toEqual({ asset_tag_format: null, asset_tag_seq_digits: 3, handover_terms: "Acme policy", default_depreciation_method: null, default_useful_life_years: null, default_residual_value_pct: null, depreciation_locked_through: null });
-    expect(toast.success).toHaveBeenCalledWith("Settings saved.");
+    expect(await screen.findByRole("heading",{name:"Settings saved"})).toBeInTheDocument();
   });
 
   it("pre-fills stored values and shows server validation errors", async () => {
@@ -47,7 +47,7 @@ describe("AMS settings (R-B7)", () => {
     expect(screen.getByLabelText("Method")).toHaveValue("wdv");
     await userEvent.type(screen.getByLabelText(/Terms and conditions/), "x");   // nothing to save until something changes
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The tag format must contain {SEQ} exactly once."));
+    expect(await screen.findByText("The tag format must contain {SEQ} exactly once.")).toBeInTheDocument();
     expect(screen.getByText("The tag format must contain {SEQ} exactly once.", { selector: "p" })).toBeInTheDocument();   // and under the field
   });
 
@@ -70,6 +70,7 @@ describe("AMS settings (R-B7)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(svc.updateSettings).toHaveBeenCalledTimes(1));
     expect(svc.updateSettings.mock.calls[0][0]).toMatchObject({ depreciation_locked_through: "2026-03-31" });
+    await userEvent.click(await screen.findByRole("button",{name:"Done"}));
     fireEvent.change(lock, { target: { value: "" } });
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(svc.updateSettings).toHaveBeenCalledTimes(2));

@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { AppLoader } from '@/components/ui/app-loader';
+import { Modal } from '../../connect-central/access/permissions/permission-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,7 +17,7 @@ import { amsService } from '@/services/ams.service';
 import type { AmsSettings } from '@/types/ams.types';
 import { useAppSelector } from '@/store/hooks';
 
-const SELECT = 'h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm disabled:bg-gray-100';
+const SELECT = 'h-9 w-full rounded-md border border-border bg-background px-2 text-sm disabled:bg-muted';
 const DEFAULT_FORMAT = '{CAT}-{YEAR}-{SEQ}';
 
 type FieldKey = 'asset_tag_format' | 'asset_tag_seq_digits' | 'handover_terms' | 'default_depreciation_method' | 'default_useful_life_years' | 'default_residual_value_pct' | 'depreciation_locked_through';
@@ -33,9 +34,10 @@ const toForm = (data: AmsSettings) => ({
   lock: data.depreciation_locked_through ?? '',
 });
 
-export default function AmsSettingsPage() {
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['ams', 'settings'], queryFn: () => amsService.getSettings() });
-  if (isLoading) return <p className="p-3 text-sm text-gray-500">Loading…</p>;
+export default function AmsSettingsPage(){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <Settings key={`${user}:${company}`} scope={`${user}:${company}`}/>;}
+function Settings({scope}:{scope:string}) {
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['ams', 'settings',scope], queryFn: () => amsService.getSettings() });
+  if (isLoading) return <AppLoader label="Loading AMS settings…"/>;
   if (isError || !data) return <p className="p-3 text-sm text-red-700">You do not have access to the AMS settings, or they could not be loaded. <button type="button" className="underline" onClick={() => refetch()}>Try again</button></p>;
   return <SettingsForm data={data} />;
 }
@@ -45,6 +47,7 @@ function SettingsForm({ data }: { data: AmsSettings }) {
   const canManage = useAppSelector((s) => s.auth.permissions).includes('ams.settings.manage');
   const saved = toForm(data);
   const [f, setF] = useState(saved);
+  const [success,setSuccess]=useState(false);const [generalError,setGeneralError]=useState('');
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Partial<Record<FieldKey, string>>>({});
 
@@ -69,7 +72,7 @@ function SettingsForm({ data }: { data: AmsSettings }) {
       default_depreciation_method: f.method || null, default_useful_life_years: f.life ? Number(f.life) : null, default_residual_value_pct: f.residual !== '' ? Number(f.residual) : null,
       depreciation_locked_through: f.lock || null,
     }),
-    onSuccess: () => { setServerErrors({}); setSubmitted(false); toast.success('Settings saved.'); qc.invalidateQueries({ queryKey: ['ams', 'settings'] }); },
+    onSuccess: () => { setServerErrors({}); setSubmitted(false); setGeneralError('');setSuccess(true); qc.invalidateQueries({ queryKey: ['ams', 'settings'] }); },
     onError: (e: unknown) => {
       const { fieldErrors, message } = parseApiError(e);
       const mapped: Partial<Record<FieldKey, string>> = {};
@@ -77,7 +80,7 @@ function SettingsForm({ data }: { data: AmsSettings }) {
         if (fieldErrors[k]?.[0]) mapped[k] = fieldErrors[k][0];
       }
       setServerErrors(mapped);
-      toast.error(Object.values(mapped)[0] ?? message);
+      setGeneralError(Object.keys(mapped).length?'':message);
     },
   });
 
@@ -85,36 +88,38 @@ function SettingsForm({ data }: { data: AmsSettings }) {
     setSubmitted(true);
     setServerErrors({});
     if (Object.keys(problems).length > 0) return;
-    save.mutate();
+    if(!save.isPending)save.mutate();
   };
 
   return (
-    <div className="p-3 max-w-3xl space-y-4">
+    <div className="space-y-5 py-2 font-sidebar [&_input]:rounded-none [&_textarea]:rounded-none [&_button]:rounded-none">
       <UnsavedChangesGuard dirty={canManage && dirty} />
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">AMS Settings</h1>
-        <Link href="/ams/settings/bundles" className="text-sm text-blue-700 hover:underline">Asset bundles →</Link>
+        <h1 className="text-2xl font-semibold tracking-tight text-brand-900">AMS Settings</h1>
+        <Link href="/ams/settings/bundles" className="text-sm text-primary hover:underline">Asset bundles →</Link>
       </div>
-      {!canManage && <p role="status" className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">You can view these settings but not change them.</p>}
-      {canManage && <p className="text-xs text-gray-500">Leave a field blank to use the standard value.</p>}
+      {!canManage && <p role="status" className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm text-muted-foreground">You can view these settings but not change them.</p>}
+      {canManage && <p className="text-xs text-muted-foreground">Leave a field blank to use the standard value.</p>}
 
-      <Card data-testid="tag-format-card">
+      {generalError&&<p role="alert" className="border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{generalError}</p>}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+      <Card data-testid="tag-format-card" className="h-full rounded-none border-border shadow-none">
         <CardHeader><CardTitle className="text-base">Asset tag format</CardTitle></CardHeader>
         <CardContent className="grid gap-3">
-          <div className="grid grid-cols-3 gap-4">
-            <Field label="Format" id="st-format" className="col-span-2 grid gap-1" error={shown('asset_tag_format')}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field label="Format" id="st-format" className="grid gap-1 sm:col-span-2" error={shown('asset_tag_format')}>
               <Input value={f.format} disabled={!canManage} placeholder={DEFAULT_FORMAT} onChange={(e) => edit({ format: e.target.value }, 'asset_tag_format')} />
             </Field>
             <Field label="Number digits" id="st-digits" required error={shown('asset_tag_seq_digits')}>
               <Input type="number" min={2} max={8} value={f.digits} disabled={!canManage} onChange={(e) => edit({ digits: e.target.value }, 'asset_tag_seq_digits')} />
             </Field>
           </div>
-          <p className="text-sm text-gray-600">Example: <span className="font-mono font-medium" data-testid="tag-example">{previewTag(f.format, digits)}</span></p>
-          <p className="text-xs text-gray-500">Use {'{CAT}'} (category code), {'{YEAR}'} and {'{SEQ}'} (required, once). Separate tokens with a character such as &quot;-&quot;. Leave blank for {DEFAULT_FORMAT}. Tags already issued are never renamed.</p>
+          <p className="text-sm text-muted-foreground">Example: <span className="font-mono font-medium" data-testid="tag-example">{previewTag(f.format, digits)}</span></p>
+          <p className="text-xs text-muted-foreground">Use {'{CAT}'} (category code), {'{YEAR}'} and {'{SEQ}'} (required, once). Separate tokens with a character such as &quot;-&quot;. Leave blank for {DEFAULT_FORMAT}. Tags already issued are never renamed.</p>
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="h-full rounded-none border-border shadow-none">
         <CardHeader><CardTitle className="text-base">Handover note terms</CardTitle></CardHeader>
         <CardContent className="grid gap-2">
           <Field label="Terms and conditions printed on every new handover note" id="st-terms" error={shown('handover_terms')} hint="Leave blank to use the standard wording. Notes already issued keep the text they were issued with.">
@@ -123,10 +128,10 @@ function SettingsForm({ data }: { data: AmsSettings }) {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="h-full rounded-none border-border shadow-none">
         <CardHeader><CardTitle className="text-base">Depreciation defaults for new categories</CardTitle></CardHeader>
         <CardContent className="grid gap-3">
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Method" id="st-method" error={shown('default_depreciation_method')}>
               <select className={SELECT} value={f.method} disabled={!canManage} onChange={(e) => edit({ method: e.target.value }, 'default_depreciation_method')}>
                 <option value="">Standard (straight line)</option><option value="straight_line">Straight line</option><option value="wdv">Written-down value</option><option value="none">No depreciation</option>
@@ -139,11 +144,11 @@ function SettingsForm({ data }: { data: AmsSettings }) {
               <Input type="number" min={0} max={99.99} value={f.residual} disabled={!canManage} placeholder="10" onChange={(e) => edit({ residual: e.target.value }, 'default_residual_value_pct')} />
             </Field>
           </div>
-          <p className="text-xs text-gray-500">Used when a new category is created without its own values. Existing categories and assets are not changed.</p>
+          <p className="text-xs text-muted-foreground">Used when a new category is created without its own values. Existing categories and assets are not changed.</p>
         </CardContent>
       </Card>
 
-      <Card data-testid="lock-card">
+      <Card data-testid="lock-card" className="h-full rounded-none border-border shadow-none">
         <CardHeader><CardTitle className="text-base">Depreciation period lock</CardTitle></CardHeader>
         <CardContent className="grid gap-2">
           <Field label="Depreciation locked through" id="st-lock" error={shown('depreciation_locked_through')}
@@ -154,13 +159,15 @@ function SettingsForm({ data }: { data: AmsSettings }) {
         </CardContent>
       </Card>
 
+      </div>
       {canManage && (
-        <div className="flex items-center justify-end gap-3">
-          <span className="text-sm text-gray-500" role="status" data-testid="save-state">{dirty ? 'You have unsaved changes.' : 'All changes saved.'}</span>
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border border-border bg-background p-4">
+          <span className="text-sm text-muted-foreground" role="status" data-testid="save-state">{dirty ? 'You have unsaved changes.' : 'All changes saved.'}</span>
           {dirty && <Button variant="outline" onClick={() => { setF(saved); setSubmitted(false); setServerErrors({}); }} disabled={save.isPending}>Discard changes</Button>}
-          <Button className="bg-[#1E1B4B] hover:bg-[#2A2675]" disabled={save.isPending || wdvNeedsResidual || !dirty} onClick={submit}>{save.isPending ? 'Saving...' : 'Save settings'}</Button>
+          <Button className="bg-primary text-primary-foreground hover:bg-primary/90" disabled={save.isPending || wdvNeedsResidual || !dirty} onClick={submit}>{save.isPending ? 'Saving...' : 'Save settings'}</Button>
         </div>
       )}
+      {success&&<Modal title="Settings saved" description="Your AMS configuration has been updated." onClose={()=>setSuccess(false)} footer={<Button onClick={()=>setSuccess(false)}>Done</Button>}><p className="bg-primary/5 p-4 text-sm text-primary">Settings saved successfully.</p></Modal>}
     </div>
   );
 }

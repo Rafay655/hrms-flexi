@@ -3,13 +3,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Assignments from "./assignments/page";
-import AssignNew from "./assignments/new/page";
+import {AssignmentCreateForm as AssignNew} from "@/components/ams/AssignmentCreateForm";
 import Categories from "./categories/page";
 import Vendors from "./vendors/page";
 import Register from "./assets/page";
 import AssetDetail from "./assets/[uuid]/page";
 import BundleApplication from "./bundle-applications/[uuid]/page";
-import MaintenanceNew from "./maintenance/new/page";
+import {MaintenanceCreateForm as MaintenanceNew} from "@/components/ams/MaintenanceCreateForm";
 
 const svc = vi.hoisted(() => ({
   getAssignments: vi.fn(), getBundles: vi.fn(), getCategories: vi.fn(), getVendors: vi.fn(), getAssets: vi.fn(), getPlacementOptions: vi.fn(),
@@ -66,7 +66,8 @@ describe("Assignments", () => {
     wrap(<Assignments />);
     await screen.findByText(/LAP-1/);
     expect(screen.getByRole("button", { name: "Assign Asset" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Record Return" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button",{name:"Actions for LAP-1"}));
+    expect(screen.getByRole("menuitem",{name:"Record Return"})).toBeInTheDocument();
     absent("Apply Bundle");
     expect(svc.getBundles).not.toHaveBeenCalled();   // Apply Bundle needs asset.manage, not assignment.manage
     expect(screen.queryByTestId("read-only-note")).not.toBeInTheDocument();
@@ -76,7 +77,9 @@ describe("Assignments", () => {
     auth.roles = ["super_admin"];
     wrap(<Assignments />);
     await screen.findByText(/LAP-1/);
+    await userEvent.click(screen.getByRole("button",{name:"Apply Bundle"}));
     await waitFor(() => expect(svc.getBundles).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button",{name:"Cancel"}));
     expect(screen.getByRole("button", { name: "Apply Bundle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Assign Asset" })).toBeInTheDocument();
   });
@@ -85,10 +88,12 @@ describe("Assignments", () => {
 describe("Categories and vendors", () => {
   it("a viewer cannot add, edit or delete categories", async () => {
     auth.permissions = ["ams.asset.view"];
-    const { container } = wrap(<Categories />);
+    wrap(<Categories />);
     await screen.findByText("Information Tech");
     absent(/new category/i);
-    expect(container.querySelectorAll('button[aria-haspopup="menu"]').length).toBe(0);
+    await userEvent.click(screen.getByRole("button",{name:/Actions for/}));
+    expect(screen.queryByRole("menuitem",{name:"Edit"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem",{name:"Delete"})).not.toBeInTheDocument();
     expect(screen.getByTestId("read-only-note")).toHaveTextContent("You can view categories but not change them.");
   });
 
@@ -104,10 +109,12 @@ describe("Categories and vendors", () => {
 
   it("vendors follow the same rule", async () => {
     auth.permissions = ["ams.asset.view"];
-    const { container, unmount } = wrap(<Vendors />);
+    const { unmount } = wrap(<Vendors />);
     await screen.findByText("Dell");
     absent(/new vendor/i);
-    expect(container.querySelectorAll('button[aria-haspopup="menu"]').length).toBe(0);
+    await userEvent.click(screen.getByRole("button",{name:/Actions for/}));
+    expect(screen.queryByRole("menuitem",{name:"Edit"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem",{name:"Delete"})).not.toBeInTheDocument();
     unmount();
     auth.permissions = ["ams.category.manage"];
     wrap(<Vendors />);

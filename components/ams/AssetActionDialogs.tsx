@@ -52,7 +52,7 @@ export function SendToRepairDialog({ saving, error, onSubmit, onClose }: { savin
       <RequiredLegend />
       <GeneralError text={fe.general} />
       <Field label="Description" id="rep-desc" required error={shown('description')}><Textarea rows={3} value={f.description} onChange={(e) => edit({ description: e.target.value }, 'description')} /></Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Started date" id="rep-start" required error={shown('started_date')}><Input type="date" value={f.started} onChange={(e) => edit({ started: e.target.value }, 'started_date')} /></Field>
         <Field label="Estimated cost (PKR)" id="rep-cost" optional error={shown('cost')}><Input type="number" min="0" inputMode="decimal" value={f.cost} onChange={(e) => edit({ cost: e.target.value }, 'cost')} /></Field>
       </div>
@@ -98,7 +98,7 @@ export function RejectDisposalDialog({ assetLabel, saving, error, onSubmit, onCl
   const shown = (submitted ? problem : undefined) ?? fe.server('rejection_reason');
   const submit = () => { setSubmitted(true); fe.reset(); if (problem) return; onSubmit(reason.trim()); };
   return (
-    <FormDialog open title="Reject Disposal" description={assetLabel} dirty={reason !== ''} saving={saving} submitLabel="Reject" savingLabel="Rejecting…" destructive onSubmit={submit} onClose={onClose}>
+    <FormDialog open title="Reject Disposal" description={assetLabel} dirty={reason !== ''} saving={saving} submitLabel="Reject" savingLabel="Rejecting…" destructive onSubmit={submit} onClose={onClose} className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_textarea]:rounded-none">
       <RequiredLegend />
       <GeneralError text={fe.general} />
       <Field label="Reason for rejection" id="rej-reason" required error={shown}>
@@ -150,7 +150,7 @@ export function DisposalDialog({ documents, saving, error, onSubmit, onClose }: 
       dirty={dirty} saving={saving} submitLabel="Submit for Approval" savingLabel="Submitting…" onSubmit={submit} onClose={onClose}>
       <RequiredLegend />
       <GeneralError text={fe.general} />
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Method" id="disp-method" required manual error={shown('disposal_method')}>
           <Select value={f.method} onValueChange={(v) => edit({ method: v, ...(v === 'sold' ? {} : { proceeds: '' }) }, 'disposal_method')}>
             <SelectTrigger id="disp-method" className="w-full" {...fieldAria('disp-method', shown('disposal_method'))}><SelectValue /></SelectTrigger>

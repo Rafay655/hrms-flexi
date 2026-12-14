@@ -3,7 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Tracker from "./page";
-import NewForm from "./new/page";
+import {MaintenanceCreateForm} from "@/components/ams/MaintenanceCreateForm";
+const NewForm=()=> <MaintenanceCreateForm preset={nav.asset||undefined}/>;
 import Detail from "./[uuid]/page";
 
 const svc = vi.hoisted(() => ({ getMaintenanceList: vi.fn(), getMaintenanceRecord: vi.fn(), logMaintenance: vi.fn(), updateMaintenance: vi.fn(), getAssets: vi.fn(), getVendors: vi.fn() }));
@@ -20,6 +21,8 @@ const rec = (over = {}) => ({ uuid: "m1", asset: { uuid: "a1", asset_tag: "LAP-1
   description: "Screen cracked", started_date: "2026-12-01", ended_date: null, outcome: null, cost: null, notes: null, is_open: true, ...over });
 
 beforeEach(() => {
+  (globalThis as unknown as {ResizeObserver:unknown}).ResizeObserver=class {observe(){} unobserve(){} disconnect(){}};
+  Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{};
   vi.clearAllMocks();
   nav.asset = ""; nav.uuid = "m1"; auth.permissions = ["ams.maintenance.manage"];
   svc.getVendors.mockResolvedValue({ data: [{ uuid: "v1", name: "FixCo" }] });
@@ -31,21 +34,28 @@ describe("Maintenance tracker", () => {
     svc.getMaintenanceList.mockResolvedValue({ data: [rec(), rec({ uuid: "m2", maintenance_type: "inspection", status: "in_progress", description: "Annual check" })], meta: { total: 2, current_page: 1, last_page: 1 } });
     wrap(<Tracker />);
     expect(await screen.findByText("Screen cracked")).toBeInTheDocument();
-    const rows = screen.getAllByTestId("maintenance-row");
+    const rows = screen.getAllByRole("row").slice(1);
     expect(within(rows[1]).getByText("In progress")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Inspection")).toBeInTheDocument();
-    expect(svc.getMaintenanceList).toHaveBeenCalledWith(expect.objectContaining({ status: "active", page: 1 }));
+    expect(svc.getMaintenanceList).toHaveBeenCalledWith(expect.objectContaining({ status: "active", page: 1 }), expect.any(AbortSignal));
     await userEvent.click(screen.getByRole("button", { name: /log maintenance/i }));
-    expect(nav.push).toHaveBeenCalledWith("/ams/maintenance/new");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it("passes the chosen filters through", async () => {
     svc.getMaintenanceList.mockResolvedValue({ data: [], meta: { total: 0, current_page: 1, last_page: 1 } });
     wrap(<Tracker />);
     await screen.findByText(/no maintenance work is open right now/i);
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "completed");
-    await userEvent.selectOptions(screen.getByLabelText("Type"), "amc");
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ status: "completed", type: "amc" })));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Status"}));
+    await userEvent.click(screen.getByRole("option",{name:"Completed"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Type"}));
+    await userEvent.click(screen.getByRole("option",{name:"AMC visit"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ status: "completed", type: "amc" }), expect.any(AbortSignal)));
   });
 
   it("hides the log button from users without the manage permission and reports load failures", async () => {

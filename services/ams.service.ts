@@ -33,10 +33,10 @@ async function getAllPages<T>(load: (page: number) => Promise<Paginated<T>>): Pr
 
 export const amsService = {
   // ── Categories ────────────────────────────────────────────
-  getCategories: async (params?: { search?: string; active_only?: boolean; sort?: string; page?: number; per_page?: number; all?: boolean }) => {
+  getCategories: async (params?: { search?: string; active_only?: boolean; sort?: string; page?: number; per_page?: number; all?: boolean }, signal?: AbortSignal) => {
     const { all, ...query } = params ?? {};
-    if (all) return getAllPages((page) => api.get<Paginated<AmsCategory>>(`${BASE}/categories`, { params: { ...query, page, per_page: 100 } }).then((r) => r.data));
-    const { data } = await api.get<Paginated<AmsCategory>>(`${BASE}/categories`, { params: query });
+    if (all) return getAllPages((page) => api.get<Paginated<AmsCategory>>(`${BASE}/categories`, { params: { ...query, page, per_page: 100 }, signal }).then((r) => r.data));
+    const { data } = await api.get<Paginated<AmsCategory>>(`${BASE}/categories`, { params: query, signal });
     return data;
   },
   createCategory: async (payload: Partial<AmsCategory>) => {
@@ -60,10 +60,10 @@ export const amsService = {
   },
 
   // ── Vendors ───────────────────────────────────────────────
-  getVendors: async (params?: { search?: string; sort?: string; page?: number; per_page?: number; all?: boolean }) => {
+  getVendors: async (params?: { search?: string; sort?: string; page?: number; per_page?: number; all?: boolean }, signal?: AbortSignal) => {
     const { all, ...query } = params ?? {};
-    if (all) return getAllPages((page) => api.get<Paginated<AmsVendor>>(`${BASE}/vendors`, { params: { ...query, page, per_page: 100 } }).then((r) => r.data));
-    const { data } = await api.get<Paginated<AmsVendor>>(`${BASE}/vendors`, { params: query });
+    if (all) return getAllPages((page) => api.get<Paginated<AmsVendor>>(`${BASE}/vendors`, { params: { ...query, page, per_page: 100 }, signal }).then((r) => r.data));
+    const { data } = await api.get<Paginated<AmsVendor>>(`${BASE}/vendors`, { params: query, signal });
     return data;
   },
   createVendor: async (payload: Partial<AmsVendor>) => {
@@ -79,8 +79,8 @@ export const amsService = {
   },
 
   // ── Assets ────────────────────────────────────────────────
-  getAssets: async (params?: { search?: string; status?: string; on_register?: '1'; category_id?: string; vendor_id?: string; category_ids?: string[]; location_uuid?: string; department_id?: string; warranty?: string; from?: string; to?: string; sort?: string; page?: number; per_page?: number }) => {
-    const { data } = await api.get<Paginated<AmsAsset>>(`${BASE}/assets`, { params });
+  getAssets: async (params?: { search?: string; status?: string; on_register?: '1'; category_id?: string; vendor_id?: string; category_ids?: string[]; location_uuid?: string; department_id?: string; warranty?: string; from?: string; to?: string; sort?: string; page?: number; per_page?: number }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsAsset>>(`${BASE}/assets`, { params, signal });
     return data;
   },
   getAsset: async (uuid: string) => {
@@ -116,8 +116,8 @@ export const amsService = {
   },
 
   // ── Assignments ───────────────────────────────────────────
-  getAssignments: async (params?: { active_only?: boolean; returned_only?: boolean; overdue_only?: boolean; sort?: string; page?: number; per_page?: number }) => {
-    const { data } = await api.get<Paginated<AmsAssignment>>(`${BASE}/assignments`, { params });
+  getAssignments: async (params?: { active_only?: boolean; returned_only?: boolean; overdue_only?: boolean; sort?: string; page?: number; per_page?: number }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsAssignment>>(`${BASE}/assignments`, { params, signal });
     return data;
   },
   createAssignment: async (payload: {
@@ -145,12 +145,12 @@ export const amsService = {
   },
 
   // ── Handover notes ────────────────────────────────────────
-  getHandoverNotes: async (params?: { sort?: string; page?: number; per_page?: number; search?: string; status?: 'pending' | 'acknowledged'; type?: 'issue' | 'return' }) => {
-    const { data } = await api.get<Paginated<AmsHandoverNote>>(`${BASE}/handover-notes`, { params });
+  getHandoverNotes: async (params?: { sort?: string; page?: number; per_page?: number; search?: string; status?: 'pending' | 'acknowledged'; type?: 'issue' | 'return' }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsHandoverNote>>(`${BASE}/handover-notes`, { params, signal });
     return data;
   },
-  getHandoverNote: async (uuid: string) => {
-    const { data } = await api.get(`${BASE}/handover-notes/${uuid}`);
+  getHandoverNote: async (uuid: string, signal?: AbortSignal) => {
+    const { data } = await api.get(`${BASE}/handover-notes/${uuid}`, {signal});
     return data.data as AmsHandoverNote;
   },
   signHandoverNote: async (uuid: string, signature: string) => {
@@ -186,8 +186,8 @@ export const amsService = {
   },
 
   // ── Dashboard & ESS ───────────────────────────────────────
-  getDashboardSummary: async () => {
-    const { data } = await api.get(`${BASE}/dashboard/summary`);
+  getDashboardSummary: async (signal?: AbortSignal) => {
+    const { data } = await api.get(`${BASE}/dashboard/summary`, { signal });
     return data.data as AmsDashboardSummary;
   },
   getMySoftwareSeats: async () => {
@@ -220,12 +220,12 @@ export const amsService = {
     const { data } = await api.get(`${BASE}/reports/depreciation-by-category`, { params: { category_id: categoryId } });
     return data.data as DepreciationByCategoryReport;
   },
-  getDashboardActivity: async () => {
-    const { data } = await api.get(`${BASE}/dashboard/activity`);
+  getDashboardActivity: async (signal?: AbortSignal) => {
+    const { data } = await api.get(`${BASE}/dashboard/activity`, { signal });
     return data.data as AmsActivityItem[];
   },
-  getDashboardAlerts: async () => {
-    const { data } = await api.get(`${BASE}/dashboard/alerts`);
+  getDashboardAlerts: async (signal?: AbortSignal) => {
+    const { data } = await api.get(`${BASE}/dashboard/alerts`, { signal });
     return data.data as AlertsResponse;
   },
 
@@ -343,8 +343,8 @@ export const amsService = {
     return data.data as AmsMaintenanceRecord;
   },
   /** Company-wide tracker (Bible 3.6 GET /maintenance). */
-  getMaintenanceList: async (params?: { sort?: string; status?: string; type?: string; search?: string; vendor_id?: string; asset_id?: string; from?: string; to?: string; page?: number; per_page?: number }) => {
-    const { data } = await api.get<Paginated<AmsMaintenanceRecord>>(`${BASE}/maintenance`, { params });
+  getMaintenanceList: async (params?: { sort?: string; status?: string; type?: string; search?: string; vendor_id?: string; asset_id?: string; from?: string; to?: string; page?: number; per_page?: number }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsMaintenanceRecord>>(`${BASE}/maintenance`, { params, signal });
     return data;
   },
   getMaintenanceRecord: async (uuid: string) => {
@@ -378,8 +378,8 @@ export const amsService = {
     const { data } = await api.post(`${BASE}/assets/${assetUuid}/disposals`, payload);
     return data.data as AmsDisposal;
   },
-  getDisposalQueue: async (params?: { sort?: string; status?: string; page?: number; per_page?: number }) => {
-    const { data } = await api.get<Paginated<AmsDisposal>>(`${BASE}/disposals`, { params });
+  getDisposalQueue: async (params?: { sort?: string; status?: string; page?: number; per_page?: number }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsDisposal>>(`${BASE}/disposals`, { params, signal });
     return data;
   },
   approveDisposal: async (uuid: string) => {
@@ -396,8 +396,8 @@ export const amsService = {
     search?: string; vendor_id?: string; billing_term?: string;
     expiry_state?: 'active' | 'expired'; has_available_seats?: boolean; sort?: string;
     page?: number; per_page?: number;
-  }) => {
-    const { data } = await api.get<Paginated<AmsSoftwareLicense>>(`${BASE}/licenses`, { params });
+  }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsSoftwareLicense>>(`${BASE}/licenses`, { params, signal });
     return data;
   },
   revealLicenseKey: async (uuid: string) => {
@@ -454,8 +454,8 @@ export const amsService = {
   deactivateBundle: async (uuid: string) => {
     await api.delete(`${BASE}/bundles/${uuid}`);
   },
-  getBundleApplications: async (params?: { status?: string; page?: number; per_page?: number }) => {
-    const { data } = await api.get<Paginated<AmsBundleApplication>>(`${BASE}/bundle-applications`, { params });
+  getBundleApplications: async (params?: { status?: string; page?: number; per_page?: number }, signal?: AbortSignal) => {
+    const { data } = await api.get<Paginated<AmsBundleApplication>>(`${BASE}/bundle-applications`, { params, signal });
     return data;
   },
   applyBundle: async (payload: { bundle_uuid: string; employee_uuid: string }) => {

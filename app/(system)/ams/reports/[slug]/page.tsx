@@ -4,7 +4,10 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { ReportSurface,ReportFilterPanel } from '@/components/ams/ReportSurface';
+import SearchableSelect from '@/components/ui/searchable-select';
+import { AppLoader } from '@/components/ui/app-loader';
+import { Modal } from '../../../connect-central/access/permissions/permission-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,6 +22,7 @@ const apiMessage = (e: ApiError, fallback: string) => e?.response?.data?.errors 
 export default function AmsRegisterReportPage() {
   const { slug } = useParams<{ slug: string }>();
   const def = REGISTER_REPORTS.find((r) => r.slug === slug);
+  const [downloadError,setDownloadError]=useState('');
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [applied, setApplied] = useState<Record<string, string>>({});
 
@@ -49,31 +53,30 @@ export default function AmsRegisterReportPage() {
       // A blob error body is still JSON from the API; read it so the user sees why (e.g. "too many rows, narrow your filters").
       const blob = e?.response?.data;
       if (blob instanceof Blob) {
-        try { toast.error(JSON.parse(await blob.text()).message ?? 'Download failed.'); return; } catch { /* fall through */ }
+        try { setDownloadError(JSON.parse(await blob.text()).message ?? 'Download failed.'); return; } catch { /* fall through */ }
       }
-      toast.error(apiMessage(e, 'Download failed.'));
+      setDownloadError(apiMessage(e, 'Download failed.'));
     },
   });
 
   if (!def) {
-    return <div className="p-6"><p className="text-gray-600">Unknown report.</p><Link className="text-blue-700 underline" href="/ams/reports">Back to reports</Link></div>;
+    return <div className="p-6"><p className="text-muted-foreground">Unknown report.</p><Link className="text-blue-700 underline" href="/ams/reports">Back to reports</Link></div>;
   }
 
   const data = report.data;
   const columns = data ? Object.entries(data.columns) : [];
 
   return (
-    <div className="p-3">
-      <Link href="/ams/reports" className="text-sm text-blue-700 hover:underline">← All reports</Link>
+    <ReportSurface>
       <Card className="mt-2">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div>
             <CardTitle className="text-2xl">{def.title}</CardTitle>
-            <p className="text-sm text-gray-500 mt-1">{def.description}</p>
+            <p className="text-sm text-muted-foreground mt-1">{def.description}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {(['csv', 'xlsx', 'pdf'] as ReportFormat[]).map((f) => (
-              <Button key={f} variant="outline" disabled={download.isPending || report.isLoading} onClick={() => download.mutate(f)} data-testid={`download-${f}`}>
+              <Button key={f} variant="outline" disabled={download.isPending || report.isLoading || report.isError || !report.data} onClick={() => {if(!download.isPending)download.mutate(f);}} data-testid={`download-${f}`}>
                 {FORMAT_LABEL[f]}
               </Button>
             ))}
@@ -81,43 +84,40 @@ export default function AmsRegisterReportPage() {
         </CardHeader>
         <CardContent className="grid gap-4">
           {def.filters.length > 0 && (
-            <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); setApplied(cleanParams(draft)); }}>
+            <ReportFilterPanel><form className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onSubmit={(e) => { e.preventDefault(); setApplied(cleanParams(draft)); }}>
               {def.filters.map((f) => (
                 <div key={f.key} className="grid gap-1">
-                  <Label htmlFor={`f-${f.key}`} className="text-xs text-gray-600">{f.label}</Label>
+                  <Label htmlFor={`f-${f.key}`} className="text-xs text-muted-foreground">{f.label}</Label>
                   {['select', 'category', 'vendor', 'location', 'department', 'designation', 'branch'].includes(f.type) ? (
-                    <select id={`f-${f.key}`} className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm" value={draft[f.key] ?? ''} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}>
-                      <option value="">Any</option>
-                      {optionsFor(f.type, f.options)?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                    </select>
+                    <SearchableSelect id={`f-${f.key}`} aria-label={f.label} widthClass="w-full" value={draft[f.key]??''} allValue="" allLabel="Any" options={optionsFor(f.type,f.options)??[]} onChange={value=>setDraft({...draft,[f.key]:value})}/>
                   ) : (
-                    <Input id={`f-${f.key}`} type={f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'} placeholder={f.placeholder} value={draft[f.key] ?? ''} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} className="w-44" />
+                    <Input id={`f-${f.key}`} type={f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text'} placeholder={f.placeholder} value={draft[f.key] ?? ''} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} className="w-full" />
                   )}
                 </div>
               ))}
-              <Button type="submit" className="bg-[#1E1B4B] hover:bg-[#2A2675]">Apply filters</Button>
+              <Button type="submit" className="h-9 bg-primary text-primary-foreground hover:bg-primary/90">Apply filters</Button>
               <Button type="button" variant="ghost" onClick={() => { setDraft({}); setApplied({}); }}>Clear</Button>
-            </form>
+            </form></ReportFilterPanel>
           )}
 
-          {report.isLoading && <p className="text-sm text-gray-500">Loading…</p>}
-          {report.isError && <p className="text-sm text-red-700" role="alert">{apiMessage(report.error as ApiError, 'Could not load this report.')}</p>}
+          {report.isLoading && <div className="p-8"><AppLoader label="Loading report…"/></div>}
+          {report.isError && <p className="p-6 text-sm text-destructive" role="alert">{apiMessage(report.error as ApiError, 'Could not load this report.')} <button className="underline" onClick={()=>report.refetch()}>Try again</button></p>}
 
           {data && (
             <>
-              <p className="text-sm text-gray-600" data-testid="report-summary">
+              <p className="px-4 py-3 text-xs text-muted-foreground" data-testid="report-summary">
                 {data.total_rows} row{data.total_rows === 1 ? '' : 's'}
                 {data.preview_truncated && ` — showing the first ${data.rows.length}; downloads contain every row`}
               </p>
               {data.truncated && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">This report is larger than the export limit. Narrow it with filters before downloading.</p>}
-              <div className="overflow-x-auto">
+              <div className="h-[clamp(320px,65vh,720px)] overflow-auto border-t border-border">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b text-left text-gray-500">{columns.map(([k, label]) => <th key={k} className="py-2 pr-4 font-medium whitespace-nowrap">{label}</th>)}</tr>
+                    <tr className="border-b text-left text-muted-foreground">{columns.map(([k, label]) => <th key={k} className="py-2 pr-4 font-medium whitespace-nowrap">{label}</th>)}</tr>
                   </thead>
                   <tbody>
                     {data.rows.length === 0 ? (
-                      <tr><td colSpan={Math.max(columns.length, 1)} className="py-10 text-center text-gray-500">No rows match these filters.</td></tr>
+                      <tr><td colSpan={Math.max(columns.length, 1)} className="py-10 text-center text-muted-foreground">No rows match these filters.</td></tr>
                     ) : data.rows.map((row, i) => (
                       <tr key={i} className="border-b border-gray-100">{columns.map(([k]) => <td key={k} className="py-2 pr-4 align-top">{row[k] ?? '—'}</td>)}</tr>
                     ))}
@@ -133,6 +133,7 @@ export default function AmsRegisterReportPage() {
           )}
         </CardContent>
       </Card>
-    </div>
+      {downloadError&&<Modal title="Export failed" description={downloadError} onClose={()=>setDownloadError('')} footer={<Button onClick={()=>setDownloadError('')}>Done</Button>}><p className="bg-destructive/5 p-4 text-sm text-destructive">Review the message and retry with the appropriate filters.</p></Modal>}
+    </ReportSurface>
   );
 }

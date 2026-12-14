@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, RequiredLegend } from '@/components/ams/FormField';
+import { FormDialog } from '@/components/ams/FormDialog';
 import { UnsavedChangesGuard } from '@/components/ams/UnsavedChangesGuard';
 import { formatAmount } from '@/lib/ams-format';
 import { parseApiError } from '@/lib/api-error';
@@ -37,7 +38,7 @@ function useDebounced<T>(value: T, ms = 400): T {
  * result before anything is saved. On edit they are pre-filled with the asset's stored configuration. The asset's
  * status is never editable here: it moves only through assignment, maintenance and disposal.
  */
-export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: AmsAsset }) {
+export function AssetForm({ mode, asset,onComplete,onCancel }: { mode: 'create' | 'edit'; asset?: AmsAsset;onComplete?:(asset:AmsAsset)=>void;onCancel?:()=>void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const edit = mode === 'edit';
@@ -51,6 +52,7 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
     residual_value_pct: edit && asset ? String(asset.residual_value_pct ?? '') : '',
   };
   const [f, setF] = useState(initial);
+  const [generalError,setGeneralError]=useState('');
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const set = (k: keyof typeof f, v: string) => { setF((s) => ({ ...s, [k]: v })); setServerErrors((e) => ({ ...e, [k]: undefined })); };
@@ -87,10 +89,11 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
       return amsService.createAsset(Object.fromEntries(Object.entries(common).filter(([, v]) => v !== null && v !== '')));
     },
     onSuccess: (saved) => {
-      toast.success(edit ? 'Asset updated.' : `Asset ${saved.asset_tag} registered.`);
+      void qc.invalidateQueries({queryKey:['ams','dashboard']});
+      if(!onComplete)toast.success(edit ? 'Asset updated.' : `Asset ${saved.asset_tag} registered.`);
       qc.invalidateQueries({ queryKey: ['ams', 'assets'] });
       qc.invalidateQueries({ queryKey: ['ams', 'asset', saved.uuid] });
-      router.replace(`/ams/assets/${saved.uuid}`);
+      if(onComplete)onComplete(saved);else router.replace(`/ams/assets/${saved.uuid}`);
     },
     onError: (e: unknown) => {
       // Everything typed stays. A problem with one field shows under that field; a rule that belongs to no field is a message.
@@ -98,7 +101,7 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
       const mapped: Partial<Record<FieldKey, string>> = {};
       for (const k of SERVER_FIELDS) if (fieldErrors[k]?.[0]) mapped[k] = fieldErrors[k][0];
       setServerErrors(mapped);
-      if (Object.keys(mapped).length === 0) toast.error(message);
+      if (Object.keys(mapped).length === 0) {if(onCancel)setGeneralError(message);else toast.error(message);}
     },
   });
 
@@ -123,15 +126,14 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
   const shown = (k: FieldKey) => (submitted ? problems[k] : undefined) ?? serverErrors[k];
 
   const submit = () => {
+    setGeneralError('');
     setSubmitted(true);
     setServerErrors({});
     if (Object.keys(problems).length > 0 || wdvNeedsResidual) return;
-    save.mutate();
+    if(!save.isPending)save.mutate();
   };
 
-  return (
-    <div className="p-3 max-w-3xl space-y-4">
-      <UnsavedChangesGuard dirty={dirty && !save.isSuccess} />
+  const formFields=(<>
       <Card>
         <CardHeader>
           <CardTitle>{edit ? `Edit ${asset?.asset_tag ?? 'asset'}` : 'Register New Asset'}</CardTitle>
@@ -140,7 +142,7 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
         <CardContent className="grid gap-4">
           {locked && <p role="alert" data-testid="financials-locked" className="rounded-md border border-blue-300 bg-blue-50 p-3 text-sm text-blue-900">Depreciation is locked for this asset&apos;s period, so its purchase date, purchase price and depreciation settings can&apos;t be changed. Everything else can still be edited.</p>}
           {terminal && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">This asset is {asset?.status}. Changing its purchase date, price or depreciation settings alters recorded values; its status cannot be changed here.</p>}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Category" id="af-category" required error={shown('category_uuid')}>
               <select className={SELECT} value={f.category_uuid} onChange={(e) => { set('category_uuid', e.target.value); set('asset_type_uuid', ''); }}>
                 <option value="">Select category</option>{categories.map((c) => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
@@ -155,12 +157,12 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
           <Field label="Asset Name" id="af-name" required error={shown('name')}>
             <Input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Dell Latitude 5440" />
           </Field>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Make" id="af-make" optional error={shown('make')}><Input value={f.make} onChange={(e) => set('make', e.target.value)} /></Field>
             <Field label="Model" id="af-model" optional error={shown('model')}><Input value={f.model} onChange={(e) => set('model', e.target.value)} /></Field>
             <Field label="Colour" id="af-color" optional error={shown('color')}><Input value={f.color} onChange={(e) => set('color', e.target.value)} /></Field>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Serial Number" id="af-serial" required={serialRequired} optional={!serialRequired} error={shown('serial_number')} hint={serialRequired ? 'The selected category requires a serial number.' : undefined}>
               <Input value={f.serial_number} onChange={(e) => set('serial_number', e.target.value)} />
             </Field>
@@ -170,7 +172,7 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
               </select>
             </Field>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Vendor" id="af-vendor" optional error={shown('vendor_uuid')}>
               <select className={SELECT} value={f.vendor_uuid} onChange={(e) => set('vendor_uuid', e.target.value)}>
                 <option value="">None</option>{vendors.map((v) => <option key={v.uuid} value={v.uuid}>{v.name}</option>)}
@@ -178,12 +180,12 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
             </Field>
             <Field label="Invoice #" id="af-invoice" optional error={shown('invoice_number')}><Input value={f.invoice_number} onChange={(e) => set('invoice_number', e.target.value)} /></Field>
           </div>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Purchase Date" id="af-pdate" optional error={shown('purchase_date')} hint={locked ? 'Locked: this period is closed.' : undefined}><Input type="date" disabled={locked} value={f.purchase_date} onChange={(e) => set('purchase_date', e.target.value)} /></Field>
             <Field label="Purchase Price (PKR)" id="af-price" optional error={shown('purchase_price')}><Input type="number" min="0" inputMode="decimal" disabled={locked} value={f.purchase_price} onChange={(e) => set('purchase_price', e.target.value)} /></Field>
             <Field label="Warranty Expiry" id="af-warranty" optional error={shown('warranty_expiry')}><Input type="date" min={f.purchase_date || undefined} value={f.warranty_expiry} onChange={(e) => set('warranty_expiry', e.target.value)} /></Field>
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Location (branch)" id="af-location" optional error={shown('location_uuid')}>
               <select className={SELECT} value={f.location_uuid} onChange={(e) => set('location_uuid', e.target.value)}>
                 <option value="">None</option>{(placement?.branches ?? []).map((b) => <option key={b.uuid} value={b.uuid}>{b.name}</option>)}
@@ -203,7 +205,7 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
         <CardHeader><CardTitle className="text-base">Depreciation</CardTitle></CardHeader>
         <CardContent className="grid gap-4">
           {!edit && <p className="text-sm text-gray-500">Leave these blank to use the asset type&apos;s setting, or the category default.</p>}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Method" id="af-method" error={shown('depreciation_method')}>
               <select className={SELECT} disabled={locked} value={f.depreciation_method} onChange={(e) => set('depreciation_method', e.target.value)}>
                 {!edit && <option value="">Default</option>}
@@ -236,6 +238,13 @@ export function AssetForm({ mode, asset }: { mode: 'create' | 'edit'; asset?: Am
           </div>
         </CardContent>
       </Card>
+
+</>);
+  if(onCancel)return <FormDialog open title="Register Asset" description="Register the asset, purchase details and depreciation settings." dirty={dirty} saving={save.isPending} submitLabel="Register Asset" savingLabel="Saving…" onSubmit={submit} onClose={onCancel} className="rounded-sm border-border font-sidebar [&_[data-slot=card]]:border-0 [&_[data-slot=card]]:shadow-none [&_[data-slot=card-header]]:hidden [&_[data-slot=card-content]]:p-0 [&_button]:rounded-none [&_input]:rounded-none [&_select]:rounded-none [&_textarea]:rounded-none [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground"><RequiredLegend/>{generalError&&<p role="alert" className="text-sm text-destructive">{generalError}</p>}{formFields}</FormDialog>;
+  return (
+    <div className="p-3 max-w-3xl space-y-4">
+      <UnsavedChangesGuard dirty={dirty && !save.isSuccess} />
+      {formFields}
 
       <div className="flex justify-end gap-2">
         <Button asChild variant="outline"><Link href={edit && asset ? `/ams/assets/${asset.uuid}` : '/ams/assets'}>Cancel</Link></Button>

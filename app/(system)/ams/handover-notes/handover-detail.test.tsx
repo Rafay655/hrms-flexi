@@ -35,12 +35,12 @@ describe("Handover note detail", () => {
     svc.hrSignHandoverNote.mockResolvedValue({});
     wrap();
     await userEvent.click(await screen.findByRole("button", { name: /countersign as hr/i }));
-    const dlg = await screen.findByRole("alertdialog");
+    const dlg = await screen.findByRole("dialog");
     expect(svc.hrSignHandoverNote).not.toHaveBeenCalled();
     await userEvent.click(within(dlg).getByRole("button", { name: "Back" }));
     expect(svc.hrSignHandoverNote).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /countersign as hr/i }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Countersign" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Countersign" }));
     await waitFor(() => expect(svc.hrSignHandoverNote).toHaveBeenCalledTimes(1));
   });
 

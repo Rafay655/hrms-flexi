@@ -1,9 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Tabs,TabsList,TabsTrigger,TabsContent } from "@/components/ui/tabs";
+import { EmployeeOverviewInsights } from "@/components/people-hub/employee-overview-insights";
+import { EmployeeModuleSummary,employeeModuleTabs } from "@/components/people-hub/employee-module-summary";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { Pencil, LockKeyhole, Download, RefreshCw } from "lucide-react";
+import { Pencil, LockKeyhole, Download, RefreshCw, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,6 +28,10 @@ import { parseApiError } from "@/lib/api-error";
 import type { EssField, EssMeta, EssRequest } from "@/types/ess-profile";
 
 
+function ProfileAccordion({id,title,description,open,onToggle,children}:{id:string;title:string;description?:string|null;open:boolean;onToggle:()=>void;children:ReactNode}){
+  return <section id={`profile-section-${id}`} className="scroll-mt-24 overflow-hidden rounded-sm border border-border bg-background"><h3><button type="button" id={`profile-heading-${id}`} aria-expanded={open} aria-controls={`profile-content-${id}`} onClick={onToggle} className="flex w-full items-center justify-between gap-4 bg-primary/[0.025] px-4 py-4 text-left transition-colors hover:bg-primary/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><span><span className="block text-sm font-semibold text-primary">{title}</span>{description&&<span className="mt-1 block text-xs font-normal leading-5 text-muted-foreground">{description}</span>}</span><ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none ${open?'rotate-180':''}`}/></button></h3>{open&&<div id={`profile-content-${id}`} role="region" aria-labelledby={`profile-heading-${id}`} className="border-t border-border">{children}</div>}</section>;
+}
+
 export default function ESSProfilePage() {
   const company = useAppSelector((state) => state.auth.company?.id);
   const user = useAppSelector((state) => state.auth.user?.id);
@@ -35,7 +42,11 @@ function Profile({ company, user }: { company?: string; user?: string }) {
   const { canVisit } = usePermissions();
   const service = essProfileService;
   const prefix = ["ess-profile", company, user];
-  const [tab, setTab] = useState("overview");
+  const [profileTab,setProfileTab]=useState("overview");
+  const [openSections,setOpenSections]=useState<string[]>(["employment","contact"]);
+  const toggleSection=(id:string)=>setOpenSections(current=>current.includes(id)?current.filter(value=>value!==id):[...current,id]);
+  function openSection(id:string){setProfileTab("overview");setOpenSections(current=>current.includes(id)?current:[...current,id]);requestAnimationFrame(()=>document.getElementById(`profile-section-${id}`)?.scrollIntoView({block:"nearest"}));}
+  const [showAllIncomplete, setShowAllIncomplete] = useState(false);
   const [editing, setEditing] = useState<EssField | null>(null);
   const [cancelling, setCancelling] = useState<EssRequest | null>(null);
   const [requestPage, setRequestPage] = useState(1);
@@ -55,7 +66,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
         { page: requestPage, per_page: 15, status: status || undefined },
         signal,
       ),
-    enabled: tab === "requests",
+    enabled: profileTab === "overview" && openSections.includes("requests"),
     retry: false,
     gcTime: 0,
   });
@@ -64,7 +75,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
     queryFn: ({ signal }) =>
       service.documents({ page: documentPage, per_page: 15 }, signal),
     enabled:
-      tab === "documents" &&
+      profileTab === "overview" && openSections.includes("documents") &&
       profile.data?.capabilities.can_view_documents === true,
     retry: false,
     gcTime: 0,
@@ -117,23 +128,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
     );
   const employee = data.employee;
   const name = employee.name;
-  const sections =
-    tab === "overview"
-      ? data.sections.filter((section) =>
-          ["employment", "contact"].includes(section.id),
-        )
-      : data.sections.filter((section) => section.id === tab);
-  const tabs = [
-    { id: "overview", label: "Overview" },
-    ...data.sections.map((section) => ({
-      id: section.id,
-      label: section.title,
-    })),
-    ...(data.capabilities.can_view_documents
-      ? [{ id: "documents", label: "Documents" }]
-      : []),
-    { id: "requests", label: "Change requests" },
-  ];
+  const sections = data.sections;
   const editable = (field: EssField) =>
     data.capabilities.can_request_change &&
     field.can_request_change &&
@@ -191,7 +186,9 @@ function Profile({ company, user }: { company?: string; user?: string }) {
           </div>
         </div>
       </section>
-      <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <Tabs value={profileTab} onValueChange={setProfileTab} className="gap-5">
+        <div className="overflow-x-auto border-b border-border bg-background"><TabsList aria-label="Employee profile modules" className="h-auto min-w-max justify-start gap-1 rounded-none bg-transparent p-0"><TabsTrigger value="overview" className="h-11 rounded-none border-0 border-b-2 border-transparent px-4 text-xs font-medium shadow-none data-[state=active]:border-primary data-[state=active]:bg-gradient-to-b data-[state=active]:from-primary/[0.035] data-[state=active]:to-accent/15 data-[state=active]:text-primary data-[state=active]:shadow-none">Overview</TabsTrigger>{employeeModuleTabs.map(item=><TabsTrigger key={item.id} value={item.id} className="h-11 gap-2 rounded-none border-0 border-b-2 border-transparent px-4 text-xs font-medium shadow-none data-[state=active]:border-primary data-[state=active]:bg-gradient-to-b data-[state=active]:from-primary/[0.035] data-[state=active]:to-accent/15 data-[state=active]:text-primary data-[state=active]:shadow-none"><item.icon className="size-3.5"/>{item.label}</TabsTrigger>)}</TabsList></div>
+        <TabsContent value="overview" className="mt-0 outline-none"><div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="space-y-4">
           <section className="rounded-sm border border-[#322E53]/10 bg-[#322E53]/[0.025] p-4">
             <h3 className="text-xs font-semibold">
@@ -219,15 +216,28 @@ function Profile({ company, user }: { company?: string; user?: string }) {
               {data.completion.completed} of {data.completion.total} fields
               completed
             </p>
-            {data.completion.missing_fields.map((field) => (
+            <div id="profile-incomplete-fields">
+            {(showAllIncomplete ? data.completion.missing_fields : data.completion.missing_fields.slice(0, 4)).map((field) => (
               <button
                 key={field.field_key}
-                onClick={() => setTab(field.section_id)}
-                className="mt-3 block text-left text-xs text-brand-800"
+                onClick={() => openSection(field.section_id)}
+                className="mt-3 block text-left text-xs leading-5 text-primary transition-colors hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
               >
                 Complete {field.label}
               </button>
             ))}
+            </div>
+            {data.completion.missing_fields.length > 4 && (
+              <button
+                type="button"
+                aria-expanded={showAllIncomplete}
+                aria-controls="profile-incomplete-fields"
+                onClick={() => setShowAllIncomplete(value => !value)}
+                className="mt-4 w-full border-t border-border pt-3 text-left text-xs font-medium text-primary hover:underline"
+              >
+                {showAllIncomplete ? "Show less" : `Show ${data.completion.missing_fields.length - 4} more fields`}
+              </button>
+            )}
           </section>
           <section className="space-y-3 rounded-sm border border-[#EEC293]/40 bg-[#EEC293]/[0.08] p-4">
             <h3 className="text-xs font-semibold">Your workspace</h3>
@@ -253,23 +263,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
           </p>
         </aside>
         <div className="min-w-0 space-y-4">
-          <nav
-            aria-label="Profile sections"
-            className="flex overflow-x-auto border-b bg-white"
-          >
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setTab(item.id)}
-                aria-current={tab === item.id ? "page" : undefined}
-                className={`shrink-0 border-b-2 px-3 py-3 text-xs ${tab === item.id ? "border-brand-800 font-semibold text-brand-800" : "border-transparent text-gray-500"}`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-          {tab === "overview" && (
-            <>
+          <div><h2 className="text-base font-semibold text-primary">Overview</h2><p className="mt-1 text-xs text-muted-foreground">Expand a section to view your details, documents or change requests.</p></div>
               <div className="grid gap-3 sm:grid-cols-3">
                 {[
                   [
@@ -292,18 +286,9 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                 ))}
               </div>
 
-            </>
-          )}
+          <EmployeeOverviewInsights/>
           {sections.map((section) => (
-            <section key={section.id} className="rounded-sm border bg-white">
-              <div className="border-b border-[#322E53]/10 bg-[#322E53]/[0.025] px-4 py-3">
-                <h3 className="text-sm font-semibold text-brand-900">
-                  {section.title}
-                </h3>
-                <p className="mt-1 text-[11px] text-gray-500">
-                  {section.description}
-                </p>
-              </div>
+            <ProfileAccordion key={section.id} id={section.id} title={section.title} description={section.description} open={openSections.includes(section.id)} onToggle={()=>toggleSection(section.id)}>
               <dl className="grid sm:grid-cols-2">
                 {section.fields.map((field) => (
                   <div
@@ -348,13 +333,13 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                   </div>
                 ))}
               </dl>
-            </section>
+            </ProfileAccordion>
           ))}
-          {tab === "requests" && (
-            <section className="border bg-white">
+          <ProfileAccordion id="requests" title="Change requests" description="Track corrections submitted for HR review." open={openSections.includes("requests")} onToggle={()=>toggleSection("requests")}>
+            <section className="bg-background">
               <div className="flex items-center justify-between border-b p-4">
                 <h3 className="text-sm font-semibold">
-                  Profile change requests
+                  Filter requests
                 </h3>
                 <select
                   aria-label="Request status"
@@ -432,9 +417,10 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                 </>
               )}
             </section>
-          )}
-          {tab === "documents" && data.capabilities.can_view_documents && (
-            <section className="border bg-white">
+          </ProfileAccordion>
+          {data.capabilities.can_view_documents && (
+            <ProfileAccordion id="documents" title="Documents" description="View available employee documents and outstanding requirements." open={openSections.includes("documents")} onToggle={()=>toggleSection("documents")}>
+            <section className="bg-background">
               {documents.isPending ? (
                 <AppLoader label="Loading documents…" />
               ) : documents.error ? (
@@ -487,9 +473,12 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                 </>
               )}
             </section>
+            </ProfileAccordion>
           )}
         </div>
-      </div>
+      </div></TabsContent>
+        {employeeModuleTabs.map(item=><TabsContent key={item.id} value={item.id} className="mt-0 outline-none"><EmployeeModuleSummary module={item.id} employeeName={name}/></TabsContent>)}
+      </Tabs>
       {editing && (
         <Correction
           service={service}
@@ -499,7 +488,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
           onRefresh={refresh}
           onSaved={() => {
             setEditing(null);
-            setTab("requests");
+            openSection("requests");
             setRequestPage(1);
           }}
         />

@@ -1,24 +1,25 @@
 'use client';
+import {AssetForm} from '@/components/ams/AssetForm';
 
 import { useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Plus, Search } from 'lucide-react';
+import { Plus, RefreshCw, SlidersHorizontal, ChevronDown, ArrowUpDown, Eye, Pencil, CheckCircle2 } from 'lucide-react';
 import { FilterChips } from '@/components/ams/FilterChips';
-import { ListFooter, PER_PAGE_OPTIONS } from '@/components/ams/ListFooter';
-import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
-import { toast } from 'sonner';
+import { PER_PAGE_OPTIONS } from '@/components/ams/ListFooter';
+import { ListingPage, ListingToolbar, ListingTable, ListingPagination, ListingActions, listingButton } from '@/components/shared/listing-ui';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import { Modal } from '../../connect-central/access/permissions/permission-dialog';
+import { AppLoader } from '@/components/ui/app-loader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { BulkAssignDialog, type BulkAssignValues } from '@/components/ams/AssignmentDialogs';
 import { parseApiError, type ParsedApiError } from '@/lib/api-error';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { SortHeader } from '@/components/ams/SortHeader';
-import { initialSort, type SortState } from '@/lib/ams-sort';
+import { initialSort, nextSort, type SortState } from '@/lib/ams-sort';
 import { useAmsCan } from '@/lib/ams-permissions';
 import { amsService } from '@/services/ams.service';
 import { employeeService } from '@/services/employee.service';
@@ -26,11 +27,11 @@ import { useAppSelector } from '@/store/hooks';
 import type { AmsAsset, AmsAssetStatus } from '@/types/ams.types';
 
 const STATUS_COLORS: Record<AmsAssetStatus, string> = {
-  available: 'bg-green-100 text-green-800',
-  assigned: 'bg-blue-100 text-blue-800',
-  in_repair: 'bg-amber-100 text-amber-800',
-  disposed: 'bg-gray-100 text-gray-600',
-  lost: 'bg-red-100 text-red-800',
+  available: 'border-primary/15 bg-primary/5 text-primary',
+  assigned: 'border-primary/20 bg-primary/10 text-primary',
+  in_repair: 'border-accent bg-accent/40 text-accent-foreground',
+  disposed: 'bg-gray-100 text-muted-foreground',
+  lost: 'border-destructive/20 bg-destructive/5 text-destructive',
 };
 
 const STATUS_LABELS: Record<string, string> = { available: 'Available', assigned: 'Assigned', in_repair: 'In repair', disposed: 'Disposed', lost: 'Lost' };
@@ -57,7 +58,16 @@ function useDebounced<T>(value: T, delay = 400) {
 }
 
 export default function AssetRegisterPage() {
+ const user = useAppSelector(s=>s.auth.user?.id); const company = useAppSelector(s=>s.auth.company?.id);
+ return <AssetRegister key={`${user}:${company}`} scope={`${user}:${company}`}/>;
+}
+function AssetRegister({scope}:{scope:string}) {
   const router = useRouter();
+  const [createOpen,setCreateOpen]=useState(()=>typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('create')==='1');
+  function closeCreate(){setCreateOpen(false);const url=new URL(window.location.href);url.searchParams.delete('create');url.searchParams.delete('asset');window.history.replaceState(null,'',url.pathname+url.search);}
+  const [filterOpen,setFilterOpen]=useState(false);
+  const [feedback,setFeedback]=useState<{error:boolean;message:string}|null>(null);
+  const [exportBusy,setExportBusy]=useState(false);
   const queryClient = useQueryClient();
   // D-5: a department head (ams.department.view without asset.view/manage) gets a read-only list of their own department's
   // assets: no export, import, registration, selection or detail pages (the server refuses all of those anyway).
@@ -119,15 +129,15 @@ export default function AssetRegisterPage() {
   };
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ['ams', 'assets', { ...filters, sort, page, perPage }],
-    queryFn: () => amsService.getAssets({ ...filters, ...(sort ? { sort } : {}), page, per_page: perPage }),
+    queryKey: ['ams', 'assets', scope, { ...filters, sort, page, perPage }],
+    queryFn: ({signal}) => amsService.getAssets({ ...filters, ...(sort ? { sort } : {}), page, per_page: perPage },signal),
     placeholderData: (prev) => prev,
   });
-  const { data: categories } = useQuery({ queryKey: ['ams', 'categories', 'filter'], queryFn: () => amsService.getCategories({ active_only: true, all: true }) });
-  const { data: placement } = useQuery({ queryKey: ['ams', 'placement-options'], queryFn: () => amsService.getPlacementOptions() });
-  const { data: vendors } = useQuery({ queryKey: ['ams', 'vendors', 'filter'], queryFn: () => amsService.getVendors({ all: true }) });
+  const { data: categories } = useQuery({ queryKey: ['ams', 'categories', 'filter', scope], queryFn: () => amsService.getCategories({ active_only: true, all: true }) });
+  const { data: placement } = useQuery({ queryKey: ['ams', 'placement-options', scope], queryFn: () => amsService.getPlacementOptions() });
+  const { data: vendors } = useQuery({ queryKey: ['ams', 'vendors', 'filter', scope], queryFn: () => amsService.getVendors({ all: true }) });
   const { data: employees } = useQuery({
-    queryKey: ['people-hub', 'employees', 'all'],
+    queryKey: ['people-hub', 'employees', 'all', scope],
     queryFn: () => employeeService.getAll({ per_page: 500, detailed: 0 }),
     enabled: bulkOpen,
   });
@@ -167,23 +177,25 @@ export default function AssetRegisterPage() {
   });
   const resetPage = () => setPage(1);
 
+  const setFeedbackError=(message:string)=>setFeedback({error:true,message});
+  const setFeedbackSuccess=(message:string)=>setFeedback({error:false,message});
   // "Export all" follows the filters on screen (not the current page); "export selected" sends exactly the ticked assets.
   const exportRegister = async (format: 'csv' | 'xlsx') => {
-    try { await amsService.downloadAssetRegister(format, filters); } catch { toast.error('Could not export the register.'); }
+    if(exportBusy)return;setExportBusy(true);try { await amsService.downloadAssetRegister(format, filters); } catch (e) { setFeedbackError(parseApiError(e).message); } finally {setExportBusy(false);}
   };
   const exportSelected = async (format: 'csv' | 'xlsx') => {
-    try { await amsService.downloadAssetRegister(format, { asset_ids: selectedAssets.map((a) => a.uuid) }); } catch (e) { toast.error(apiMessage(e as ApiError, 'Could not export the selected assets.')); }
+    if(exportBusy)return;setExportBusy(true);try { await amsService.downloadAssetRegister(format, { asset_ids: selectedAssets.map((a) => a.uuid) }); } catch (e) { setFeedbackError(apiMessage(e as ApiError, 'Could not export the selected assets.')); } finally {setExportBusy(false);}
   };
   const printQr = useMutation({
     mutationFn: () => amsService.downloadQrLabels(selectedAssets.map((a) => a.uuid)),
-    onError: (e: ApiError) => toast.error(apiMessage(e, 'Could not build the QR sheet.')),
+    onError: (e: ApiError) => setFeedbackError(apiMessage(e, 'Could not build the QR sheet.')),
   });
 
   const notAvailable = selectedAssets.filter((a) => a.status !== 'available');
   const bulkAssign = useMutation({
     mutationFn: (v: BulkAssignValues) => amsService.bulkAssign({ ...v, asset_uuids: selectedAssets.map((a) => a.uuid) }),
     onSuccess: (rows) => {
-      toast.success(`${rows.length} asset${rows.length === 1 ? '' : 's'} assigned. One handover note was created for signature.`);
+      setFeedbackSuccess(`${rows.length} asset${rows.length === 1 ? '' : 's'} assigned. One handover note was created for signature.`);
       setSelected({});
       setBulkOpen(false); setBulkError(null);
       queryClient.invalidateQueries({ queryKey: ['ams', 'assets'] });
@@ -191,34 +203,24 @@ export default function AssetRegisterPage() {
     onError: (e: unknown) => setBulkError(parseApiError(e)),   // nothing was assigned; stays in the open dialog with the choices kept
   });
 
+  function heading(label:string,key:string){return <button aria-label={`Sort by ${label}${sort===key?', currently ascending':sort===`-${key}`?', currently descending':''}`} className="inline-flex items-center gap-2 font-semibold" onClick={()=>{setSort(nextSort(sort,key));setPage(1);}}>{label}<ArrowUpDown className="size-3"/></button>;}
   return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
-        <CardHeader className="border-b">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-2xl font-bold text-gray-900">Asset Register</CardTitle>
-              <p className="text-sm text-gray-500 mt-1">{meta ? `${meta.total} asset${meta.total === 1 ? '' : 's'} tracked` : 'Loading…'}</p>
-              {departmentOnly && <p className="mt-1 text-sm text-indigo-800" data-testid="department-banner">Showing the assets of the department(s) you head. This view is read-only.</p>}
-            </div>
+    <ListingPage title="Asset Register" search={search} onSearch={value=>{setSearch(value);resetPage();}} searchPlaceholder="Search by tag, name, or serial number...">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[13px] text-muted-foreground">Manage registered assets, placement and assignments.</p>{departmentOnly&&<p data-testid="department-banner" className="mt-1 text-xs text-muted-foreground">Showing the assets of the department(s) you head. This view is read-only.</p>}</div>
             {!departmentOnly && <div className="flex gap-2 flex-wrap">
-              <Button variant="outline" onClick={() => exportRegister('csv')}>Export CSV</Button>
-              <Button variant="outline" onClick={() => exportRegister('xlsx')}>Export Excel</Button>
+              <Button disabled={exportBusy} className={listingButton} variant="outline" onClick={() => exportRegister('csv')}>Export CSV</Button>
+              <Button disabled={exportBusy} className={listingButton} variant="outline" onClick={() => exportRegister('xlsx')}>Export Excel</Button>
               {can.manageAssets && <Button variant="outline" onClick={() => router.push('/flexi-import/new?type=ams_assets')}>Bulk import</Button>}
               {can.manageAssets && (
-                <Button className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2" onClick={() => router.push('/ams/assets/new')}>
+                <Button className="bg-primary text-primary-foreground hover:bg-primary/90 gap-2" onClick={() => setCreateOpen(true)}>
                   <Plus className="h-4 w-4" /> Register Asset
                 </Button>
               )}
             </div>}
-          </div>
-        </CardHeader>
-        <CardContent className="p-6">
-          <div className="flex flex-col md:flex-row gap-4 mb-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-              <Input placeholder="Search by tag, name, or serial number..." value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} className="pl-10" />
-            </div>
+</div>
+      <FilterChips chips={activeFilters} onClearAll={clearAllFilters} onChange={()=>setPage(1)}/>
+      <div className="overflow-hidden border border-border bg-background">
+      <ListingToolbar filters={<><Popover open={filterOpen} onOpenChange={setFilterOpen}><PopoverTrigger asChild><Button variant="outline" className={`${listingButton} bg-accent text-accent-foreground border-accent`}><SlidersHorizontal className="size-3.5"/>Filter<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="max-h-[70vh] w-[min(680px,calc(100vw-2rem))] overflow-y-auto rounded-none p-4 font-sidebar [&_button]:rounded-none [&_input]:rounded-none"><h2 className="mb-4 text-sm font-semibold">Filter assets</h2><div className="grid grid-cols-1 gap-4 sm:grid-cols-2 [&_[data-slot=select-trigger]]:w-full [&_input]:w-full"><div className="grid gap-1"><Label className="text-xs">Status</Label>
             <Select value={status} onValueChange={(v) => { setStatus(v); resetPage(); }}>
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -231,19 +233,19 @@ export default function AssetRegisterPage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex flex-wrap items-end gap-3 mb-6" data-testid="register-filters">
+          <div className="contents" data-testid="register-filters">
             <details className="relative" data-testid="category-filter">
-              <summary className="flex h-9 w-52 cursor-pointer list-none items-center justify-between rounded-md border border-gray-300 bg-white px-3 text-sm" aria-label="Categories">
+              <summary className="flex h-9 w-full cursor-pointer list-none items-center justify-between rounded-md border border-border bg-background px-3 text-sm" aria-label="Categories">
                 {categoryIds.length === 0 ? 'All categories' : `${categoryIds.length} categor${categoryIds.length === 1 ? 'y' : 'ies'}`}
               </summary>
-              <div className="absolute z-20 mt-1 max-h-64 w-60 overflow-auto rounded-md border border-gray-200 bg-white p-2 shadow-lg">
+              <div className="absolute z-20 mt-1 max-h-64 w-60 overflow-auto rounded-md border border-border bg-background p-2 shadow-lg">
                 {(categories?.data ?? []).map((c) => (
                   <label key={c.uuid} className="flex cursor-pointer items-center gap-2 px-1 py-1 text-sm">
                     <input type="checkbox" checked={categoryIds.includes(c.uuid)} onChange={() => { setCategoryIds((cur) => cur.includes(c.uuid) ? cur.filter((x) => x !== c.uuid) : [...cur, c.uuid]); resetPage(); }} />
                     {c.name}
                   </label>
                 ))}
-                {categoryIds.length > 0 && <button type="button" className="mt-1 text-xs text-blue-700 underline" onClick={() => { setCategoryIds([]); resetPage(); }}>Clear</button>}
+                {categoryIds.length > 0 && <button type="button" className="mt-1 text-xs text-primary underline" onClick={() => { setCategoryIds([]); resetPage(); }}>Clear</button>}
               </div>
             </details>
             <Select value={location} onValueChange={(v) => { setLocation(v); resetPage(); }}>
@@ -277,90 +279,45 @@ export default function AssetRegisterPage() {
                 <SelectItem value="none">No warranty date</SelectItem>
               </SelectContent>
             </Select>
-            <div className="grid gap-1"><Label htmlFor="f-from" className="text-xs text-gray-600">Purchased from</Label><Input id="f-from" type="date" value={from} onChange={(e) => { setFrom(e.target.value); resetPage(); }} className="w-40" /></div>
-            <div className="grid gap-1"><Label htmlFor="f-to" className="text-xs text-gray-600">Purchased to</Label><Input id="f-to" type="date" value={to} onChange={(e) => { setTo(e.target.value); resetPage(); }} className="w-40" /></div>
+            <div className="grid gap-1"><Label htmlFor="f-from" className="text-xs text-muted-foreground">Purchased from</Label><Input id="f-from" type="date" value={from} onChange={(e) => { setFrom(e.target.value); resetPage(); }} className="w-40" /></div>
+            <div className="grid gap-1"><Label htmlFor="f-to" className="text-xs text-muted-foreground">Purchased to</Label><Input id="f-to" type="date" value={to} onChange={(e) => { setTo(e.target.value); resetPage(); }} className="w-40" /></div>
           </div>
 
-          <FilterChips chips={activeFilters} onClearAll={clearAllFilters} onChange={() => setPage(1)} />
-
+          </div><Button variant="outline" className={`${listingButton} mt-4`} onClick={clearAllFilters}>Clear filters</Button></PopoverContent></Popover><Button variant="ghost" size="icon" aria-label="Refresh assets" disabled={isFetching} onClick={()=>refetch()} className="size-8"><RefreshCw className="size-3.5"/></Button>{isFetching&&!isLoading&&<AppLoader variant="inline" label="Updating…"/>}</>} actions={<span className="text-xs text-muted-foreground">{meta?.total??'—'} assets</span>}/>
           {!departmentOnly && selectedAssets.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 mb-4 rounded-lg border border-[#1E1B4B]/30 bg-indigo-50 p-3" role="region" aria-label="Selection actions" data-testid="selection-bar">
-              <span className="text-sm font-medium text-gray-800">{selectedAssets.length} selected</span>
-              <Button size="sm" variant="outline" disabled={selectedAssets.length > MAX_EXPORT_SELECTED} onClick={() => exportSelected('csv')}>Export selected (CSV)</Button>
-              <Button size="sm" variant="outline" disabled={selectedAssets.length > MAX_EXPORT_SELECTED} onClick={() => exportSelected('xlsx')}>Export selected (Excel)</Button>
+            <div className="flex flex-wrap items-center gap-2 mb-4 rounded-none border border-primary/15 bg-primary/5 p-3" role="region" aria-label="Selection actions" data-testid="selection-bar">
+              <span className="text-sm font-medium text-foreground">{selectedAssets.length} selected</span>
+              <Button size="sm" variant="outline" disabled={exportBusy || selectedAssets.length > MAX_EXPORT_SELECTED} onClick={() => exportSelected('csv')}>Export selected (CSV)</Button>
+              <Button size="sm" variant="outline" disabled={exportBusy || selectedAssets.length > MAX_EXPORT_SELECTED} onClick={() => exportSelected('xlsx')}>Export selected (Excel)</Button>
               <Button size="sm" variant="outline" disabled={printQr.isPending || selectedAssets.length > MAX_QR} onClick={() => printQr.mutate()}>{printQr.isPending ? 'Building…' : 'Print QR codes'}</Button>
-              {can.manageAssignments && <Button size="sm" className="bg-[#1E1B4B] hover:bg-[#2A2675]" disabled={selectedAssets.length > MAX_BULK_ASSIGN} onClick={() => { setBulkError(null); setBulkOpen(true); }}>Bulk assign</Button>}
+              {can.manageAssignments && <Button size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90" disabled={selectedAssets.length > MAX_BULK_ASSIGN} onClick={() => { setBulkError(null); setBulkOpen(true); }}>Bulk assign</Button>}
               <Button size="sm" variant="ghost" onClick={() => setSelected({})}>Clear</Button>
               {selectedAssets.length > MAX_QR && <span className="text-xs text-amber-800">QR sheets are limited to {MAX_QR} assets{selectedAssets.length > MAX_BULK_ASSIGN ? `; bulk assign to ${MAX_BULK_ASSIGN}` : ''}.</span>}
               {selectedAssets.length > MAX_BULK_ASSIGN && selectedAssets.length <= MAX_QR && <span className="text-xs text-amber-800">Bulk assign is limited to {MAX_BULK_ASSIGN} assets.</span>}
             </div>
           )}
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>
-                  {!departmentOnly && <th className="py-3 px-4 w-10"><label className="flex h-9 w-9 cursor-pointer items-center justify-center"><input type="checkbox" aria-label="Select all on this page" checked={allOnPageSelected} onChange={togglePage} /></label></th>}
-                  <th className="py-3 px-3 text-left text-xs font-semibold text-gray-700 uppercase w-12">#</th>
-                  <SortHeader label="Asset Tag" sortKey="tag" sort={sort} onSort={(v) => { setSort(v); setPage(1); }} />
-                  <SortHeader label="Name" sortKey="name" sort={sort} onSort={(v) => { setSort(v); setPage(1); }} />
-                  <SortHeader label="Category" sortKey="category" sort={sort} onSort={(v) => { setSort(v); setPage(1); }} />
-                  <SortHeader label="Location" sortKey="location" sort={sort} onSort={(v) => { setSort(v); setPage(1); }} />
-                  <SortHeader label="Serial #" sortKey="serial" sort={sort} onSort={(v) => { setSort(v); setPage(1); }} />
-                  <SortHeader label="Status" sortKey="status" sort={sort} onSort={(v) => { setSort(v); setPage(1); }} />
-                  <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Assigned To</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-100">
-                {isLoading || (meta && meta.total > 0 && assets.length === 0) ? (
-                  <tr><td colSpan={9} className="p-0" data-testid="register-loading"><LoadingSkeleton rows={8} /></td></tr>
-                ) : isError ? (
-                  <tr><td colSpan={9} className="py-10 text-center text-sm text-red-700">
-                    Could not load assets. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
-                  </td></tr>
-                ) : assets.length === 0 ? (
-                  <tr><td colSpan={9} className="py-10 text-center text-sm text-gray-600" data-testid="register-empty">
-                    {activeFilters.length > 0 ? (
-                      <>No assets match these filters. <button type="button" className="text-blue-700 underline" onClick={clearAllFilters}>Clear all filters</button></>
-                    ) : departmentOnly ? (
-                      <>None of the departments you head has assets registered yet. Ask IT to tag assets to your department.</>
-                    ) : (
-                      <>No assets registered yet. <button type="button" className="text-blue-700 underline" onClick={() => router.push('/ams/assets/new')}>Register the first asset</button> or <button type="button" className="text-blue-700 underline" onClick={() => router.push('/flexi-import/new?type=ams_assets')}>import a list</button>.</>
-                    )}
-                  </td></tr>
-                ) : (
-                  assets.map((asset, i) => (
-                    <tr key={asset.uuid} className={departmentOnly ? 'hover:bg-gray-50' : 'hover:bg-gray-50 cursor-pointer'} onClick={departmentOnly ? undefined : () => router.push(`/ams/assets/${asset.uuid}`)}>
-                      {!departmentOnly && <td className="py-4 px-4" onClick={(e) => e.stopPropagation()}>
-                        <label className="flex h-9 w-9 cursor-pointer items-center justify-center"><input type="checkbox" aria-label={`Select ${asset.asset_tag}`} checked={!!selected[asset.uuid]} onChange={() => toggle(asset)} /></label>
-                      </td>}
-                      <td className="py-4 px-3 text-sm text-gray-500 tabular-nums" data-testid="serial-no">{firstSerial + i + 1}</td>
-                      <td className="py-4 px-6 text-sm font-mono font-medium text-[#1E1B4B]">
-                        {departmentOnly ? asset.asset_tag : <Link href={`/ams/assets/${asset.uuid}`} onClick={(e) => e.stopPropagation()} className="inline-block rounded py-1 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1B4B]">{asset.asset_tag}</Link>}
-                      </td>
-                      <td className="py-4 px-6 text-sm font-medium text-gray-900">{asset.name}</td>
-                      <td className="py-4 px-6 text-sm text-gray-600">{asset.category?.name ?? '—'}</td>
-                      <td className="py-4 px-6 text-sm text-gray-600">{asset.location?.name ?? '—'}</td>
-                      <td className="py-4 px-6 text-sm text-gray-600">{asset.serial_number ?? '—'}</td>
-                      <td className="py-4 px-6 text-sm"><Badge className={STATUS_COLORS[asset.status]}>{asset.status.replace('_', ' ')}</Badge></td>
-                      <td className="py-4 px-6 text-sm text-gray-600">{asset.current_assignment?.employee_name ?? '—'}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <ListFooter meta={meta} onPage={setPage} perPage={perPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} isFetching={isFetching} />
-        </CardContent>
-      </Card>
-
+          {isError?<div role="alert" className="p-6 text-sm text-destructive">Could not load assets. <button className="underline" onClick={()=>refetch()}>Try again</button></div>:<ListingTable rows={assets} rowKey={row=>row.uuid} isSelected={row=>!!selected[row.uuid]} loading={isLoading||(meta&&meta.total>0&&assets.length===0)?<div data-testid="register-loading"><AppLoader label="Loading assets…"/></div>:undefined} empty={<div data-testid="register-empty">{activeFilters.length>0?<>No assets match these filters. <button onClick={clearAllFilters} className="underline">Clear all filters</button></>:departmentOnly?<>None of the departments you head has assets registered yet. Ask IT to tag assets to your department.</>:<>No assets registered yet. {can.manageAssets&&<><button className="underline" onClick={()=>setCreateOpen(true)}>Register the first asset</button> or <button className="underline" onClick={()=>router.push('/flexi-import/new?type=ams_assets')}>import a list</button>.</>}</>}</div>} columns={[
+          ...(!departmentOnly?[{key:'select',label:<input type="checkbox" aria-label="Select all on this page" checked={allOnPageSelected} onChange={togglePage}/>,className:'w-12',render:(asset:AmsAsset)=><input type="checkbox" aria-label={`Select ${asset.asset_tag}`} checked={!!selected[asset.uuid]} onChange={()=>toggle(asset)}/>}]:[]),
+          {key:'sr',label:'Sr.',className:'w-14',render:(_,i)=><span data-testid="serial-no">{firstSerial+i+1}</span>},
+          {key:'tag',label:heading('Asset Tag','tag'),render:asset=>departmentOnly?asset.asset_tag:<Link className="font-medium text-primary hover:underline" href={`/ams/assets/${asset.uuid}`}>{asset.asset_tag}</Link>},
+          {key:'name',label:heading('Name','name'),render:asset=>departmentOnly?<span className="font-medium">{asset.name}</span>:<button className="font-medium text-left hover:text-primary" onClick={()=>router.push(`/ams/assets/${asset.uuid}`)}>{asset.name}</button>},
+          {key:'category',label:heading('Category','category'),render:asset=>asset.category?.name??'—'},
+          {key:'location',label:heading('Location','location'),render:asset=>asset.location?.name??'—'},
+          {key:'serial',label:heading('Serial #','serial'),render:asset=>asset.serial_number??'—'},
+          {key:'status',label:heading('Status','status'),render:asset=><Badge className={`whitespace-nowrap rounded-none border shadow-none ${STATUS_COLORS[asset.status]}`}>{STATUS_LABELS[asset.status]??asset.status}</Badge>},
+          {key:'assigned',label:'Assigned to',render:asset=>asset.current_assignment?.employee_name??'—'},
+          ...(!departmentOnly?[{key:'actions',label:'Actions',className:'w-20',render:(asset:AmsAsset)=><ListingActions label={asset.asset_tag} actions={[{label:'View details',icon:<Eye className="size-3.5"/>,onSelect:()=>router.push(`/ams/assets/${asset.uuid}`)},...(can.manageAssets?[{label:'Edit',icon:<Pencil className="size-3.5"/>,onSelect:()=>router.push(`/ams/assets/${asset.uuid}/edit`)}]:[])]}/>}]:[])
+          ]}/>}
+          <ListingPagination page={meta?.current_page??page} pages={Math.max(1,meta?.last_page??1)} total={meta?.total} count={assets.length} size={meta?.per_page??perPage} onPage={setPage} onSize={value=>{setPerPage(value);setPage(1);}} disabled={isFetching||isError}/>
+      </div>
+      {feedback&&<Modal title={feedback.error?'Action could not be completed':'Changes saved'} description={feedback.error?'Please review the message and try again.':'The asset register has been updated.'} onClose={()=>setFeedback(null)} footer={<Button onClick={()=>setFeedback(null)}>Done</Button>}><div role={feedback.error?'alert':undefined} className={`flex items-center gap-3 rounded-sm border p-4 text-sm ${feedback.error?'border-destructive/20 bg-destructive/5 text-destructive':'border-primary/10 bg-primary/5 text-primary'}`}>{!feedback.error&&<CheckCircle2 className="size-5 shrink-0"/>}{feedback.message}</div></Modal>}
       {bulkOpen && (
         <BulkAssignDialog count={selectedAssets.length} unavailableTags={notAvailable.map((a) => a.asset_tag)}
           employees={(employees ?? []).map((e) => ({ value: e.uuid, label: e.name && e.employee_code && e.name !== e.employee_code ? `${e.name} · ${e.employee_code}` : (e.name ?? e.employee_code ?? '') }))}
           employeesLoading={!employees} saving={bulkAssign.isPending} error={bulkError}
-          onClose={() => { setBulkOpen(false); setBulkError(null); }} onSubmit={(v) => bulkAssign.mutate(v)} />
+          onClose={() => { if(!bulkAssign.isPending){setBulkOpen(false); setBulkError(null);} }} onSubmit={(v) => {if(!bulkAssign.isPending)bulkAssign.mutate(v);}} />
       )}
-    </div>
+    {createOpen&&can.manageAssets&&<AssetForm mode="create" onCancel={closeCreate} onComplete={asset=>{closeCreate();setFeedback({error:false,message:`Asset ${asset.asset_tag} registered.`});}}/>}</ListingPage>
   );
 }

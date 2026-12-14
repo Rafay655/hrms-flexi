@@ -113,6 +113,12 @@ export const modules: ModuleItem[] = [
             pathname: "/connect-central/access",
           },
           {
+            id: 9044,
+            icon: "LayoutGrid",
+            title: "Module Access",
+            pathname: "/connect-central/access/modules",
+          },
+          {
             id: 9043,
             icon: "KeyRound",
             title: "Permissions",

@@ -56,16 +56,16 @@ export function CategoryDialog({ category, saving, error, onSubmit, onClose }: {
   };
 
   return (
-    <FormDialog open title={edit ? 'Edit Category' : 'Add Asset Category'} description={edit ? 'Update the category details.' : 'Create a new asset category.'}
+    <FormDialog open wide className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_label]:text-xs [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground" title={edit ? 'Edit Category' : 'Add Asset Category'} description={edit ? 'Update the category details.' : 'Create a new asset category.'}
       dirty={dirty} saving={saving} submitLabel={edit ? 'Save changes' : 'Create'} savingLabel={edit ? 'Saving…' : 'Creating…'} onSubmit={submit} onClose={onClose}>
       <RequiredLegend />
-      {generalError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800">{generalError}</p>}
-      <div className="grid grid-cols-2 gap-3">
+      {generalError && <p role="alert" className="rounded-md border border-destructive/20 bg-destructive/5 p-3 text-xs text-destructive">{generalError}</p>}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Code" id="cat-code" required error={shown('code')} hint="Used to build asset tags."><Input value={f.code} placeholder="e.g. LAPTOP" onChange={(e) => edited({ code: e.target.value }, 'code')} /></Field>
         <Field label="Name" id="cat-name" required error={shown('name')}><Input value={f.name} placeholder="e.g. Laptops" onChange={(e) => edited({ name: e.target.value }, 'name')} /></Field>
       </div>
       <Field label="Icon" id="cat-icon" optional error={shown('icon')}><Input value={f.icon} placeholder="e.g. laptop" onChange={(e) => edited({ icon: e.target.value }, 'icon')} /></Field>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Field label="Depreciation method" id="cat-method" manual error={shown('depreciation_method')}>
           <Select value={f.method} onValueChange={(v) => edited({ method: v }, 'depreciation_method')}>
             <SelectTrigger id="cat-method" className="w-full" {...fieldAria('cat-method', shown('depreciation_method'))}><SelectValue /></SelectTrigger>
@@ -81,12 +81,12 @@ export function CategoryDialog({ category, saving, error, onSubmit, onClose }: {
           <Input type="number" min={0} max={99.99} value={f.residual} onChange={(e) => edited({ residual: e.target.value }, 'residual_value_pct')} />
         </Field>
       </div>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
-        <div><Label htmlFor="cat-serial">Requires serial number</Label><p className="text-xs text-gray-500">Assets in this category cannot be registered without one.</p></div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2">
+        <div><Label htmlFor="cat-serial">Requires serial number</Label><p className="text-xs text-muted-foreground">Assets in this category cannot be registered without one.</p></div>
         <Switch id="cat-serial" checked={f.requiresSerial} onCheckedChange={(v) => setF((cur) => ({ ...cur, requiresSerial: v }))} />
       </div>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
-        <div><Label htmlFor="cat-active">Active</Label><p className="text-xs text-gray-500">Inactive categories are hidden when registering new assets.</p></div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2">
+        <div><Label htmlFor="cat-active">Active</Label><p className="text-xs text-muted-foreground">Inactive categories are hidden when registering new assets.</p></div>
         <Switch id="cat-active" checked={f.active} onCheckedChange={(v) => setF((cur) => ({ ...cur, active: v }))} />
       </div>
     </FormDialog>

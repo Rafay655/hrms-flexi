@@ -6,15 +6,15 @@ export const MAINTENANCE_TYPE_LABEL: Record<MaintenanceType, string> = {
 };
 
 const STATUS: Record<MaintenanceStatus, { label: string; cls: string }> = {
-  open: { label: 'Open', cls: 'bg-amber-100 text-amber-800 hover:bg-amber-100' },
-  in_progress: { label: 'In progress', cls: 'bg-blue-100 text-blue-800 hover:bg-blue-100' },
-  completed: { label: 'Completed', cls: 'bg-green-100 text-green-800 hover:bg-green-100' },
-  cancelled: { label: 'Cancelled', cls: 'bg-gray-100 text-gray-600 hover:bg-gray-100' },
+  open: { label: 'Open', cls: 'border-accent bg-accent/30 text-accent-foreground' },
+  in_progress: { label: 'In progress', cls: 'border-primary/20 bg-primary/10 text-primary' },
+  completed: { label: 'Completed', cls: 'border-primary/15 bg-primary/5 text-primary' },
+  cancelled: { label: 'Cancelled', cls: 'border-border bg-muted text-muted-foreground' },
 };
 
 export function MaintenanceStatusBadge({ status }: { status: MaintenanceStatus }) {
   const s = STATUS[status] ?? { label: status, cls: '' };
-  return <Badge className={s.cls}>{s.label}</Badge>;
+  return <Badge className={`whitespace-nowrap rounded-none border shadow-none ${s.cls}`}>{s.label}</Badge>;
 }
 
 export function MaintenanceTypeLabel({ type }: { type: MaintenanceType }) {

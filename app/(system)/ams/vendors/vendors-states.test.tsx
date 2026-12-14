@@ -9,7 +9,7 @@ const svc = vi.hoisted(() => ({ getVendors: vi.fn(), createVendor: vi.fn(), upda
 vi.mock("@/services/ams.service", () => ({ amsService: svc }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const vendor = (n: number) => ({ uuid: `v${n}`, name: `Vendor ${n}`, contact_person: null, email: null, phone: null, address: null, active: true });
+const vendor = (n: number) => ({ uuid: `v${n}`, name: `Vendor ${n}`, contact_person: null, email: null, phone: null, address: null, is_active: true });
 const wrap = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>);
 
 describe("Vendors list states", () => {
@@ -64,6 +64,8 @@ describe("Vendors create/edit dialog (page wiring)", () => {
     await userEvent.type(within(dialog).getByLabelText(/^Name/), "Acme");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => expect(svc.createVendor).toHaveBeenCalledWith(expect.objectContaining({ name: "Acme", email: null, is_active: true })));
+    expect(await screen.findByRole("heading", { name: "Changes saved" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -79,3 +81,4 @@ describe("Vendors create/edit dialog (page wiring)", () => {
     expect(within(dialog).getByLabelText(/^Name/)).toHaveValue("Acme");
   });
 });
+

@@ -109,10 +109,11 @@ describe("Asset register bulk actions", () => {
     svc.getCategories.mockResolvedValue({ data: [{ uuid: "c1", name: "Laptops" }, { uuid: "c2", name: "Phones" }] });
     wrap();
     await screen.findByText("LAP-1");
+    await userEvent.click(screen.getByRole("button", { name: /^Filter$/ }));
     await userEvent.click(screen.getByText("All categories"));
     await userEvent.click(await screen.findByLabelText("Laptops"));
     await userEvent.click(screen.getByLabelText("Phones"));
-    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ category_ids: ["c1", "c2"], page: 1 })));
+    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ category_ids: ["c1", "c2"], page: 1 }), expect.any(AbortSignal)));
     expect(screen.getByTestId("category-filter")).toHaveTextContent("2 categories");
   });
 
@@ -120,6 +121,7 @@ describe("Asset register bulk actions", () => {
     svc.getAssets.mockResolvedValue({ data: [{ ...asset(1), location: { uuid: "b-uuid-1", name: "Karachi" } }], meta: { total: 1, current_page: 1, last_page: 1 } });
     wrap();
     expect(await screen.findByText("Karachi")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Filter$/ }));
     expect(screen.getByLabelText("Location")).toBeInTheDocument();
     expect(screen.getByLabelText("Department")).toBeInTheDocument();
   });
@@ -127,8 +129,9 @@ describe("Asset register bulk actions", () => {
   it("passes the new filters to the list call", async () => {
     wrap();
     await screen.findByText("LAP-1");
+    if (!screen.queryByLabelText("Purchased from")) await userEvent.click(screen.getByRole("button", { name: /^Filter$/ }));
     await userEvent.type(screen.getByLabelText("Purchased from"), "2026-01-01");
-    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ from: "2026-01-01", page: 1 })));
+    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ from: "2026-01-01", page: 1 }), expect.any(AbortSignal)));
   });
 
   it("numbers rows continuously across pages and shows the total", async () => {
@@ -136,26 +139,28 @@ describe("Asset register bulk actions", () => {
     wrap();
     await screen.findByText("LAP-16");
     expect(screen.getAllByTestId("serial-no").map((c) => c.textContent)).toEqual(["16", "17"]);
-    expect(screen.getByText(/Showing 16–17 of 32/)).toBeInTheDocument();
+    expect(screen.getByText(/16–17 of 32/)).toBeInTheDocument();
   });
 
   it("changes the page size and goes back to page 1", async () => {
     wrap();
     await screen.findByText("LAP-1");
-    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "50");
-    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 })));
+    await userEvent.click(screen.getByRole("combobox", { name: "Results per page" }));
+    await userEvent.click(screen.getByRole("option", { name: "50" }));
+    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 }), expect.any(AbortSignal)));
   });
 
   it("shows each active filter as a chip that can be removed alone, plus Clear all", async () => {
     wrap();
     await screen.findByText("LAP-1");
     expect(screen.queryByTestId("active-filters")).not.toBeInTheDocument();
+    if (!screen.queryByLabelText("Purchased from")) await userEvent.click(screen.getByRole("button", { name: /^Filter$/ }));
     await userEvent.type(screen.getByLabelText("Purchased from"), "2026-01-01");
     await userEvent.type(screen.getByLabelText("Purchased to"), "2026-06-30");
     const chips = await screen.findByTestId("active-filters");
     expect(chips).toHaveTextContent("Purchased from 2026-01-01");
     await userEvent.click(within(chips).getByLabelText("Remove filter Purchased from 2026-01-01"));
-    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.not.objectContaining({ from: expect.anything() })));
+    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.not.objectContaining({ from: expect.anything() }), expect.any(AbortSignal)));
     expect(screen.getByTestId("active-filters")).toHaveTextContent("Purchased to 2026-06-30");
     await userEvent.click(within(screen.getByTestId("active-filters")).getByRole("button", { name: "Clear all" }));
     expect(screen.queryByTestId("active-filters")).not.toBeInTheDocument();
@@ -165,9 +170,9 @@ describe("Asset register bulk actions", () => {
     window.history.replaceState({}, "", "/?q=dell&status=assigned&page=2&per=25");
     wrap();
     await screen.findByText("LAP-1");
-    expect(svc.getAssets).toHaveBeenCalledWith(expect.objectContaining({ search: "dell", status: "assigned", page: 2, per_page: 25 }));
+    expect(svc.getAssets).toHaveBeenCalledWith(expect.objectContaining({ search: "dell", status: "assigned", page: 2, per_page: 25 }), expect.any(AbortSignal));
     expect(screen.getByTestId("active-filters")).toHaveTextContent("Status: Assigned");
-    expect((screen.getByLabelText("Rows per page") as HTMLSelectElement).value).toBe("25");
+    expect(screen.getByRole("combobox", { name: "Results per page" })).toHaveTextContent("25");
   });
 
   it("lands filtered when opened from the dashboard: category + on the register, shown as chips and used by the list and the export", async () => {
@@ -175,13 +180,13 @@ describe("Asset register bulk actions", () => {
     window.history.replaceState({}, "", "/?cat=c1&onreg=1");
     wrap();
     await screen.findByText("LAP-1");
-    expect(svc.getAssets).toHaveBeenCalledWith(expect.objectContaining({ category_ids: ["c1"], on_register: "1" }));
+    expect(svc.getAssets).toHaveBeenCalledWith(expect.objectContaining({ category_ids: ["c1"], on_register: "1" }), expect.any(AbortSignal));
     const chips = screen.getByTestId("active-filters");
     expect(chips).toHaveTextContent("On the register (not disposed or lost)");
     await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     await waitFor(() => expect(svc.downloadAssetRegister).toHaveBeenCalledWith("csv", expect.objectContaining({ on_register: "1", category_ids: ["c1"] })));
     await userEvent.click(within(chips).getByLabelText("Remove filter On the register (not disposed or lost)"));
-    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.not.objectContaining({ on_register: expect.anything() })));
+    await waitFor(() => expect(svc.getAssets).toHaveBeenLastCalledWith(expect.not.objectContaining({ on_register: expect.anything() }), expect.any(AbortSignal)));
   });
 
   it("a column header asks the server for that order: ascending, then descending, then the default, and the URL keeps it", async () => {
@@ -191,7 +196,7 @@ describe("Asset register bulk actions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sort by Name" }));
     await waitFor(() => expect(svc.getAssets.mock.calls.at(-1)![0]).toMatchObject({ sort: "name", page: 1 }));
     expect(window.location.search).toContain("sort=name");
-    expect(screen.getByRole("columnheader", { name: /name/i })).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("button", { name: "Sort by Name, currently ascending" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Sort by Name, currently ascending/ }));
     await waitFor(() => expect(svc.getAssets.mock.calls.at(-1)![0]).toMatchObject({ sort: "-name" }));
     await userEvent.click(screen.getByRole("button", { name: /Sort by Name, currently descending/ }));
@@ -215,13 +220,14 @@ describe("Asset register bulk actions", () => {
       : { data: [asset(16)], meta: { total: 20, current_page: p.page, last_page: 2 } });
     wrap();
     await screen.findByText("LAP-16");
-    expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    expect(svc.getAssets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), expect.any(AbortSignal));
   });
 
   it("says why the list is empty and offers the way out", async () => {
     svc.getAssets.mockResolvedValue({ data: [], meta: { total: 0, current_page: 1, last_page: 1 } });
     wrap();
     expect(await screen.findByTestId("register-empty")).toHaveTextContent("Register the first asset");
+    if (!screen.queryByLabelText("Purchased from")) await userEvent.click(screen.getByRole("button", { name: /^Filter$/ }));
     await userEvent.type(screen.getByLabelText("Purchased from"), "2026-01-01");
     await waitFor(() => expect(screen.getByTestId("register-empty")).toHaveTextContent("No assets match these filters"));
   });

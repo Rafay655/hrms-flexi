@@ -1,32 +1,9 @@
-'use client';
-
+"use client";
+import {useState} from 'react';
 import Link from 'next/link';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { LEGACY_REPORTS, REGISTER_REPORTS } from '@/lib/ams-reports';
-
-export default function AmsReportsHubPage() {
-  return (
-    <div className="p-3">
-      <h1 className="text-2xl font-bold text-gray-900 mb-1">AMS Reports</h1>
-      <p className="text-sm text-gray-500 mb-6">Preview any report with filters, then download it as CSV, Excel or PDF.</p>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {REGISTER_REPORTS.map((r) => (
-          <Link key={r.slug} href={`/ams/reports/${r.slug}`} data-testid={`report-card-${r.slug}`}>
-            <Card className="h-full hover:border-[#1E1B4B] transition-colors">
-              <CardHeader className="pb-2"><CardTitle className="text-base">{r.title}</CardTitle></CardHeader>
-              <CardContent className="text-sm text-gray-600">{r.description}</CardContent>
-            </Card>
-          </Link>
-        ))}
-        {LEGACY_REPORTS.map((r) => (
-          <Link key={r.href} href={r.href} data-testid={`report-card-${r.href.split('/').pop()}`}>
-            <Card className="h-full hover:border-[#1E1B4B] transition-colors">
-              <CardHeader className="pb-2"><CardTitle className="text-base">{r.title}</CardTitle></CardHeader>
-              <CardContent className="text-sm text-gray-600">{r.description}</CardContent>
-            </Card>
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
+import {ArrowUpRight,FileBarChart,Search} from 'lucide-react';
+import {Input} from '@/components/ui/input';
+import {LEGACY_REPORTS,REGISTER_REPORTS} from '@/lib/ams-reports';
+export default function AmsReportsHubPage(){const [search,setSearch]=useState('');const match=(item:{title:string;description:string})=>`${item.title} ${item.description}`.toLowerCase().includes(search.trim().toLowerCase());const register=REGISTER_REPORTS.filter(match);const legacy=LEGACY_REPORTS.filter(match);
+ return <div className="space-y-6 py-2 font-sidebar"><header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight text-brand-900">AMS Reports</h1><p className="mt-2 text-[13px] text-muted-foreground">Explore asset records, costs and compliance. Open a report to filter and export.</p></div><div className="relative w-full sm:w-72"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground"/><Input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search reports…" aria-label="Search reports" className="h-9 rounded-none pl-9"/></div></header>{[{title:'Register reports',note:'Operational records and financial summaries.',items:register.map(r=>({...r,href:`/ams/reports/${r.slug}`,id:r.slug}))},{title:'Asset insights',note:'Aging, warranty, utilization and depreciation.',items:legacy.map(r=>({...r,id:r.href.split('/').pop()}))}].map(group=>group.items.length>0&&<section key={group.title}><div className="mb-4 border-b border-border pb-3"><h2 className="text-sm font-semibold text-primary">{group.title}</h2><p className="mt-1 text-xs text-muted-foreground">{group.note}</p></div><div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{group.items.map((r,i)=><Link key={r.id} href={r.href} data-testid={`report-card-${r.id}`} className="group flex min-h-40 flex-col border border-border bg-background p-5 transition-colors hover:border-primary/30 hover:bg-primary/[0.025] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><div className="mb-4 flex justify-between"><span className={`flex size-9 items-center justify-center ${i%3===1?'bg-accent/30 text-accent-foreground':'bg-primary/5 text-primary'}`}><FileBarChart className="size-4"/></span><ArrowUpRight className="size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"/></div><h3 className="text-sm font-semibold text-primary">{r.title}</h3><p className="mt-2 text-xs leading-5 text-muted-foreground">{r.description}</p></Link>)}</div></section>)}{!register.length&&!legacy.length&&<p className="border border-border py-16 text-center text-sm text-muted-foreground">No reports match your search.</p>}</div>;
 }

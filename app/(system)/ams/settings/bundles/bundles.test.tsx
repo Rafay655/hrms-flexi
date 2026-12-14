@@ -37,7 +37,8 @@ describe("Bundle designations (D-3)", () => {
   it("pre-ticks the linked designations when editing, offers only active ones, and sends the ticked list", async () => {
     svc.updateBundle.mockResolvedValue(bundle());
     wrap();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Dev kit" }));
+    await userEvent.click(screen.getByRole("menuitem",{name:"Edit"}));
     const box = await screen.findByTestId("bundle-designations-field");
     expect(within(box).queryByText("Retired role")).not.toBeInTheDocument();
     await within(box).findByLabelText("Analyst");
@@ -54,7 +55,8 @@ describe("Bundle designations (D-3)", () => {
   it("unticking everything sends an empty list so the links are removed", async () => {
     svc.updateBundle.mockResolvedValue(bundle({ designations: [] }));
     wrap();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Dev kit" }));
+    await userEvent.click(screen.getByRole("menuitem",{name:"Edit"}));
     const box = await screen.findByTestId("bundle-designations-field");
     await userEvent.click(await within(box).findByLabelText("Engineer"));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -65,7 +67,8 @@ describe("Bundle designations (D-3)", () => {
   it("shows the server's message when a designation already belongs to another bundle", async () => {
     svc.updateBundle.mockRejectedValue({ response: { data: { message: "The designation 'Analyst' is already linked to the bundle 'Kit A'. A designation can have only one bundle." } } });
     wrap();
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Dev kit" }));
+    await userEvent.click(screen.getByRole("menuitem",{name:"Edit"}));
     await userEvent.click(await screen.findByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("already linked");
     expect(screen.getByRole("dialog")).toBeInTheDocument();   // the dialog stays open so nothing typed is lost

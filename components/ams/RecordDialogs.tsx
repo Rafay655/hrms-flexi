@@ -72,7 +72,7 @@ export function AssignSeatDialog({ licenseName, availableSeats, employees, emplo
   };
   return (
     <FormDialog open title="Assign Seat" description={`${licenseName} · ${availableSeats} seat${availableSeats === 1 ? '' : 's'} available`}
-      dirty={dirty} saving={saving} submitLabel="Assign Seat" savingLabel="Assigning…" onSubmit={submit} onClose={onClose}>
+      dirty={dirty} saving={saving} submitLabel="Assign Seat" savingLabel="Assigning…" onSubmit={submit} onClose={onClose} className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_input]:rounded-none">
       <RequiredLegend />
       <GeneralError text={generalOf(error)} />
       <Field label="Employee" id="seat-employee" required error={(submitted ? problems.employee : undefined) ?? serverEmployee}>

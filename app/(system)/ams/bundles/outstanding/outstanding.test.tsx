@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Page from "./page";
 
+vi.mock("@/store/hooks",()=>({useAppSelector:(fn:(s:unknown)=>unknown)=>fn({auth:{}})}));
+vi.mock("next/navigation",()=>({useRouter:()=>({push:vi.fn()})}));
 const svc = vi.hoisted(() => ({ getBundleApplications: vi.fn() }));
 vi.mock("@/services/ams.service", () => ({ amsService: svc }));
 
@@ -12,6 +14,8 @@ const wrap = () => render(<QueryClientProvider client={new QueryClient({ default
 
 describe("Outstanding bundle fulfilments", () => {
   beforeEach(() => {
+    (globalThis as unknown as {ResizeObserver:unknown}).ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};
+    Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{};
     vi.clearAllMocks();
     svc.getBundleApplications.mockResolvedValue({ data: [app(1), app(2)], meta: { total: 2, current_page: 1, last_page: 1, from: 1, to: 2 } });
   });
@@ -22,8 +26,8 @@ describe("Outstanding bundle fulfilments", () => {
     expect(screen.getByText(/2 outstanding/)).toBeInTheDocument();
     expect(screen.getAllByTestId("serial-no").map((c) => c.textContent)).toEqual(["1", "2"]);
     expect(screen.getAllByText("3")).toHaveLength(2);
-    expect(screen.getByText(/Showing 1–2 of 2/)).toBeInTheDocument();
-    expect(svc.getBundleApplications).toHaveBeenCalledWith(expect.objectContaining({ status: "open,partially_fulfilled", page: 1, per_page: 15 }));
+    expect(screen.getByText(/1–2 of 2/)).toBeInTheDocument();
+    expect(svc.getBundleApplications).toHaveBeenCalledWith(expect.objectContaining({ status: "open,partially_fulfilled", page: 1, per_page: 15 }), expect.any(AbortSignal));
   });
 
   it("pages and changes page size", async () => {
@@ -31,8 +35,9 @@ describe("Outstanding bundle fulfilments", () => {
     wrap();
     await screen.findByText("Employee 16");
     expect(screen.getByTestId("serial-no")).toHaveTextContent("16");
-    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "50");
-    await waitFor(() => expect(svc.getBundleApplications).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 })));
+    await userEvent.click(screen.getByRole("combobox",{name:"Results per page"}));
+    await userEvent.click(screen.getByRole("option",{name:"50"}));
+    await waitFor(() => expect(svc.getBundleApplications).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 }), expect.any(AbortSignal)));
   });
 
   it("explains how applications get here when nothing is waiting", async () => {

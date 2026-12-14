@@ -13,9 +13,9 @@ import { Button } from '@/components/ui/button';
  * so typed input is never lost by accident; with nothing typed it just closes. Saving closes it from the page (`onClose`).
  * The body scrolls and the title and action buttons stay in view, so a long form never pushes Save off screen.
  */
-export function FormDialog({ open, title, description, dirty, saving, submitLabel, savingLabel, onSubmit, onClose, children, wide, destructive }: {
+export function FormDialog({ open, title, description, dirty, saving, submitLabel, savingLabel, onSubmit, onClose, children, destructive, className }: {
   open: boolean; title: string; description?: string; dirty: boolean; saving: boolean;
-  submitLabel: string; savingLabel: string; onSubmit: () => void; onClose: () => void; children: ReactNode; wide?: boolean; destructive?: boolean;
+  submitLabel: string; savingLabel: string; onSubmit: () => void; onClose: () => void; children: ReactNode; wide?: boolean; destructive?: boolean; className?: string;
 }) {
   const [confirming, setConfirming] = useState(false);
   // The pages mount this dialog only while it is open, so Radix never sees it close and cannot return focus itself. Remember what
@@ -30,7 +30,7 @@ export function FormDialog({ open, title, description, dirty, saving, submitLabe
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => { if (!next) requestClose(); }}>
-        <DialogContent className={`flex max-h-[90vh] flex-col gap-0 p-0 ${wide ? 'max-w-2xl' : 'max-w-lg'}`}>
+        <DialogContent className={`flex max-h-[90vh] flex-col gap-0 p-0 w-[calc(100%-2rem)] max-w-3xl sm:max-w-3xl ${className ?? ''}`}>
           <DialogHeader className="border-b px-6 py-4">
             <DialogTitle>{title}</DialogTitle>
             {description ? <DialogDescription>{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}

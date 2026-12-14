@@ -53,8 +53,8 @@ describe("AMS dashboard (R-B5)", () => {
     auth.permissions = ["ams.asset.manage", "ams.maintenance.manage"];
     wrap();
     const qa = await screen.findByTestId("quick-actions");
-    expect(within(qa).getByText("Register asset")).toHaveAttribute("href", "/ams/assets/new");
-    expect(within(qa).getByText("Log maintenance")).toHaveAttribute("href", "/ams/maintenance/new");
+    expect(within(qa).getByText("Register asset")).toHaveAttribute("href", "/ams/assets?create=1");
+    expect(within(qa).getByText("Log maintenance")).toHaveAttribute("href", "/ams/maintenance?create=1");
     expect(within(qa).queryByText("Assign asset")).not.toBeInTheDocument();
   });
 
@@ -66,4 +66,13 @@ describe("AMS dashboard (R-B5)", () => {
     expect(await screen.findByText("No activity yet.")).toBeInTheDocument();
     expect(screen.queryByTestId("quick-actions")).not.toBeInTheDocument();
   });
+});
+
+it("keeps excluded book value unavailable and explains truncated alerts", async () => {
+ svc.getDashboardSummary.mockResolvedValue({total_assets:4,assigned:1,available:3,in_repair:0,disposed:0,total_asset_value:4000,total_book_value:null,assets_excluded_from_book_value:4,by_category:[]});
+ svc.getDashboardAlerts.mockResolvedValue({warranty_expiring:empty,aging_outliers:empty,near_end_of_life:empty,overdue_returns:{count:12,items:[{asset_uuid:"a1",name:"Dell",metric:"5 days overdue"}]},handover_unacknowledged:empty});
+ wrap();
+ expect(await screen.findByText(/Book value is unavailable: all asset valuations were excluded/)).toBeInTheDocument();
+ expect(await screen.findByText("Showing 1 of 12 matching items.")).toBeInTheDocument();
+ expect(screen.getByText("Current Book Value (PKR)").closest("a")).toHaveTextContent("—");
 });

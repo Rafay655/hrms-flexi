@@ -69,6 +69,8 @@ describe("Categories create/edit dialog (page wiring)", () => {
     await userEvent.type(within(dialog).getByLabelText(/^Name/), "Phones");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await waitFor(() => expect(svc.createCategory).toHaveBeenCalledWith(expect.objectContaining({ code: "PHN", name: "Phones", requires_serial: true })));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Category created successfully.");
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

@@ -3,7 +3,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import NewForm from "./new/page";
+import {MaintenanceCreateForm} from "@/components/ams/MaintenanceCreateForm";
+const NewForm=()=> <MaintenanceCreateForm preset={nav.asset||undefined}/>;
 
 vi.mock("@/store/hooks", () => ({ useAppSelector: (fn: (s: unknown) => unknown) => fn({ auth: { roles: [], permissions: ["ams.asset.view", "ams.asset.manage", "ams.assignment.manage", "ams.maintenance.manage", "ams.category.manage", "ams.disposal.initiate", "ams.handovernote.sign"] } }) }));
 const svc = vi.hoisted(() => ({ logMaintenance: vi.fn(), getAssets: vi.fn(), getVendors: vi.fn() }));

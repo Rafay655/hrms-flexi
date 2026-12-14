@@ -185,3 +185,20 @@ describe("AssetForm: validation, required markers and leaving (forms pass)", () 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });
+
+describe("Asset registration modal",()=>{
+ it("saves through the callback without navigating away",async()=>{
+  const complete=vi.fn();svc.createAsset.mockResolvedValue(asset());
+  wrap(<AssetForm mode="create" onComplete={complete} onCancel={vi.fn()}/>);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();await screen.findByRole("option",{name:"Laptops"});
+  await userEvent.selectOptions(screen.getByLabelText(/^Category/),"c1");await screen.findByRole("option",{name:"Notebook"});
+  await userEvent.selectOptions(screen.getByLabelText(/^Asset Type/),"t1");await userEvent.type(screen.getByLabelText(/^Asset Name/),"Modal asset");
+  await userEvent.click(screen.getByRole("button",{name:"Register Asset"}));await waitFor(()=>expect(complete).toHaveBeenCalled());expect(nav.replace).not.toHaveBeenCalled();
+ });
+ it("asks before discarding a dirty modal",async()=>{
+  const cancel=vi.fn();wrap(<AssetForm mode="create" onComplete={vi.fn()} onCancel={cancel}/>);
+  await userEvent.type(screen.getByLabelText(/^Asset Name/),"Unsaved asset");await userEvent.click(screen.getByRole("button",{name:"Cancel"}));
+  expect(await screen.findByRole("alertdialog")).toBeInTheDocument();expect(cancel).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button",{name:"Discard changes"}));expect(cancel).toHaveBeenCalledTimes(1);
+ });
+});

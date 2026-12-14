@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Page from "./page";
 
 vi.mock("@/store/hooks", () => ({ useAppSelector: (fn: (s: unknown) => unknown) => fn({ auth: { roles: [], permissions: ["ams.asset.view", "ams.asset.manage", "ams.assignment.manage", "ams.maintenance.manage", "ams.category.manage", "ams.disposal.initiate", "ams.handovernote.sign"] } }) }));
-const svc = vi.hoisted(() => ({ getAssignments: vi.fn(), getBundles: vi.fn(), returnAssignment: vi.fn(), applyBundle: vi.fn() }));
+const svc = vi.hoisted(() => ({ getAssets:vi.fn().mockResolvedValue({data:[],meta:{total:0}}),getAssignments: vi.fn(), getBundles: vi.fn(), returnAssignment: vi.fn(), applyBundle: vi.fn() }));
 vi.mock("@/services/ams.service", () => ({ amsService: svc }));
 vi.mock("@/services/employee.service", () => ({ employeeService: { getAll: vi.fn().mockResolvedValue([]) } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -18,6 +18,8 @@ describe("Assignments list", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");   // the list now keeps its filters in the address: start every test clean
     vi.clearAllMocks();
+    (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+    Element.prototype.hasPointerCapture = () => false; Element.prototype.setPointerCapture = () => {}; Element.prototype.releasePointerCapture = () => {}; Element.prototype.scrollIntoView = () => {};
     svc.getBundles.mockResolvedValue({ data: [] });
     svc.getAssignments.mockResolvedValue({ data: [row(1), row(2)], meta: { total: 2, current_page: 1, last_page: 1, from: 1, to: 2 } });
   });
@@ -25,8 +27,8 @@ describe("Assignments list", () => {
   it("asks the server for the first page and shows the total", async () => {
     wrap();
     await screen.findByText(/LAP-1/);
-    expect(svc.getAssignments).toHaveBeenCalledWith(expect.objectContaining({ active_only: true, page: 1, per_page: 15 }));
-    expect(screen.getByText(/Showing 1–2 of 2/)).toBeInTheDocument();
+    expect(svc.getAssignments).toHaveBeenCalledWith(expect.objectContaining({ active_only: true, page: 1, per_page: 15 }), expect.any(AbortSignal));
+    expect(screen.getByText(/1–2 of 2/)).toBeInTheDocument();
   });
 
   it("reaches rows past the first 15 by paging, and numbers them continuously", async () => {
@@ -37,7 +39,7 @@ describe("Assignments list", () => {
     await screen.findByText(/LAP-1 —/);
     await userEvent.click(screen.getByLabelText("Next page"));
     await screen.findByText(/LAP-16/);
-    expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), expect.any(AbortSignal));
     expect(screen.getAllByTestId("serial-no").map((c) => c.textContent)).toEqual(["16"]);
   });
 
@@ -45,17 +47,23 @@ describe("Assignments list", () => {
     wrap();
     await screen.findByText(/LAP-1/);
     await userEvent.click(screen.getByRole("tab", { name: "Returned" }));
-    await waitFor(() => expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.objectContaining({ returned_only: true, page: 1 })));
-    expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.not.objectContaining({ active_only: true }));
+    await waitFor(() => expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.objectContaining({ returned_only: true, page: 1 }), expect.any(AbortSignal)));
+    expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.not.objectContaining({ active_only: true }), expect.any(AbortSignal));
   });
 
   it("changing the page size goes back to page 1", async () => {
     wrap();
     await screen.findByText(/LAP-1/);
-    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "50");
-    await waitFor(() => expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 })));
+    await userEvent.click(screen.getByRole("combobox", { name: "Results per page" }));
+    await userEvent.click(screen.getByRole("option", { name: "50" }));
+    await waitFor(() => expect(svc.getAssignments).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 }), expect.any(AbortSignal)));
   });
 
+  it("opens assignment creation in a modal without leaving the listing",async()=>{
+    wrap();await screen.findByText(/LAP-1/);await userEvent.click(screen.getByRole("button",{name:"Assign Asset"}));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();expect(screen.getByRole("button",{name:"Assign & Generate Handover Note"})).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button",{name:"Cancel"}));expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   it("offers the next step when nothing is assigned and a retry when loading fails", async () => {
     svc.getAssignments.mockResolvedValueOnce({ data: [], meta: { total: 0, current_page: 1, last_page: 1 } });
     wrap();
@@ -73,6 +81,8 @@ describe("Assignments list", () => {
 describe("Assignments opened from a link", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+    Element.prototype.hasPointerCapture = () => false; Element.prototype.setPointerCapture = () => {}; Element.prototype.releasePointerCapture = () => {}; Element.prototype.scrollIntoView = () => {};
     svc.getBundles.mockResolvedValue({ data: [] });
     svc.getAssignments.mockResolvedValue({ data: [row(1)], meta: { total: 1, current_page: 1, last_page: 1, from: 1, to: 1 } });
   });
@@ -81,15 +91,15 @@ describe("Assignments opened from a link", () => {
     window.history.replaceState({}, "", "/?tab=overdue");
     wrap();
     await screen.findByText(/LAP-1/);
-    expect(svc.getAssignments).toHaveBeenCalledWith(expect.objectContaining({ overdue_only: true }));
-    expect(svc.getAssignments).not.toHaveBeenCalledWith(expect.objectContaining({ active_only: true }));
+    expect(svc.getAssignments).toHaveBeenCalledWith(expect.objectContaining({ overdue_only: true }), expect.any(AbortSignal));
+    expect(svc.getAssignments).not.toHaveBeenCalledWith(expect.objectContaining({ active_only: true }), expect.any(AbortSignal));
   });
 
   it("falls back to Active for an unknown tab", async () => {
     window.history.replaceState({}, "", "/?tab=nonsense");
     wrap();
     await screen.findByText(/LAP-1/);
-    expect(svc.getAssignments).toHaveBeenCalledWith(expect.objectContaining({ active_only: true }));
+    expect(svc.getAssignments).toHaveBeenCalledWith(expect.objectContaining({ active_only: true }), expect.any(AbortSignal));
     window.history.replaceState({}, "", "/");
   });
 });
@@ -107,10 +117,13 @@ describe("Assignments: record return dialog", () => {
     svc.returnAssignment.mockResolvedValue({ maintenance_opened: false });
     wrap();
     await screen.findByText(/LAP-1/);
-    await userEvent.click(screen.getByRole("button", { name: "Record Return" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for LAP-1" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Record Return" }));
     expect(await screen.findByText("LAP-1 — Laptop 1", { selector: "p" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Confirm Return" }));
     await waitFor(() => expect(svc.returnAssignment).toHaveBeenCalledWith("a1", { condition_at_return: "good" }));
+    expect(await screen.findByRole("heading", { name: "Changes saved" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -118,7 +131,8 @@ describe("Assignments: record return dialog", () => {
     svc.returnAssignment.mockRejectedValue({ response: { status: 422, data: { message: "This asset was already returned." } } });
     wrap();
     await screen.findByText(/LAP-1/);
-    await userEvent.click(screen.getByRole("button", { name: "Record Return" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for LAP-1" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Record Return" }));
     await userEvent.click(await screen.findByRole("button", { name: "Confirm Return" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("This asset was already returned.");
     expect(screen.getByRole("dialog")).toBeInTheDocument();

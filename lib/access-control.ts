@@ -10,6 +10,7 @@ export const routePermissions: Record<string, readonly string[]> = {
  '/connect-central/authentication':['manage-2fa'],
  '/connect-central/authentication/oauth':['manage-oauth'],
  '/connect-central/access':['view-roles'],
+ '/connect-central/access/modules':['view-roles','manage-roles'],
  '/connect-central/access/permissions':['manage-roles'],
  '/connect-central/access/locks':['manage-account-locks'],
  '/connect-central/policies':['manage-session-policies'],

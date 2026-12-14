@@ -1,250 +1,47 @@
-'use client';
-
+"use client";
+import {useState,type ReactNode} from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { amsService } from '@/services/ams.service';
-import { useAppSelector } from '@/store/hooks';
-import type { AssetAlertItem, HandoverAlertItem, LicenseAlertItem } from '@/types/ams.types';
-
-/** "View all →" shown under an alert's title when there is something to look at: it opens the full, filtered list. */
-function ViewAll({ href, label }: { href?: string; label: string }) {
-  if (!href) return null;
-  return <Link href={href} className="mb-2 inline-block text-xs text-blue-700 hover:underline">{label} →</Link>;
-}
-
-function AlertList({ title, count, items, href, linkLabel = 'View all' }: { title: string; count: number; items: AssetAlertItem[]; href?: string; linkLabel?: string }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
-        <Badge variant={count > 0 ? 'default' : 'secondary'} className={count > 0 ? 'bg-amber-100 text-amber-800 hover:bg-amber-100' : ''}>
-          {count}
-        </Badge>
-      </div>
-      {count > 0 && <ViewAll href={href} label={linkLabel} />}
-      {count === 0 ? (
-        <p className="text-sm text-gray-400">None</p>
-      ) : (
-        <ul className="space-y-1">
-          {items.map((item) => (
-            <li key={item.asset_uuid} className="text-sm">
-              <Link href={`/ams/assets/${item.asset_uuid}`} className="text-blue-700 hover:underline">
-                {item.name}
-              </Link>
-              <span className="text-gray-500"> — {item.metric}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function LicenseAlertList({ count, items }: { count: number; items: LicenseAlertItem[] }) {
-  return (
-    <div data-testid="license-expiring-alert">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-semibold text-gray-700">Licences Expiring (30 days)</h3>
-        <Badge variant={count > 0 ? 'default' : 'secondary'} className={count > 0 ? 'bg-amber-100 text-amber-800 hover:bg-amber-100' : ''}>{count}</Badge>
-      </div>
-      {count > 0 && <ViewAll href="/ams/licenses" label="View licences" />}
-      {count === 0 ? (
-        <p className="text-sm text-gray-400">None</p>
-      ) : (
-        <ul className="space-y-1">
-          {items.map((item) => (
-            <li key={item.license_uuid} className="text-sm">
-              <Link href={`/ams/licenses/${item.license_uuid}`} className="text-blue-700 hover:underline">{item.name}</Link>
-              <span className="text-gray-500"> — {item.metric}</span>
-            </li>
-          ))}
-          {count > items.length && <li className="text-xs text-gray-400">and {count - items.length} more</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function HandoverAlertList({ count, items }: { count: number; items: HandoverAlertItem[] }) {
-  return (
-    <div data-testid="handover-unacknowledged-alert">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-semibold text-gray-700">Handover Notes Unsigned (3+ working days)</h3>
-        <Badge variant={count > 0 ? 'default' : 'secondary'} className={count > 0 ? 'bg-amber-100 text-amber-800 hover:bg-amber-100' : ''}>
-          {count}
-        </Badge>
-      </div>
-      {count > 0 && <ViewAll href="/ams/handover-notes?status=pending" label="View pending notes" />}
-      {count === 0 ? (
-        <p className="text-sm text-gray-400">None</p>
-      ) : (
-        <ul className="space-y-1">
-          {items.map((item) => (
-            <li key={item.note_uuid} className="text-sm">
-              <Link href={`/ams/handover-notes/${item.note_uuid}`} className="text-blue-700 hover:underline">
-                {item.employee_name} ({item.note_type})
-              </Link>
-              <span className="text-gray-500"> — {item.metric}</span>
-            </li>
-          ))}
-          {count > items.length && <li className="text-xs text-gray-400">and {count - items.length} more</li>}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export default function AmsDashboardPage() {
-  const { data: summary, isLoading } = useQuery({
-    queryKey: ['ams', 'dashboard', 'summary'],
-    queryFn: () => amsService.getDashboardSummary(),
-  });
-
-  const { data: alerts, isLoading: alertsLoading } = useQuery({
-    queryKey: ['ams', 'dashboard', 'alerts'],
-    queryFn: () => amsService.getDashboardAlerts(),
-  });
-
-  const { data: activity, isLoading: activityLoading } = useQuery({
-    queryKey: ['ams', 'dashboard', 'activity'],
-    queryFn: () => amsService.getDashboardActivity(),
-  });
-  const permissions = useAppSelector((st) => st.auth.permissions);
-  const quickActions = [
-    { label: 'Register asset', href: '/ams/assets/new', perm: 'ams.asset.manage' },
-    { label: 'Assign asset', href: '/ams/assignments/new', perm: 'ams.assignment.manage' },
-    { label: 'Log maintenance', href: '/ams/maintenance/new', perm: 'ams.maintenance.manage' },
-    { label: 'Add licence', href: '/ams/licenses', perm: 'ams.license.manage' },
-  ].filter((a) => permissions.includes(a.perm));
-  const categories = summary?.by_category ?? [];
-  const maxCategory = Math.max(1, ...categories.map((c) => c.count));
-
-  // Every tile opens the records behind its number (the value tiles open the book-value report).
-  const cards = [
-    { label: 'Total Assets', value: summary?.total_assets ?? 0, color: 'text-gray-900', href: '/ams/assets' },
-    { label: 'Assigned', value: summary?.assigned ?? 0, color: 'text-blue-700', href: '/ams/assets?status=assigned' },
-    { label: 'Available', value: summary?.available ?? 0, color: 'text-green-700', href: '/ams/assets?status=available' },
-    { label: 'In Repair', value: summary?.in_repair ?? 0, color: 'text-amber-700', href: '/ams/assets?status=in_repair' },
-    { label: 'Disposed', value: summary?.disposed ?? 0, color: 'text-gray-500', href: '/ams/assets?status=disposed' },
-    { label: 'Total Value (PKR)', value: (summary?.total_asset_value ?? 0).toLocaleString(), color: 'text-[#1E1B4B]', href: '/ams/reports/depreciation-by-category' },
-    { label: 'Current Book Value (PKR)', value: (summary?.total_book_value ?? 0).toLocaleString(), color: 'text-[#1E1B4B]', href: '/ams/reports/depreciation-by-category' },
-  ];
-
-  const excludedCount = summary?.assets_excluded_from_book_value ?? 0;
-
-  return (
-    <div className="p-3">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Asset Management Dashboard</h1>
-        <Link href="/ams/reports" className="text-sm text-blue-700 hover:underline">Reports &amp; exports →</Link>
-      </div>
-      {quickActions.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-6" data-testid="quick-actions">
-          {quickActions.map((a) => (
-            <Link key={a.href} href={a.href} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-[#1E1B4B] hover:bg-gray-50">{a.label}</Link>
-          ))}
-        </div>
-      )}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-4">
-        {cards.map((c) => (
-          <Link key={c.label} href={c.href} data-testid="stat-tile" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E1B4B]">
-            <Card className="h-full transition-colors hover:border-gray-400">
-              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-gray-500">{c.label}</CardTitle></CardHeader>
-              <CardContent>
-                <p className={`text-2xl font-bold ${c.color}`}>{isLoading ? '—' : c.value}</p>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
-      </div>
-      {!isLoading && excludedCount > 0 && (
-        <p className="text-sm text-gray-500 mt-3">
-          {excludedCount} asset{excludedCount === 1 ? '' : 's'} excluded from book value (incomplete purchase data, invalid depreciation configuration, or a future purchase date).
-        </p>
-      )}
-
-      <Card className="mt-6 border border-gray-100 shadow-sm">
-        <CardHeader className="border-b">
-          <CardTitle className="text-lg font-semibold text-gray-900">Alerts</CardTitle>
-        </CardHeader>
-        <CardContent className="p-6">
-          {alertsLoading ? (
-            <p className="text-sm text-gray-500">Loading...</p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              <AlertList
-                title="Warranty Expiring"
-                count={alerts?.warranty_expiring.count ?? 0}
-                items={alerts?.warranty_expiring.items ?? []}
-                href="/ams/assets?warranty=expiring"
-                linkLabel="View these assets"
-              />
-              <AlertList
-                title="Aging Outliers"
-                count={alerts?.aging_outliers.count ?? 0}
-                items={alerts?.aging_outliers.items ?? []}
-                href="/ams/reports/aging"
-                linkLabel="Open aging report"
-              />
-              <AlertList
-                title="Near End-of-Life"
-                count={alerts?.near_end_of_life.count ?? 0}
-                items={alerts?.near_end_of_life.items ?? []}
-                href="/ams/reports/aging"
-                linkLabel="Open aging report"
-              />
-              <HandoverAlertList
-                count={alerts?.handover_unacknowledged?.count ?? 0}
-                items={alerts?.handover_unacknowledged?.items ?? []}
-              />
-              <div data-testid="overdue-returns-alert">
-                <AlertList title="Overdue Returns" count={alerts?.overdue_returns?.count ?? 0} items={alerts?.overdue_returns?.items ?? []} href="/ams/assignments?tab=overdue" linkLabel="View overdue assignments" />
-              </div>
-              {alerts?.license_expiring && <LicenseAlertList count={alerts.license_expiring.count} items={alerts.license_expiring.items} />}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card className="border border-gray-100 shadow-sm" data-testid="category-breakdown">
-          <CardHeader className="border-b"><CardTitle className="text-lg font-semibold text-gray-900">Assets by Category</CardTitle></CardHeader>
-          <CardContent className="p-6">
-            {isLoading ? <p className="text-sm text-gray-500">Loading...</p> : categories.length === 0 ? <p className="text-sm text-gray-400">No assets registered yet.</p> : (
-              <ul className="space-y-2">
-                {categories.map((c) => (
-                  <li key={c.name} className="text-sm">
-                    <div className="flex justify-between">
-                      {c.uuid
-                        ? <Link href={`/ams/assets?cat=${c.uuid}&onreg=1`} className="text-blue-700 hover:underline" data-testid="category-link">{c.name}</Link>
-                        : <span className="text-gray-700">{c.name}</span>}
-                      <span className="font-medium text-gray-900">{c.count}</span>
-                    </div>
-                    <div className="mt-1 h-2 rounded bg-gray-100"><div className="h-2 rounded bg-[#1E1B4B]" style={{ width: `${(c.count / maxCategory) * 100}%` }} /></div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="border border-gray-100 shadow-sm" data-testid="recent-activity">
-          <CardHeader className="border-b"><CardTitle className="text-lg font-semibold text-gray-900">Recent Activity</CardTitle></CardHeader>
-          <CardContent className="p-6">
-            {activityLoading ? <p className="text-sm text-gray-500">Loading...</p> : !activity || activity.length === 0 ? <p className="text-sm text-gray-400">No activity yet.</p> : (
-              <ul className="space-y-2">
-                {activity.map((a) => (
-                  <li key={a.id} className="text-sm text-gray-700">
-                    {a.label}
-                    <span className="block text-xs text-gray-400">{a.by ? `${a.by} · ` : ''}{a.at ? new Date(a.at).toLocaleString() : ''}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
+import {AmsGraphs} from './graphs';
+import {useQuery} from '@tanstack/react-query';
+import {motion,useReducedMotion} from 'framer-motion';
+import {Package,Users,Boxes,Wrench,Archive,Wallet,RefreshCw,ArrowUpRight,ArrowRight,ShieldAlert,Search,Clock3,Layers} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {Input} from '@/components/ui/input';
+import {AppLoader} from '@/components/ui/app-loader';
+import {ListingTable} from '@/components/shared/listing-ui';
+import {amsService} from '@/services/ams.service';
+import {useAppSelector} from '@/store/hooks';
+import {hasPermission} from '@/lib/access-control';
+import {parseApiError} from '@/lib/api-error';
+const number=(value?:number|null)=>value==null?'—':value.toLocaleString('en-GB',{maximumFractionDigits:2});
+const amount=(value?:number|null)=>value==null?'—':`PKR ${number(value)}`;
+function Panel({title,note,children,testId,action}:{title:string;note:string;children:ReactNode;testId?:string;action?:ReactNode}){return <section data-testid={testId} className="flex min-w-0 flex-col rounded-xl border border-border bg-background p-5 shadow-sm"><header className="mb-5 flex items-start justify-between gap-3"><div><h2 className="text-sm font-semibold text-brand-900">{title}</h2><p className="mt-1.5 text-[11px] leading-5 text-muted-foreground">{note}</p></div>{action}</header>{children}</section>;}
+function ErrorState({error,retry}:{error:unknown;retry:()=>void}){const parsed=parseApiError(error);return <div role="alert" className="space-y-3 rounded-lg border border-destructive/20 p-4"><p className="text-xs text-destructive">{parsed.message}</p><Button variant="outline" size="sm" onClick={retry}>Retry</Button></div>;}
+type Alert={title:string;count?:number;items:{id:string;title:string;metric:string;href:string}[];href:string;link:string;testId?:string};
+function AlertBox({title,count,items,href,link,testId}:Alert){return <div data-testid={testId} className="flex min-w-0 flex-col rounded-lg border border-border bg-muted/[0.15] p-4"><div className="flex items-start justify-between gap-3"><h3 className="text-xs font-semibold leading-5 text-primary">{title}</h3><span className={`rounded-sm px-2 py-1 text-[11px] font-semibold ${count?'bg-brand-500/25 text-primary':'bg-primary/5 text-muted-foreground'}`}>{number(count)}</span></div>{count===undefined?<p className="mt-3 text-xs text-muted-foreground">Unavailable in this response.</p>:count===0?<p className="mt-4 text-xs text-muted-foreground">No items need attention.</p>:<><ul className="mt-3 space-y-3">{items.map(item=><li key={item.id} className="min-w-0"><Link href={item.href} className="block truncate text-xs font-medium text-primary hover:underline" title={item.title}>{item.title}</Link><p className="mt-1 text-[10px] leading-4 text-muted-foreground">{item.metric}</p></li>)}</ul>{count>items.length&&<p className="mt-3 text-[10px] text-muted-foreground">Showing {items.length} of {count} matching items.</p>}<Link href={href} className="mt-auto inline-flex items-center gap-1 pt-4 text-[11px] font-medium text-primary hover:underline">{link}<ArrowRight className="size-3"/></Link></>}</div>;}
+export default function AmsDashboardPage(){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <Dashboard key={`${user}:${company}`} scope={`${user}:${company}`}/>;}
+function Dashboard({scope}:{scope:string}){
+ const reduced=useReducedMotion();const permissions=useAppSelector(s=>s.auth.permissions);const timezone=useAppSelector(s=>s.auth.company?.timezone)||'Asia/Karachi';const [search,setSearch]=useState('');
+ const summary=useQuery({queryKey:['ams','dashboard','summary',scope],queryFn:({signal})=>amsService.getDashboardSummary(signal),retry:false});
+ const alerts=useQuery({queryKey:['ams','dashboard','alerts',scope],queryFn:({signal})=>amsService.getDashboardAlerts(signal),retry:false});
+ const activity=useQuery({queryKey:['ams','dashboard','activity',scope],queryFn:({signal})=>amsService.getDashboardActivity(signal),retry:false});
+ const data=summary.isError?undefined:summary.data;const alertData=alerts.isError?undefined:alerts.data;const categories=data?.by_category??[];const max=Math.max(1,...categories.map(item=>item.count));const busy=summary.isFetching||alerts.isFetching||activity.isFetching;
+ const actions=[{label:'Register asset',href:'/ams/assets?create=1',permission:'ams.asset.manage'},{label:'Assign asset',href:'/ams/assignments?create=1',permission:'ams.assignment.manage'},{label:'Log maintenance',href:'/ams/maintenance?create=1',permission:'ams.maintenance.manage'},{label:'Add licence',href:'/ams/licenses',permission:'ams.license.manage'}].filter(item=>hasPermission(permissions,item.permission));
+ const cards=[{label:'Total Assets',value:data?.total_assets,icon:Package,href:'/ams/assets',note:'All recorded asset statuses',tone:'from-brand-800 to-brand-700'},{label:'Assigned',value:data?.assigned,icon:Users,href:'/ams/assets?status=assigned',note:'In employee custody',tone:'from-brand-700 to-brand-600'},{label:'Available',value:data?.available,icon:Boxes,href:'/ams/assets?status=available',note:'Ready for assignment',tone:'from-brand-500 to-brand-300',light:true},{label:'In Repair',value:data?.in_repair,icon:Wrench,href:'/ams/assets?status=in_repair',note:'Maintenance in progress',tone:'from-brand-400 to-brand-300',light:true},{label:'Disposed',value:data?.disposed,icon:Archive,href:'/ams/assets?status=disposed',note:'Recorded disposals',tone:'from-brand-600 to-brand-700'},{label:'Current Book Value (PKR)',value:data?.total_book_value,icon:Wallet,href:'/ams/reports/depreciation-by-category',note:'Eligible asset carrying value',tone:'from-brand-800 to-brand-600',money:true}];
+ const assetAlert=(key:'warranty_expiring'|'aging_outliers'|'near_end_of_life'|'overdue_returns',title:string,href:string,link:string,testId?:string):Alert=>({title,count:alertData?.[key]?.count,items:(alertData?.[key]?.items??[]).map(item=>({id:item.asset_uuid,title:item.name,metric:item.metric,href:`/ams/assets/${item.asset_uuid}`})),href,link,testId});
+ const alertRows=[assetAlert('warranty_expiring','Warranty expiring · 30 days','/ams/assets?warranty=expiring','View these assets'),assetAlert('aging_outliers','Aging outliers · 90% useful life','/ams/reports/aging','Open aging report'),assetAlert('near_end_of_life','Near end of life · 95% depreciated','/ams/reports/aging','Open aging report'),assetAlert('overdue_returns','Overdue returns','/ams/assignments?tab=overdue','View overdue assignments','overdue-returns-alert'),{title:'Unsigned handovers · 3 working days',count:alertData?.handover_unacknowledged?.count,items:(alertData?.handover_unacknowledged?.items??[]).map(item=>({id:item.note_uuid,title:`${item.employee_name} (${item.note_type})`,metric:item.metric,href:`/ams/handover-notes/${item.note_uuid}`})),href:'/ams/handover-notes?status=pending',link:'View pending notes',testId:'handover-unacknowledged-alert'},...(alertData?.license_expiring?[{title:'Licences expiring · 30 days',count:alertData.license_expiring.count,items:alertData.license_expiring.items.map(item=>({id:item.license_uuid,title:item.name,metric:item.metric,href:`/ams/licenses/${item.license_uuid}`})),href:'/ams/licenses',link:'View licences',testId:'license-expiring-alert'}]:[])];
+ const statusRows=[{label:'Assigned',value:data?.assigned,tone:'bg-brand-800'},{label:'Available',value:data?.available,tone:'bg-brand-500'},{label:'In repair',value:data?.in_repair,tone:'bg-brand-400'},{label:'Disposed',value:data?.disposed,tone:'bg-brand-600'}];const known=statusRows.reduce((sum,row)=>sum+(row.value??0),0);const remaining=data?Math.max(0,data.total_assets-known):null;
+ const entries=(activity.data??[]).filter(row=>`${row.label} ${row.by??''}`.toLowerCase().includes(search.trim().toLowerCase()));
+ function time(value:string|null){if(!value)return '—';const date=new Date(value);return Number.isNaN(date.getTime())?'—':new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:timezone}).format(date);}
+ return <div className="space-y-6 py-2 font-sidebar"><header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight text-brand-900">Asset management</h1><p className="mt-1 text-[13px] text-muted-foreground">Your asset register, employee custody and lifecycle priorities.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" className="h-9 text-xs" disabled={busy} onClick={()=>{void summary.refetch();void alerts.refetch();void activity.refetch();}}><RefreshCw className="size-3.5"/>Refresh</Button><Button asChild className="h-9 text-xs"><Link href="/ams/reports">Reports & exports<ArrowUpRight className="size-3.5"/></Link></Button></div></header>
+ <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">{cards.map((card,i)=><motion.div key={card.label} initial={reduced?false:{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{duration:reduced?0:.22,delay:reduced?0:i*.025}}><Link data-testid="stat-tile" href={card.href} className={`flex h-48 min-w-0 flex-col rounded-xl bg-gradient-to-br ${card.tone} p-5 shadow-md transition-shadow hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${card.light?'text-brand-900':'text-brand-contrast'}`}><div className="mb-4 flex justify-between"><card.icon className="size-5 opacity-85"/><ArrowUpRight className="size-3.5 opacity-50"/></div><p className="truncate text-3xl font-semibold tabular-nums" title={number(card.value)}>{card.money&&card.value!=null?card.value.toLocaleString('en-GB',{notation:'compact',maximumFractionDigits:1}):number(card.value)}</p><h2 className="mt-1 min-h-10 text-[13px] font-medium leading-5">{card.label}</h2><p className="mt-auto text-[10px] leading-4 opacity-75">{card.note}</p></Link></motion.div>)}</div>
+ {summary.isPending&&<AppLoader variant="inline" label="Loading asset overview…"/>}{summary.isError&&<ErrorState error={summary.error} retry={()=>summary.refetch()}/>}
+ {actions.length>0&&<nav data-testid="quick-actions" aria-label="AMS shortcuts" className="flex flex-wrap gap-2">{actions.map(item=><Button key={item.href} variant="outline" asChild className="h-9 text-xs"><Link href={item.href}>{item.label}<ArrowRight className="size-3.5"/></Link></Button>)}</nav>}
+ {data&&<AmsGraphs data={data}/>}
+ <div className="grid gap-5 lg:grid-cols-3"><Panel title="Asset value" note="Purchase value includes all statuses; book value includes eligible valuations." action={<Wallet className="size-4 text-primary/50"/>}><div className="space-y-4"><div><Link data-testid="stat-tile" href="/ams/reports/depreciation-by-category" className="text-xs text-muted-foreground hover:text-primary">Total Value (PKR)</Link><p className="mt-2 text-xl font-semibold text-primary">{amount(data?.total_asset_value)}</p></div><div className="border-t border-border pt-4"><p className="text-xs text-muted-foreground">Carrying value</p><p className="mt-2 text-xl font-semibold text-primary">{amount(data?.total_book_value)}</p></div></div><p className="mt-auto rounded-md bg-primary/5 p-3 text-[11px] leading-5 text-muted-foreground">{data?.total_book_value===null?'Book value is unavailable: all asset valuations were excluded. ':''}{data?`${number(data.assets_excluded_from_book_value)} asset${data.assets_excluded_from_book_value===1?'':'s'} excluded from book value due to incomplete or ineligible depreciation data.`:'Book-value coverage will appear when the summary loads.'}</p></Panel>
+ <Panel title="Assets by category" note="On-register assets only; excludes disposed and lost assets." testId="category-breakdown" action={<Layers className="size-4 text-primary/50"/>}>{summary.isPending?<AppLoader label="Loading categories…"/>:!categories.length?<p className="py-8 text-center text-xs text-muted-foreground">{summary.isError?'Category data is unavailable.':'No assets registered yet.'}</p>:<div className="space-y-4">{categories.map((item,i)=><div key={item.uuid??item.name}><div className="mb-2 flex justify-between gap-3 text-xs">{item.uuid?<Link data-testid="category-link" href={`/ams/assets?cat=${item.uuid}&onreg=1`} className="truncate text-primary hover:underline">{item.name}</Link>:<span>{item.name}</span>}<strong>{number(item.count)}</strong></div><div className="h-1.5 overflow-hidden rounded-full bg-primary/5"><div className={`h-full rounded-full ${i%3===0?'bg-brand-700':i%3===1?'bg-brand-500':'bg-brand-400'}`} style={{width:`${item.count/max*100}%`}}/></div></div>)}</div>}</Panel>
+ <Panel title="Register status" note="Current status counts; other statuses are shown separately." action={<Package className="size-4 text-primary/50"/>}><div className="mb-5 flex h-4 overflow-hidden rounded-full bg-primary/5">{data&&data.total_assets>0&&statusRows.map(row=><div key={row.label} title={`${row.label}: ${number(row.value)}`} className={row.tone} style={{width:`${(row.value??0)/data.total_assets*100}%`}}/>)}</div><div className="space-y-3">{statusRows.map(row=><div key={row.label} className="flex items-center gap-2 text-xs"><span className={`size-2 rounded-full ${row.tone}`}/><span className="text-muted-foreground">{row.label} assets</span><strong className="ml-auto">{number(row.value)}</strong></div>)}{remaining!==null&&remaining>0&&<div className="flex justify-between border-t border-border pt-3 text-xs"><span className="text-muted-foreground">Other statuses</span><strong>{remaining}</strong></div>}</div></Panel></div>
+ <Panel title="Needs attention" note="Current alerts; up to 10 examples per block. Handover working days currently mean weekdays, without holiday adjustment." action={<ShieldAlert className="size-4 text-primary/50"/>}>{alerts.isPending?<AppLoader label="Loading asset alerts…"/>:alerts.isError?<ErrorState error={alerts.error} retry={()=>alerts.refetch()}/>:<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{alertRows.map(row=><AlertBox key={row.title} {...row}/>)}</div>}</Panel>
+ <Panel title="Recent activity" note="Up to 10 recent events, newest first. Search applies only to this returned sample." testId="recent-activity" action={<Clock3 className="size-4 text-primary/50"/>}><div className="relative mb-4 ml-auto w-full sm:w-72"><Search className="absolute left-3 top-2.5 size-3.5 text-muted-foreground"/><Input aria-label="Search asset activity" placeholder="Search recent activity…" className="h-9 rounded-none pl-9 text-xs" value={search} onChange={e=>setSearch(e.target.value)}/></div>{activity.isError?<ErrorState error={activity.error} retry={()=>activity.refetch()}/>:<div className="overflow-hidden border border-border [&>div]:h-80"><ListingTable rows={entries} rowKey={row=>String(row.id)} empty={search?'No activity matches your search.':'No activity yet.'} loading={activity.isPending?<AppLoader label="Loading asset activity…"/>:undefined} columns={[{key:'event',label:'Activity',render:row=><span className="font-medium">{row.label}</span>},{key:'actor',label:'By',render:row=>row.by??'—'},{key:'date',label:'When',render:row=>time(row.at)}]}/></div>}</Panel>
+ </div>;
 }

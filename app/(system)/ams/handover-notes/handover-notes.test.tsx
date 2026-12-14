@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Page from "./page";
 
+vi.mock("@/store/hooks",()=>({useAppSelector:(fn:(s:unknown)=>unknown)=>fn({auth:{user:{id:1},company:{id:1}}})}));
 const svc = vi.hoisted(() => ({ getHandoverNotes: vi.fn() }));
 vi.mock("@/services/ams.service", () => ({ amsService: svc }));
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
@@ -18,6 +19,9 @@ const wrap = () => render(<QueryClientProvider client={new QueryClient({ default
 
 describe("Handover notes list", () => {
   beforeEach(() => {
+    window.history.replaceState({}, "", "/");
+    (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+    Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{};
     vi.clearAllMocks();
     svc.getHandoverNotes.mockResolvedValue({ data: [note(1), note(2, { note_type: "return", is_acknowledged: true })], meta: { total: 2, current_page: 1, last_page: 1, from: 1, to: 2 } });
   });
@@ -44,15 +48,19 @@ describe("Handover notes list", () => {
   it("searches by employee on the server, and filters by status and type, each shown as a removable chip", async () => {
     wrap();
     await screen.findByText("Employee 1");
-    await userEvent.type(screen.getByLabelText("Search notes"), "sara");
-    await waitFor(() => expect(svc.getHandoverNotes).toHaveBeenLastCalledWith(expect.objectContaining({ search: "sara", page: 1 })));
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "pending");
-    await userEvent.selectOptions(screen.getByLabelText("Type"), "return");
-    await waitFor(() => expect(svc.getHandoverNotes).toHaveBeenLastCalledWith(expect.objectContaining({ search: "sara", status: "pending", type: "return" })));
+    await userEvent.type(screen.getByPlaceholderText("Search by employee name or code…"), "sara");
+    await waitFor(() => expect(svc.getHandoverNotes).toHaveBeenLastCalledWith(expect.objectContaining({ search: "sara", page: 1 }), expect.any(AbortSignal)));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Status"}));
+    await userEvent.click(screen.getByRole("option",{name:"Pending signature"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Type"}));
+    await userEvent.click(screen.getByRole("option",{name:"Return"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await waitFor(() => expect(svc.getHandoverNotes).toHaveBeenLastCalledWith(expect.objectContaining({ search: "sara", status: "pending", type: "return" }), expect.any(AbortSignal)));
     const chips = screen.getByTestId("active-filters");
     expect(chips).toHaveTextContent("Status: Pending signature");
     await userEvent.click(within(chips).getByLabelText("Remove filter Status: Pending signature"));
-    await waitFor(() => expect(svc.getHandoverNotes).toHaveBeenLastCalledWith(expect.not.objectContaining({ status: expect.anything() })));
+    await waitFor(() => expect(svc.getHandoverNotes).toHaveBeenLastCalledWith(expect.not.objectContaining({ status: expect.anything() }), expect.any(AbortSignal)));
     await userEvent.click(within(screen.getByTestId("active-filters")).getByRole("button", { name: "Clear all" }));
     expect(screen.queryByTestId("active-filters")).not.toBeInTheDocument();
   });
@@ -72,7 +80,10 @@ describe("Handover notes list", () => {
     svc.getHandoverNotes.mockResolvedValue({ data: [], meta: { total: 0, current_page: 1, last_page: 1 } });
     wrap();
     expect(await screen.findByTestId("notes-empty")).toHaveTextContent("created automatically each time an asset is assigned or returned");
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "acknowledged");
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Status"}));
+    await userEvent.click(screen.getByRole("option",{name:"Acknowledged"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
     await waitFor(() => expect(screen.getByTestId("notes-empty")).toHaveTextContent("No handover notes match"));
   });
 
@@ -86,12 +97,15 @@ describe("Handover notes list", () => {
 
 describe("Handover notes opened from the dashboard", () => {
   it("opens on pending notes for ?status=pending, with the chip shown", async () => {
+    window.history.replaceState({}, "", "/");
+    (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+    Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{};
     vi.clearAllMocks();
     svc.getHandoverNotes.mockResolvedValue({ data: [note(1)], meta: { total: 1, current_page: 1, last_page: 1, from: 1, to: 1 } });
     window.history.replaceState({}, "", "/?status=pending");
     wrap();
     await screen.findByText("Employee 1");
-    expect(svc.getHandoverNotes).toHaveBeenCalledWith(expect.objectContaining({ status: "pending" }));
+    expect(svc.getHandoverNotes).toHaveBeenCalledWith(expect.objectContaining({ status: "pending" }), expect.any(AbortSignal));
     expect(screen.getByTestId("active-filters")).toHaveTextContent("Status: Pending signature");
     window.history.replaceState({}, "", "/");
   });

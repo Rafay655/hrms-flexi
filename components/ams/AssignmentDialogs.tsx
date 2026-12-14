@@ -11,7 +11,7 @@ import { FormDialog } from '@/components/ams/FormDialog';
 import type { ParsedApiError } from '@/lib/api-error';
 
 const today = () => new Date().toISOString().slice(0, 10);
-const GeneralError = ({ text }: { text?: string }) => (text ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800">{text}</p> : null);
+const GeneralError = ({ text }: { text?: string }) => (text ? <p role="alert" className="rounded-sm border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{text}</p> : null);
 const generalOf = (e: ParsedApiError | null) => (e && Object.keys(e.fieldErrors).length === 0 ? e.message : undefined);
 
 // ── Record an asset return ─────────────────────────────────────────────────
@@ -34,7 +34,7 @@ export function ReturnDialog({ assetLabel, saving, error, onSubmit, onClose }: {
     onSubmit({ condition_at_return: f.condition, ...(f.date ? { returned_date: f.date } : {}) });
   };
   return (
-    <FormDialog open title="Record Asset Return" description={assetLabel} dirty={dirty} saving={saving} submitLabel="Confirm Return" savingLabel="Saving…" onSubmit={submit} onClose={onClose}>
+    <FormDialog open title="Record Asset Return" description={assetLabel} dirty={dirty} saving={saving} submitLabel="Confirm Return" savingLabel="Saving…" onSubmit={submit} onClose={onClose} className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground">
       <RequiredLegend />
       <GeneralError text={generalOf(error)} />
       <Field label="Condition at return" id="ret-condition" required manual error={serverCondition}
@@ -74,7 +74,7 @@ export function ApplyBundleDialog({ employees, bundles, employeesLoading, saving
   };
   return (
     <FormDialog open title="Apply Bundle" description="Provision a new hire's equipment kit. You will confirm each item on the next screen."
-      dirty={dirty} saving={saving} submitLabel="Apply" savingLabel="Applying…" onSubmit={submit} onClose={onClose}>
+      dirty={dirty} saving={saving} submitLabel="Apply" savingLabel="Applying…" onSubmit={submit} onClose={onClose} className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground">
       <RequiredLegend />
       <GeneralError text={generalOf(error)} />
       <Field label="Employee" id="ab-employee" required error={(submitted ? problems.employee : undefined) ?? serverEmployee}>
@@ -124,7 +124,7 @@ export function BulkAssignDialog({ count, unavailableTags, employees, employeesL
   return (
     <FormDialog open title={`Assign ${count} asset${count === 1 ? '' : 's'} to one employee`}
       description="All assets are assigned together, with one handover note for signature. If any cannot be assigned, none are."
-      dirty={dirty} saving={saving} submitLabel="Assign all" savingLabel="Assigning…" onSubmit={submit} onClose={onClose}>
+      dirty={dirty} saving={saving} submitLabel="Assign all" savingLabel="Assigning…" onSubmit={submit} onClose={onClose} wide className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground">
       <RequiredLegend />
       {blocked && (
         <p className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" role="alert" data-testid="bulk-unavailable-warning">
@@ -137,7 +137,7 @@ export function BulkAssignDialog({ count, unavailableTags, employees, employeesL
           placeholder={employeesLoading ? 'Loading employees…' : 'Select an employee'} searchPlaceholder="Search by name or employee code…" emptyText="No employee matches."
           allowAll={false} icon={Users} widthClass="w-full" disabled={employeesLoading} isLoading={employeesLoading} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Assigned date" id="bulk-date" required error={(submitted ? problems.date : undefined) ?? server('assigned_date')}>
           <Input type="date" value={f.date} onChange={(e) => edit({ date: e.target.value }, 'assigned_date')} />
         </Field>

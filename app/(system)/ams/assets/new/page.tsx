@@ -1,7 +1,2 @@
-'use client';
-
-import { AssetForm } from '@/components/ams/AssetForm';
-
-export default function AddAssetPage() {
-  return <AssetForm mode="create" />;
-}
+import {redirect} from "next/navigation";
+export default function Page(){redirect("/ams/assets?create=1");return null;}

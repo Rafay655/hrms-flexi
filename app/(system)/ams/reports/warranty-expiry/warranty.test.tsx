@@ -22,6 +22,7 @@ describe("Warranty tracker days-ahead filter (R-B9)", () => {
     expect(await screen.findByText("Dell")).toBeInTheDocument();
     expect(svc.getWarrantyExpiryReport).toHaveBeenLastCalledWith(undefined, undefined);
 
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
     await userEvent.selectOptions(screen.getByLabelText("Expiring within"), "60");
     await waitFor(() => expect(svc.getWarrantyExpiryReport).toHaveBeenLastCalledWith(undefined, 60));
     expect(screen.getByText(/expiring in the next 60 days/)).toBeInTheDocument();
@@ -33,6 +34,7 @@ describe("Warranty tracker days-ahead filter (R-B9)", () => {
   it("says nothing expires in the window instead of claiming no warranties exist", async () => {
     svc.getWarrantyExpiryReport.mockResolvedValue({ rows: [], excluded_count: 0 });
     wrap();
+    await userEvent.click(await screen.findByRole("button",{name:"Filter"}));
     await userEvent.selectOptions(await screen.findByLabelText("Expiring within"), "30");
     expect(await screen.findByText("No warranties expire in the next 30 days.")).toBeInTheDocument();
   });

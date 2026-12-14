@@ -74,7 +74,7 @@ export function BundleDialog({ initial, assetTypes, designations, typesLoading, 
   return (
     <FormDialog open wide title={initial ? 'Edit Bundle' : 'Add Bundle'}
       description={initial ? 'Update the bundle details and its item list.' : 'Create a new onboarding asset bundle template.'}
-      dirty={dirty} saving={saving} submitLabel={initial ? 'Save' : 'Create'} savingLabel={initial ? 'Saving…' : 'Creating…'} onSubmit={submit} onClose={onClose}>
+      dirty={dirty} saving={saving} submitLabel={initial ? 'Save' : 'Create'} savingLabel={initial ? 'Saving…' : 'Creating…'} onSubmit={submit} onClose={onClose} className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none [&_select]:rounded-none [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground">
       <RequiredLegend />
       <GeneralError text={general} />
       <Field label="Name" id="bd-name" required error={(submitted ? nameProblem : undefined) ?? serverFor('name')}>

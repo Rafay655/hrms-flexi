@@ -68,6 +68,7 @@ describe("Licence detail (R-B11)", () => {
     expect(svc.updateLicense.mock.calls[0][1]).not.toHaveProperty("license_key");
     expect(svc.updateLicense.mock.calls[0][1]).toMatchObject({ license_type: "subscription", is_active: true });
 
+    await userEvent.click(await screen.findByRole("button", { name: "Done" }));
     await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
     await userEvent.type(screen.getByLabelText(/New licence key/), "NEW-KEY-1");
     await userEvent.click(screen.getByRole("switch", { name: "Active" }));

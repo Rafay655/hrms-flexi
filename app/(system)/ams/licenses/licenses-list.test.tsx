@@ -33,7 +33,7 @@ describe("Licences list controls", () => {
     expect(screen.getAllByTestId("serial-no").map((c) => c.textContent)).toEqual(["1", "2"]);
     expect(screen.getByText("22 Jun 2027")).toBeInTheDocument();
     expect(screen.getByText("Perpetual")).toBeInTheDocument();
-    expect(screen.getByText(/Showing 1–2 of 2/)).toBeInTheDocument();
+    expect(screen.getByText(/1–2 of 2/)).toBeInTheDocument();
   });
 
   it("continues numbering across pages and changes page size from page 1", async () => {
@@ -41,21 +41,22 @@ describe("Licences list controls", () => {
     wrap();
     await screen.findByText("Licence 16");
     expect(screen.getByTestId("serial-no")).toHaveTextContent("16");
-    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "25");
-    await waitFor(() => expect(svc.getLicenses).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 25, page: 1 })));
+    await userEvent.click(screen.getByRole("combobox",{name:"Results per page"}));
+    await userEvent.click(screen.getByRole("option",{name:"50"}));
+    await waitFor(() => expect(svc.getLicenses).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 }), expect.any(AbortSignal)));
   });
 
   it("searches on the server after a pause in typing and shows the search as a removable chip", async () => {
     wrap();
     await screen.findByText("Licence 1");
     svc.getLicenses.mockClear();
-    await userEvent.type(screen.getByLabelText("Search licenses"), "figma");
-    expect(svc.getLicenses).not.toHaveBeenCalledWith(expect.objectContaining({ search: "f" }));
-    await waitFor(() => expect(svc.getLicenses).toHaveBeenLastCalledWith(expect.objectContaining({ search: "figma", page: 1 })));
+    await userEvent.type(screen.getByPlaceholderText("Search by name or publisher…"), "figma");
+    expect(svc.getLicenses).not.toHaveBeenCalledWith(expect.objectContaining({ search: "f" }), expect.any(AbortSignal));
+    await waitFor(() => expect(svc.getLicenses).toHaveBeenLastCalledWith(expect.objectContaining({ search: "figma", page: 1 }), expect.any(AbortSignal)));
     const chips = await screen.findByTestId("active-filters");
     expect(chips).toHaveTextContent("Search: “figma”");
     await userEvent.click(within(chips).getByRole("button", { name: "Clear all" }));
-    await waitFor(() => expect(svc.getLicenses).toHaveBeenLastCalledWith(expect.not.objectContaining({ search: expect.anything() })));
+    await waitFor(() => expect(svc.getLicenses).toHaveBeenLastCalledWith(expect.not.objectContaining({ search: expect.anything() }), expect.any(AbortSignal)));
     expect(screen.queryByTestId("active-filters")).not.toBeInTheDocument();
   });
 

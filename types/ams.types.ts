@@ -179,7 +179,7 @@ export interface AmsDashboardSummary {
   in_repair: number;
   disposed: number;
   total_asset_value: number;
-  total_book_value: number;
+  total_book_value: number | null;
   assets_excluded_from_book_value: number;
   /** R-B5: live assets per category, largest first. Optional for older API responses. */
   by_category?: { uuid?: string; name: string; count: number }[];

@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { Download } from 'lucide-react';
-import { toast } from 'sonner';
+import { Modal } from '@/app/(system)/connect-central/access/permissions/permission-dialog';
 import { Button } from '@/components/ui/button';
-import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
+import { AppLoader } from '@/components/ui/app-loader';
 import { amsService } from '@/services/ams.service';
 
 /**
@@ -14,7 +14,7 @@ import { amsService } from '@/services/ams.service';
 export function ReportBodyState({ colSpan, isLoading, isError, isEmpty, emptyText, onRetry }: {
   colSpan: number; isLoading: boolean; isError: boolean; isEmpty: boolean; emptyText: string; onRetry: () => void;
 }) {
-  if (isLoading) return <tr><td colSpan={colSpan} className="p-0" data-testid="report-loading"><LoadingSkeleton rows={6} /></td></tr>;
+  if (isLoading) return <tr><td colSpan={colSpan} className="p-8" data-testid="report-loading"><AppLoader label="Loading report…"/></td></tr>;
   if (isError) {
     return (
       <tr><td colSpan={colSpan} className="py-10 text-center text-sm text-red-700" role="alert" data-testid="report-error">
@@ -30,15 +30,15 @@ export function ReportBodyState({ colSpan, isLoading, isError, isEmpty, emptyTex
 export function CsvDownloadButton({ slug, categoryId, daysAhead }: {
   slug: 'utilization' | 'aging' | 'warranty-expiry' | 'depreciation-by-category'; categoryId?: string; daysAhead?: number;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);const [error,setError]=useState('');
   const run = async () => {
     if (busy) return;
     setBusy(true);
-    try { await amsService.downloadReportCsv(slug, categoryId, daysAhead); } catch { toast.error('Could not download the CSV. Please try again.'); } finally { setBusy(false); }
+    try { await amsService.downloadReportCsv(slug, categoryId, daysAhead); } catch { setError('Could not download the CSV. Please try again.'); } finally { setBusy(false); }
   };
   return (
-    <Button variant="outline" className="gap-2" disabled={busy} onClick={run}>
+    <><Button variant="outline" className="h-8 gap-2 rounded-none border-border shadow-none" disabled={busy} onClick={run}>
       <Download className="h-4 w-4" aria-hidden="true" /> {busy ? 'Preparing…' : 'Download CSV'}
-    </Button>
+    </Button>{error&&<Modal title="Export failed" description={error} onClose={()=>setError('')} footer={<Button onClick={()=>setError('')}>Done</Button>}><p className="bg-destructive/5 p-4 text-sm text-destructive">Please retry the export. Your report filters are unchanged.</p></Modal>}</>
   );
 }

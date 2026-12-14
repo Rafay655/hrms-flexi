@@ -1,449 +1,50 @@
-'use client';
+"use client";
+import {useEffect,useRef,useState} from 'react';
+import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
+import {Plus,RefreshCw,SlidersHorizontal,ChevronDown,Eye,Pencil,Trash2,ArrowUpDown,CheckCircle2} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
+import SearchableSelect from '@/components/ui/searchable-select';
+import {AppLoader} from '@/components/ui/app-loader';
+import {ListingPage,ListingToolbar,ListingTable,ListingPagination,ListingActions,listingButton} from '@/components/shared/listing-ui';
+import {VendorDialog,type VendorValues} from '@/components/ams/VendorDialog';
+import {FilterChips} from '@/components/ams/FilterChips';
+import {Modal} from '../../connect-central/access/permissions/permission-dialog';
+import {useAppSelector} from '@/store/hooks';
+import {useAmsCan} from '@/lib/ams-permissions';
+import {urlNumber,urlText,useUrlSync} from '@/lib/ams-url';
+import {initialSort,nextSort} from '@/lib/ams-sort';
+import {parseApiError,type ParsedApiError} from '@/lib/api-error';
+import {amsService} from '@/services/ams.service';
+import type {AmsVendor} from '@/types/ams.types';
 
-import React, { useState, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import {
-  Plus,
-  Pencil,
-  Trash2,
-  MoreVertical,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
-import { FilterChips, type FilterChip } from '@/components/ams/FilterChips';
-import { VendorDialog, type VendorValues } from '@/components/ams/VendorDialog';
-import { parseApiError, type ParsedApiError } from '@/lib/api-error';
-import { SortHeader } from '@/components/ams/SortHeader';
-import type { SortState } from '@/lib/ams-sort';
-import { useAmsCan } from '@/lib/ams-permissions';
-import { urlNumber, urlText, useUrlSync } from '@/lib/ams-url';
-import { initialSort } from '@/lib/ams-sort';
-import { amsService } from '@/services/ams.service';
-import type { AmsVendor, PageMeta } from '@/types/ams.types';
-
-// ── Response type for vendors endpoint ─────────────────
-interface VendorsResponse {
-  data: AmsVendor[];
-  meta: PageMeta;
-}
-
-// ── Debounce hook ─────────────────────────────────────
-function useDebounced<T>(value: T, delay = 400) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
-}
-
-// ── Helpers ────────────────────────────────────────────
-const getStatusBadge = (isActive: boolean) => {
-  if (isActive) {
-    return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Active</Badge>;
-  }
-  return <Badge variant="secondary">Inactive</Badge>;
-};
-
-// ── Main Component ────────────────────────────────────
-export default function AmsVendorsPage() {
-  const queryClient = useQueryClient();
-  const can = useAmsCan();
-
-  // ── Query params ────────────────────────────────────
-  const [page, setPage] = useState(() => urlNumber('page', 1));
-  const [perPage, setPerPage] = useState(() => urlNumber('per', 10, [10, 15, 25, 50, 100]));
-  const [search, setSearch] = useState(() => urlText('q'));
-  const [sort, setSort] = useState<SortState>(() => initialSort(['name', 'contact']));
-  const debouncedSearch = useDebounced(search, 400);
-  useUrlSync({ q: debouncedSearch, sort, page, per: perPage }, { q: '', sort: '', page: 1, per: 10 });
-
-  // ── Fetch data ──────────────────────────────────────
-  const { data, isLoading, isFetching, isError, refetch } = useQuery<VendorsResponse>({
-    queryKey: ['ams', 'vendors', { page, perPage, search: debouncedSearch, sort }],
-    queryFn: async () => {
-      const response = await amsService.getVendors({
-        page,
-        per_page: perPage,
-        search: debouncedSearch || undefined,
-        sort: sort || undefined,
-      });
-      return response as VendorsResponse;
-    },
-  });
-
-  const vendors = data?.data ?? [];
-  const meta = data?.meta;
-  const totalEntries = meta?.total ?? 0;
-  const totalPages = meta?.last_page ?? 1;
-  const currentPage = meta?.current_page ?? 1;
-
-  // ── Mutations ───────────────────────────────────────
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['ams', 'vendors'] });
-
-  // One dialog serves create and edit. A server complaint stays in the open dialog, under its field, with everything typed kept.
-  const [dialog, setDialog] = useState<{ vendor?: AmsVendor } | null>(null);
-  const [dialogError, setDialogError] = useState<ParsedApiError | null>(null);
-  const closeDialog = () => { setDialog(null); setDialogError(null); };
-
-  const createMutation = useMutation({
-    mutationFn: (payload: VendorValues) => amsService.createVendor(payload),
-    onSuccess: () => { toast.success('Vendor created.'); invalidate(); closeDialog(); },
-    onError: (e: unknown) => setDialogError(parseApiError(e)),
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: ({ uuid, payload }: { uuid: string; payload: VendorValues }) =>
-      amsService.updateVendor(uuid, payload),
-    onSuccess: () => { toast.success('Vendor updated.'); invalidate(); closeDialog(); },
-    onError: (e: unknown) => setDialogError(parseApiError(e)),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (uuid: string) => amsService.deleteVendor(uuid),
-    onSuccess: () => { toast.success('Vendor deleted.'); invalidate(); setDeleteItem(null); },
-    onError: () => toast.error('Could not delete vendor.'),
-  });
-
-  // ── Modal state ─────────────────────────────────────
-  const [deleteItem, setDeleteItem] = useState<AmsVendor | null>(null);
-  const openCreate = () => { setDialogError(null); setDialog({}); };
-  const openEdit = (vendor: AmsVendor) => { setDialogError(null); setDialog({ vendor }); };
-
-  const chips: FilterChip[] = [
-    ...(debouncedSearch ? [{ key: 'q', label: `Search: “${debouncedSearch}”`, clear: () => setSearch('') }] : []),
-  ];
-  const clearAllFilters = () => { setSearch(''); setPage(1); };
-
-  const showingFrom = totalEntries > 0 ? (currentPage - 1) * perPage + 1 : 0;
-  const showingTo = totalEntries > 0 ? Math.min(currentPage * perPage, totalEntries) : 0;
-
-  return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
-        <CardHeader className="border-b">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-2xl font-bold text-gray-900">
-                Vendors
-              </CardTitle>
-              <p className="text-sm text-gray-500 mt-1">
-                {totalEntries.toLocaleString()} vendors • Asset suppliers and service providers
-              </p>
-              {!can.manageCategories && <p className="text-xs text-gray-500 mt-1" data-testid="read-only-note">You can view vendors but not change them.</p>}
-            </div>
-            {can.manageCategories && (
-              <Button
-                className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2"
-                onClick={openCreate}
-                disabled={createMutation.isPending}
-              >
-                <Plus className="h-4 w-4" /> New Vendor
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          {/* Filters */}
-          <div className="flex flex-col md:flex-row gap-4 mb-6">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-              <Input
-                placeholder="Search by name, contact person or NTN..."
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                className="pl-10 border-gray-300 focus:border-[#1E1B4B] focus:ring-[#1E1B4B]"
-              />
-            </div>
-            <div className="flex items-center gap-2 ml-auto">
-              <span className="text-sm text-gray-600">Show</span>
-              <Select
-                value={perPage.toString()}
-                onValueChange={(value) => {
-                  setPerPage(Number(value));
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-20 border-gray-300">
-                  <SelectValue placeholder="10" />
-                </SelectTrigger>
-                <SelectContent>
-                  {[10, 25, 50, 100].map((size) => (
-                    <SelectItem key={size} value={size.toString()}>
-                      {size}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <span className="text-sm text-gray-600">entries</span>
-            </div>
-          </div>
-
-          <FilterChips chips={chips} onClearAll={clearAllFilters} onChange={() => setPage(1)} />
-
-          {/* Stats Bar */}
-          <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="text-sm">
-                <span className="text-gray-600">Showing</span>
-                <span className="font-semibold mx-1 text-gray-900">
-                  {showingFrom.toLocaleString()}
-                </span>
-                <span className="text-gray-600">to</span>
-                <span className="font-semibold mx-1 text-gray-900">
-                  {showingTo.toLocaleString()}
-                </span>
-                <span className="text-gray-600">of</span>
-                <span className="font-semibold mx-1 text-gray-900">
-                  {totalEntries.toLocaleString()}
-                </span>
-                <span className="text-gray-600">entries</span>
-              </div>
-              {(isLoading || isFetching) && (
-                <Badge variant="outline" className="gap-1 border-blue-200 bg-blue-50">
-                  <div className="h-3 w-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                  Loading...
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          {/* Table */}
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
-                  <tr>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider w-12">SR. NO.</th>
-                    <SortHeader label="Name" sortKey="name" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
-                    <SortHeader label="Contact person" sortKey="contact" sort={sort} onSort={(s) => { setSort(s); setPage(1); }} />
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">PHONE</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">EMAIL</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">TYPE</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">STATUS</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-100">
-                  {isLoading ? (
-                    <tr><td colSpan={8} className="p-0" data-testid="vendors-loading"><LoadingSkeleton rows={6} /></td></tr>
-                  ) : isError ? (
-                    <tr><td colSpan={8} className="py-10 text-center text-sm text-red-700" role="alert">
-                      Could not load vendors. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
-                    </td></tr>
-                  ) : vendors.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-10 text-center text-sm text-gray-600" data-testid="vendors-empty">
-                        {chips.length > 0
-                          ? <>No vendors match. <button type="button" className="text-blue-700 underline" onClick={clearAllFilters}>Clear all filters</button></>
-                          : <>No vendors yet. Vendors are the suppliers and service providers you buy assets from or send them to for repair. {can.manageCategories && <button type="button" className="text-blue-700 underline" onClick={openCreate}>Add the first vendor</button>}</>}
-                      </td>
-                    </tr>
-                  ) : (
-                    vendors.map((vendor, index) => {
-                      const sr = (currentPage - 1) * perPage + index + 1;
-                      return (
-                        <tr key={vendor.uuid} className="hover:bg-gray-50 transition-colors group">
-                          <td className="py-4 px-6 text-sm text-gray-500">{sr}</td>
-                          <td className="py-4 px-6 text-sm font-medium text-gray-900">
-                            {vendor.name}
-                          </td>
-                          <td className="py-4 px-6 text-sm text-gray-700">
-                            {vendor.contact_person || '—'}
-                          </td>
-                          <td className="py-4 px-6 text-sm text-gray-700">
-                            {vendor.phone || '—'}
-                          </td>
-                          <td className="py-4 px-6 text-sm text-gray-700">
-                            {vendor.email || '—'}
-                          </td>
-                          <td className="py-4 px-6 text-sm text-gray-700">
-                            {vendor.vendor_type || '—'}
-                          </td>
-                          <td className="py-4 px-6 text-sm">{getStatusBadge(vendor.is_active)}</td>
-                          <td className="py-4 px-6 text-right">
-                            {can.manageCategories && (
-<DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${vendor.name}`}>
-                                  <MoreVertical className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => openEdit(vendor)}>
-                                  <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => setDeleteItem(vendor)}
-                                  className="text-red-600"
-                                >
-                                  <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination */}
-            {!isLoading && vendors.length > 0 && (
-              <div className="border-t border-gray-200 bg-gray-50 px-6 py-4">
-                <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="text-sm text-gray-600">
-                    Page <span className="font-semibold text-gray-900">{currentPage}</span> of{' '}
-                    <span className="font-semibold text-gray-900">{totalPages}</span>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(1)}
-                      disabled={currentPage === 1}
-                      className="border-gray-300"
-                    >
-                      <ChevronsLeft className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(Math.max(1, currentPage - 1))}
-                      disabled={currentPage === 1}
-                      className="border-gray-300"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-
-                    <div className="flex items-center space-x-1 mx-2">
-                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                        let pageNum;
-                        if (totalPages <= 5) pageNum = i + 1;
-                        else if (currentPage <= 3) pageNum = i + 1;
-                        else if (currentPage >= totalPages - 2) pageNum = totalPages - 4 + i;
-                        else pageNum = currentPage - 2 + i;
-
-                        return (
-                          <Button
-                            key={pageNum}
-                            variant={currentPage === pageNum ? 'default' : 'outline'}
-                            size="sm"
-                            onClick={() => setPage(pageNum)}
-                            className={
-                              currentPage === pageNum
-                                ? 'bg-[#1E1B4B] hover:bg-[#2A2675] border-[#1E1B4B]'
-                                : 'border-gray-300 hover:bg-gray-100'
-                            }
-                          >
-                            {pageNum}
-                          </Button>
-                        );
-                      })}
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
-                      disabled={currentPage === totalPages}
-                      className="border-gray-300"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(totalPages)}
-                      disabled={currentPage === totalPages}
-                      className="border-gray-300"
-                    >
-                      <ChevronsRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="text-sm text-gray-600">
-                    <span className="font-semibold text-gray-900">{showingFrom.toLocaleString()}</span>
-                    {' - '}
-                    <span className="font-semibold text-gray-900">{showingTo.toLocaleString()}</span>
-                    {' of '}
-                    <span className="font-semibold text-gray-900">{totalEntries.toLocaleString()}</span>
-                    {' entries'}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {dialog && (
-        <VendorDialog
-          key={dialog.vendor?.uuid ?? "new"}
-          vendor={dialog.vendor}
-          saving={createMutation.isPending || updateMutation.isPending}
-          error={dialogError}
-          onClose={closeDialog}
-          onSubmit={(values) => (dialog.vendor ? updateMutation.mutate({ uuid: dialog.vendor.uuid, payload: values }) : createMutation.mutate(values))}
-        />
-      )}
-
-      {/* ── Delete Confirmation ──────────────────────────── */}
-      <AlertDialog open={deleteItem !== null} onOpenChange={(open) => !open && setDeleteItem(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Vendor?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteItem?.name} will be permanently removed. Assets already linked to this vendor keep their historical reference.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deleteItem && deleteMutation.mutate(deleteItem.uuid)}
-              className="bg-red-600 hover:bg-red-700"
-            >
-              {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
-  );
+export default function Page(){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <Vendors key={`${user}:${company}`} scope={`${user}:${company}`}/>;}
+function Vendors({scope}:{scope:string}){
+ const can=useAmsCan();const client=useQueryClient();const [search,setSearch]=useState(()=>urlText('q'));const [debounced,setDebounced]=useState(search);const [page,setPage]=useState(()=>urlNumber('page',1));const [size,setSize]=useState(()=>urlNumber('per',10,[10,15,20,25,30,50,100]));const [sort,setSort]=useState(()=>initialSort(['name','contact']));const [filter,setFilter]=useState(false);const [dialog,setDialog]=useState<{vendor?:AmsVendor}|null>(null);const [dialogError,setDialogError]=useState<ParsedApiError|null>(null);const [view,setView]=useState<AmsVendor|null>(null);const [target,setTarget]=useState<AmsVendor|null>(null);const [deleteError,setDeleteError]=useState('');const [success,setSuccess]=useState('');const writeLock=useRef(false);
+ useEffect(()=>{const timer=setTimeout(()=>setDebounced(search.trim()),400);return()=>clearTimeout(timer);},[search]);
+ useUrlSync({q:debounced,sort,page,per:size},{q:'',sort:'',page:1,per:10});
+ const params={page,per_page:size,search:debounced||undefined,sort:sort||undefined};
+ const query=useQuery({queryKey:['ams','vendors',scope,params],queryFn:({signal})=>amsService.getVendors(params,signal),retry:false});const rows=query.data?.data??[];const meta=query.data?.meta;
+ const refresh=()=>{void client.invalidateQueries({queryKey:['ams','vendors']});void client.invalidateQueries({queryKey:['ams','dashboard']});};
+ const save=useMutation({mutationFn:async(values:VendorValues)=>dialog?.vendor?amsService.updateVendor(dialog.vendor.uuid,values):amsService.createVendor(values),onSuccess:()=>{setSuccess(dialog?.vendor?'Vendor updated successfully.':'Vendor created successfully.');setDialog(null);setDialogError(null);refresh();},onError:error=>setDialogError(parseApiError(error)),onSettled:()=>{writeLock.current=false;}});
+ const remove=useMutation({mutationFn:(uuid:string)=>amsService.deleteVendor(uuid),onSuccess:()=>{setTarget(null);setDeleteError('');setSuccess('Vendor deleted successfully.');setPage(1);refresh();},onError:error=>setDeleteError(parseApiError(error).message),onSettled:()=>{writeLock.current=false;}});
+ function open(vendor?:AmsVendor){setDialogError(null);setDialog({vendor});}function clear(){setSearch('');setPage(1);}
+ const chips=debounced?[{key:'q',label:`Search: “${debounced}”`,clear:()=>setSearch('')}]:[];
+ function heading(label:string,key:string){return <button aria-label={`Sort by ${label}`} className="inline-flex items-center gap-2 font-semibold text-muted-foreground hover:text-primary" onClick={()=>{setSort(nextSort(sort,key));setPage(1);}}>{label}<ArrowUpDown className="size-3"/></button>;}
+ return <ListingPage title="Vendors" search={search} onSearch={value=>{setSearch(value);setPage(1);}} searchPlaceholder="Search by name, contact person or NTN…"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[13px] text-muted-foreground">Manage your asset suppliers and service providers.</p>{!can.manageCategories&&<p data-testid="read-only-note" className="mt-1 text-xs text-muted-foreground">You can view vendors but not change them.</p>}</div>{can.manageCategories&&<Button className={listingButton} onClick={()=>open()}><Plus className="size-3.5"/>New Vendor</Button>}</div><FilterChips chips={chips} onClearAll={clear} onChange={()=>setPage(1)}/><div className="overflow-hidden border border-border bg-background"><ListingToolbar filters={<><Popover open={filter} onOpenChange={setFilter}><PopoverTrigger asChild><Button variant="outline" className={`${listingButton} border-accent bg-accent text-accent-foreground`}><SlidersHorizontal className="size-3.5"/>Filter<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-80 space-y-4 rounded-none p-4 font-sidebar"><h2 className="text-sm font-semibold">Filter vendors</h2><label className="block text-xs font-medium">Sort order</label><SearchableSelect widthClass="w-full" value={sort} allValue="" allLabel="Default order" options={[{value:'name',label:'Name: A to Z'},{value:'-name',label:'Name: Z to A'},{value:'contact',label:'Contact: A to Z'},{value:'-contact',label:'Contact: Z to A'}]} onChange={value=>{setSort(value);setPage(1);}}/><Button variant="outline" className={listingButton} onClick={()=>{clear();setSort('');}}>Clear search and sorting</Button></PopoverContent></Popover><Button variant="ghost" size="icon" aria-label="Refresh vendors" disabled={query.isFetching} onClick={()=>query.refetch()} className="size-8"><RefreshCw className="size-3.5"/></Button>{query.isFetching&&!query.isPending&&<AppLoader variant="inline" label="Updating…"/>}</>} actions={<span className="text-xs text-muted-foreground">{meta?.total??'—'} vendors</span>}/>{query.isError?<div role="alert" className="space-y-3 p-6"><p className="text-sm font-medium text-destructive">Could not load vendors.</p><p className="text-xs text-muted-foreground">{parseApiError(query.error).message}</p><Button variant="outline" onClick={()=>query.refetch()}>Try again</Button></div>:<ListingTable rows={rows} rowKey={row=>row.uuid} loading={query.isPending?<AppLoader label="Loading vendors…"/>:undefined} empty={<div data-testid="vendors-empty"><p className="font-medium text-foreground">{search?'No vendors match.':'No vendors yet.'}</p><p className="mt-2">{search?'Try another search or clear your filters.':'Vendors are the suppliers and service providers associated with your assets.'}</p>{can.manageCategories&&!search&&<Button variant="outline" className="mt-4" onClick={()=>open()}>Add the first vendor</Button>}</div>} columns={[
+ {key:'sr',label:'Sr.',className:'w-14',render:(_,i)=>((meta?.current_page??page)-1)*(meta?.per_page??size)+i+1},
+ {key:'name',label:heading('Name','name'),render:row=><span className="font-medium">{row.name}</span>},
+ {key:'contact',label:heading('Contact person','contact'),render:row=>row.contact_person||'—'},
+ {key:'email',label:'Email',render:row=>row.email||'—'},
+ {key:'phone',label:'Phone',render:row=>row.phone||'—'},
+ {key:'type',label:'Vendor type',render:row=>row.vendor_type||'—'},
+ {key:'ntn',label:'NTN',render:row=>row.ntn_number||'—'},
+ {key:'status',label:'Status',render:row=><span className={`inline-block whitespace-nowrap border px-2 py-1 text-xs ${row.is_active?'border-primary/15 bg-primary/5 text-primary':'border-border bg-muted/30 text-muted-foreground'}`}>{row.is_active?'Active':'Inactive'}</span>},
+ {key:'actions',label:'Actions',className:'w-20',render:row=><ListingActions label={row.name} actions={[{label:'View details',icon:<Eye className="size-3.5"/>,onSelect:()=>setView(row)},...(can.manageCategories?[{label:'Edit',icon:<Pencil className="size-3.5"/>,onSelect:()=>open(row)},{label:'Delete',icon:<Trash2 className="size-3.5"/>,onSelect:()=>{setDeleteError('');setTarget(row);}}]:[])]}/>}
+ ]}/>}<ListingPagination page={meta?.current_page??page} pages={Math.max(1,meta?.last_page??1)} total={meta?.total} count={rows.length} size={meta?.per_page??size} onPage={setPage} onSize={value=>{setSize(value);setPage(1);}} disabled={query.isFetching||query.isError}/></div>
+ {dialog&&<VendorDialog key={dialog.vendor?.uuid??'new'} vendor={dialog.vendor} saving={save.isPending} error={dialogError} onClose={()=>{if(!save.isPending){setDialog(null);setDialogError(null);}}} onSubmit={values=>{if(writeLock.current||!can.manageCategories)return;writeLock.current=true;setDialogError(null);save.mutate(values);}}/>}
+ {view&&<Modal title={view.name} description="Supplier contact and registration details." onClose={()=>setView(null)} footer={<><Button variant="outline" onClick={()=>setView(null)}>Close</Button>{can.manageCategories&&<Button onClick={()=>{open(view);setView(null);}}>Edit vendor</Button>}</>}><dl className="grid grid-cols-2 gap-3">{[['Name',view.name],['Contact person',view.contact_person],['Email',view.email],['Phone',view.phone],['Vendor type',view.vendor_type],['NTN',view.ntn_number],['Address',view.address],['Status',view.is_active?'Active':'Inactive']].map(([label,value])=><div key={label} className="rounded-md bg-primary/5 p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-2 break-words text-sm font-medium text-primary">{value||'—'}</dd></div>)}</dl></Modal>}
+ {target&&<Modal title="Delete vendor?" description={target.name} busy={remove.isPending} onClose={()=>setTarget(null)} footer={<><Button disabled={remove.isPending} variant="outline" onClick={()=>setTarget(null)}>Cancel</Button><Button disabled={remove.isPending} variant="destructive" onClick={()=>{if(writeLock.current||!can.manageCategories)return;writeLock.current=true;setDeleteError('');remove.mutate(target.uuid);}}>{remove.isPending?'Deleting…':'Delete vendor'}</Button></>}><div className="rounded-lg border border-destructive/15 bg-destructive/5 p-4 text-sm leading-6 text-muted-foreground">This removes the vendor. Vendors referenced by assets may be protected by the backend. This action cannot be undone.</div>{deleteError&&<p role="alert" className="text-xs text-destructive">{deleteError}</p>}</Modal>}
+ {success&&<Modal title="Changes saved" description="The vendor directory has been updated." onClose={()=>setSuccess('')} footer={<Button onClick={()=>setSuccess('')}>Done</Button>}><div className="flex items-center gap-3 rounded-lg bg-primary/5 p-4"><CheckCircle2 className="size-5 text-primary"/><p className="text-sm">{success}</p></div></Modal>}
+ </ListingPage>;
 }

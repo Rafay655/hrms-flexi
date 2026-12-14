@@ -17,7 +17,11 @@ const wrap = () => render(<QueryClientProvider client={new QueryClient({ default
 describe("Maintenance list controls", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");   // the list now keeps its filters in the address: start every test clean
-    vi.clearAllMocks();
+    (globalThis as unknown as {ResizeObserver:unknown}).ResizeObserver=class {observe(){} unobserve(){} disconnect(){}};
+    Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{};
+    (globalThis as unknown as {ResizeObserver:unknown}).ResizeObserver=class {observe(){} unobserve(){} disconnect(){}};
+  Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{};
+  vi.clearAllMocks();
     svc.getMaintenanceList.mockResolvedValue({ data: [rec(1), rec(2)], meta: { total: 2, current_page: 1, last_page: 1, from: 1, to: 2 } });
   });
 
@@ -28,7 +32,7 @@ describe("Maintenance list controls", () => {
     expect(screen.getAllByTestId("serial-no").map((c) => c.textContent)).toEqual(["1", "2"]);
     expect(screen.getAllByText("1 Dec 2026")).toHaveLength(2);
     expect(screen.getAllByText("1,500.00")).toHaveLength(2);
-    expect(screen.getByText(/Showing 1–2 of 2/)).toBeInTheDocument();
+    expect(screen.getByText(/1–2 of 2/)).toBeInTheDocument();
   });
 
   it("continues the numbering on page 2 and changes the page size from page 1", async () => {
@@ -36,23 +40,30 @@ describe("Maintenance list controls", () => {
     wrap();
     await screen.findByText("Fault 16");
     expect(screen.getByTestId("serial-no")).toHaveTextContent("16");
-    await userEvent.selectOptions(screen.getByLabelText("Rows per page"), "50");
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 })));
+    await userEvent.click(screen.getByRole("combobox",{name:"Results per page"}));
+    await userEvent.click(screen.getByRole("option",{name:"50"}));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ per_page: 50, page: 1 }), expect.any(AbortSignal)));
   });
 
   it("gives no chip for the default Active view, a chip for every other choice, removable one by one", async () => {
     wrap();
     await screen.findByText("Fault 1");
     expect(screen.queryByTestId("active-filters")).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "completed");
-    await userEvent.selectOptions(screen.getByLabelText("Type"), "amc");
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Status"}));
+    await userEvent.click(screen.getByRole("option",{name:"Completed"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Type"}));
+    await userEvent.click(screen.getByRole("option",{name:"AMC visit"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
     const chips = await screen.findByTestId("active-filters");
     expect(chips).toHaveTextContent("Status: Completed");
     expect(chips).toHaveTextContent("Type: AMC visit");
     await userEvent.click(within(chips).getByLabelText("Remove filter Type: AMC visit"));
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.not.objectContaining({ type: expect.anything() })));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.not.objectContaining({ type: expect.anything() }), expect.any(AbortSignal)));
     await userEvent.click(within(screen.getByTestId("active-filters")).getByRole("button", { name: "Clear all" }));
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ status: "active" })));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ status: "active" }), expect.any(AbortSignal)));
     expect(screen.queryByTestId("active-filters")).not.toBeInTheDocument();
   });
 
@@ -60,16 +71,19 @@ describe("Maintenance list controls", () => {
     wrap();
     await screen.findByText("Fault 1");
     svc.getMaintenanceList.mockClear();
-    await userEvent.type(screen.getByLabelText("Search maintenance"), "dell");
-    expect(svc.getMaintenanceList).not.toHaveBeenCalledWith(expect.objectContaining({ search: "d" }));
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ search: "dell", page: 1 })));
+    await userEvent.type(screen.getByPlaceholderText("Search by asset tag, asset name or description…"), "dell");
+    expect(svc.getMaintenanceList).not.toHaveBeenCalledWith(expect.objectContaining({ search: "d" }), expect.any(AbortSignal));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ search: "dell", page: 1 }), expect.any(AbortSignal)));
   });
 
   it("explains an empty list, offers a way out of an empty search, and retries a failed load", async () => {
     svc.getMaintenanceList.mockResolvedValue({ data: [], meta: { total: 0, current_page: 1, last_page: 1 } });
     wrap();
     expect(await screen.findByTestId("maintenance-empty")).toHaveTextContent("No maintenance work is open right now.");
-    await userEvent.selectOptions(screen.getByLabelText("Type"), "scheduled");
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Type"}));
+    await userEvent.click(screen.getByRole("option",{name:"Scheduled service"}));
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
     await waitFor(() => expect(screen.getByTestId("maintenance-empty")).toHaveTextContent("No maintenance records match."));
   });
 
@@ -85,11 +99,11 @@ describe("Maintenance list controls", () => {
     await screen.findByText("Fault 1");
     expect(svc.getMaintenanceList.mock.calls[0][0]).not.toHaveProperty("sort");   // the list's own order: open work first
     await userEvent.click(screen.getByRole("button", { name: "Sort by Asset" }));
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "asset", page: 1 })));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "asset", page: 1 }), expect.any(AbortSignal)));
     await userEvent.click(screen.getByRole("button", { name: /Sort by Asset, currently ascending/ }));
-    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "-asset" })));
+    await waitFor(() => expect(svc.getMaintenanceList).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "-asset" }), expect.any(AbortSignal)));
     expect(new URLSearchParams(window.location.search).get("sort")).toBe("-asset");
-    expect(screen.getByRole("columnheader", { name: /asset/i })).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getByRole("button",{name:"Sort by Asset, currently descending"})).toBeInTheDocument();
   });
 
   it("opens filtered from a link, and shows All as a real choice rather than the default", async () => {

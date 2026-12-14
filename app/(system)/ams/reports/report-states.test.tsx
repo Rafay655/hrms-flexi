@@ -87,7 +87,8 @@ describe("Report load states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Download CSV" }));
     expect(await screen.findByRole("button", { name: "Preparing…" })).toBeDisabled();
     fail(new Error("boom"));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not download the CSV. Please try again."));
+    expect(await screen.findByRole("heading",{name:"Export failed"})).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button",{name:"Done"}));
     expect(await screen.findByRole("button", { name: "Download CSV" })).toBeEnabled();
   });
 });

@@ -67,16 +67,16 @@ export function LicenseDialog({ license, saving, error, onSubmit, onClose }: {
 
   return (
     <FormDialog open wide title={edit ? 'Edit License' : 'Add License'} description={edit ? 'Update the licence details.' : 'Record a software licence and its seats.'}
-      dirty={dirty} saving={saving} submitLabel={edit ? 'Save changes' : 'Add License'} savingLabel="Saving…" onSubmit={submit} onClose={onClose}>
+      dirty={dirty} saving={saving} submitLabel={edit ? 'Save changes' : 'Add License'} savingLabel="Saving…" onSubmit={submit} onClose={onClose} className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_select]:rounded-none [&_textarea]:rounded-none [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground">
       <RequiredLegend />
-      {generalError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800">{generalError}</p>}
-      <div className="grid grid-cols-2 gap-3">
+      {generalError && <p role="alert" className="rounded-sm border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{generalError}</p>}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Name" id="lic-name" required error={shown('name')}><Input value={f.name} onChange={(e) => edited({ name: e.target.value }, 'name')} /></Field>
         <Field label="Publisher" id="lic-publisher" optional error={shown('publisher_name')}><Input value={f.publisher} onChange={(e) => edited({ publisher: e.target.value }, 'publisher_name')} /></Field>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Field label="Seats purchased" id="lic-seats" required error={shown('seats_purchased')}><Input type="number" min={1} value={f.seats} onChange={(e) => edited({ seats: e.target.value }, 'seats_purchased')} /></Field>
-        <Field label="Cost per seat (PKR)" id="lic-cost" optional error={shown('cost_per_seat')}><Input type="number" min={0} inputMode="decimal" value={f.cost} onChange={(e) => edited({ cost: e.target.value }, 'cost_per_seat')} /></Field>
+        <Field label="Cost / seat (PKR)" id="lic-cost" optional error={shown('cost_per_seat')}><Input type="number" min={0} inputMode="decimal" value={f.cost} onChange={(e) => edited({ cost: e.target.value }, 'cost_per_seat')} /></Field>
         <Field label="Billing term" id="lic-term" required manual error={shown('billing_term')}>
           <Select value={f.term} onValueChange={(v) => edited({ term: v, ...(v === 'perpetual' ? { expiry: '' } : {}) }, 'billing_term')}>
             <SelectTrigger id="lic-term" className="w-full" {...fieldAria('lic-term', shown('billing_term'))}><SelectValue /></SelectTrigger>
@@ -88,14 +88,14 @@ export function LicenseDialog({ license, saving, error, onSubmit, onClose }: {
           </Select>
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Purchase date" id="lic-purchase" optional error={shown('purchase_date')}><Input type="date" value={f.purchase} onChange={(e) => edited({ purchase: e.target.value }, 'purchase_date')} /></Field>
         {perpetual
-          ? <div className="grid gap-1"><p className="text-sm font-medium">Expiry date</p><p className="text-xs text-gray-500">A perpetual licence does not expire.</p></div>
+          ? <div className="grid gap-1"><p className="text-sm font-medium">Expiry date</p><p className="text-xs text-muted-foreground">A perpetual licence does not expire.</p></div>
           : <Field label="Expiry date" id="lic-expiry" required error={shown('expiry_date')}><Input type="date" min={f.purchase || undefined} value={f.expiry} onChange={(e) => edited({ expiry: e.target.value }, 'expiry_date')} /></Field>}
       </div>
       <Field label="Licence type" id="lic-type" optional error={shown('license_type')}>
-        <select className="h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm" value={f.type} onChange={(e) => edited({ type: e.target.value }, 'license_type')}>
+        <select className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={f.type} onChange={(e) => edited({ type: e.target.value }, 'license_type')}>
           <option value="">Not specified</option><option value="perpetual">Perpetual</option><option value="subscription">Subscription</option><option value="volume">Volume</option><option value="concurrent">Concurrent</option>
         </select>
       </Field>
@@ -110,8 +110,8 @@ export function LicenseDialog({ license, saving, error, onSubmit, onClose }: {
       </div>
       <Field label="Notes" id="lic-notes" optional error={shown('notes')}><Textarea rows={2} value={f.notes} onChange={(e) => edited({ notes: e.target.value }, 'notes')} /></Field>
       {edit && (
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
-          <div><Label htmlFor="lic-active">Active</Label><p className="text-xs text-gray-500">Inactive licences cannot receive new seats and raise no expiry alerts.</p></div>
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2">
+          <div><Label htmlFor="lic-active">Active</Label><p className="text-xs text-muted-foreground">Inactive licences cannot receive new seats and raise no expiry alerts.</p></div>
           <Switch id="lic-active" checked={f.active} onCheckedChange={(v) => setF((cur) => ({ ...cur, active: v }))} />
         </div>
       )}

@@ -5,9 +5,13 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { LoadingSkeleton } from '@/components/ui/loading-skeleton';
-import { ListFooter } from '@/components/ams/ListFooter';
+import { RefreshCw,SlidersHorizontal,ChevronDown,Eye } from 'lucide-react';
+import { ListingPage,ListingToolbar,ListingTable,ListingPagination,ListingActions,listingButton } from '@/components/shared/listing-ui';
+import { Popover,PopoverTrigger,PopoverContent } from '@/components/ui/popover';
+import SearchableSelect from '@/components/ui/searchable-select';
+import { useAppSelector } from '@/store/hooks';
+import { useRouter } from 'next/navigation';
+import { AppLoader } from '@/components/ui/app-loader';
 import { amsService } from '@/services/ams.service';
 import type { BundleApplicationStatus } from '@/types/ams.types';
 
@@ -16,10 +20,10 @@ import type { BundleApplicationStatus } from '@/types/ams.types';
 // to a shared constant; matches this codebase's general style of not
 // over-abstracting small per-page constants.
 const STATUS_COLORS: Record<BundleApplicationStatus, string> = {
-  open: 'bg-blue-100 text-blue-800',
-  partially_fulfilled: 'bg-yellow-100 text-yellow-800',
-  fulfilled: 'bg-green-100 text-green-800',
-  cancelled: 'bg-gray-100 text-gray-600',
+  open: 'border-primary/15 bg-primary/5 text-primary',
+  partially_fulfilled: 'border-accent bg-accent/30 text-accent-foreground',
+  fulfilled: 'border-primary/15 bg-primary/5 text-primary',
+  cancelled: 'border-border bg-muted text-muted-foreground',
 };
 
 const STATUS_LABELS: Record<BundleApplicationStatus, string> = {
@@ -34,17 +38,19 @@ const STATUS_LABELS: Record<BundleApplicationStatus, string> = {
 // "Continue Fulfillment" links to the same detail page built in Task 10;
 // this is the same operation as initial confirmation, not a retry of a
 // failure, so the wording must not say "Retry".
-export default function OutstandingBundlesPage() {
+export default function OutstandingBundlesPage(){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <Outstanding key={`${user}:${company}`} scope={`${user}:${company}`}/>;}
+function Outstanding({scope}:{scope:string}) {
+  const router=useRouter();const [search,setSearch]=useState('');const [filter,setFilter]=useState(false);const [status,setStatus]=useState('open,partially_fulfilled');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(15);
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ['ams', 'bundle-applications', 'outstanding', page, perPage],
-    queryFn: () => amsService.getBundleApplications({
-      status: 'open,partially_fulfilled',
+    queryKey: ['ams', 'bundle-applications', 'outstanding',scope,status, page, perPage],
+    queryFn: ({signal}) => amsService.getBundleApplications({
+      status,
       page,
       per_page: perPage,
-    }),
+    },signal),
     placeholderData: (prev) => prev,
   });
   const applications = data?.data ?? [];
@@ -52,69 +58,14 @@ export default function OutstandingBundlesPage() {
   if (meta && meta.total > 0 && page > meta.last_page) setPage(meta.last_page);
   const firstSerial = ((meta?.current_page ?? page) - 1) * perPage;
 
-  return (
-    <div className="p-3">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-2xl">Outstanding Bundle Fulfillments</CardTitle>
-          <p className="text-sm text-gray-500">
-            Onboarding bundle applications still awaiting fulfillment{meta ? ` · ${meta.total} outstanding` : ''}.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <div className="border border-gray-200 rounded-lg overflow-hidden overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b">
-                <tr>
-                  <th className="py-3 px-3 text-left text-xs font-semibold text-gray-700 uppercase w-12">#</th>
-                  <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Employee</th>
-                  <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Bundle</th>
-                  <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase">Status</th>
-                  <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase">Outstanding</th>
-                  <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase">Action</th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-100">
-                {isLoading || (meta && meta.total > 0 && applications.length === 0) ? (
-                  <tr><td colSpan={6} className="p-0" data-testid="outstanding-loading"><LoadingSkeleton rows={6} /></td></tr>
-                ) : isError ? (
-                  <tr><td colSpan={6} className="py-10 text-center text-sm text-red-700" role="alert">
-                    Could not load outstanding fulfillments. <button type="button" className="underline" onClick={() => refetch()}>Try again</button>
-                  </td></tr>
-                ) : applications.length === 0 ? (
-                  <tr><td colSpan={6} className="py-10 text-center text-sm text-gray-600" data-testid="outstanding-empty">
-                    Nothing is waiting to be fulfilled. Applications appear here when HR completes onboarding for a designation that has a bundle, or when IT applies a bundle from the Assignments page.
-                  </td></tr>
-                ) : (
-                  applications.map((app, i) => {
-                    const outstanding = (app.items ?? []).reduce((sum, item) => sum + item.outstanding, 0);
-                    return (
-                      <tr key={app.uuid} className="hover:bg-gray-50">
-                        <td className="py-4 px-3 text-sm text-gray-500 tabular-nums" data-testid="serial-no">{firstSerial + i + 1}</td>
-                        <td className="py-4 px-6 text-sm font-medium text-gray-900">
-                          {app.employee?.name ?? `Employee ${app.employee?.uuid.slice(0, 8) ?? '—'}`}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-gray-600">{app.bundle_name_snapshot}</td>
-                        <td className="py-4 px-6 text-sm">
-                          <Badge className={STATUS_COLORS[app.status]}>{STATUS_LABELS[app.status]}</Badge>
-                        </td>
-                        <td className="py-4 px-6 text-sm text-right">{outstanding}</td>
-                        <td className="py-4 px-6 text-sm text-right">
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={`/ams/bundle-applications/${app.uuid}`}>Continue Fulfillment</Link>
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <ListFooter meta={meta} onPage={setPage} perPage={perPage} onPerPage={(n) => { setPerPage(n); setPage(1); }} isFetching={isFetching} />
-        </CardContent>
-      </Card>
-    </div>
-  );
+  const visible=applications.filter(app=>[app.employee?.name,app.bundle_name_snapshot].some(value=>value?.toLowerCase().includes(search.trim().toLowerCase())));
+  return <ListingPage title="Outstanding Bundles" search={search} onSearch={setSearch} searchPlaceholder="Search this page by employee or bundle…"><p className="text-[13px] text-muted-foreground">Onboarding applications still awaiting equipment fulfillment.</p><div className="overflow-hidden border border-border bg-background"><ListingToolbar filters={<><Popover open={filter} onOpenChange={setFilter}><PopoverTrigger asChild><Button variant="outline" className={`${listingButton} border-accent bg-accent text-accent-foreground`}><SlidersHorizontal className="size-3.5"/>Filter<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-80 space-y-4 rounded-none p-4 font-sidebar"><h2 className="text-sm font-semibold">Filter outstanding bundles</h2><SearchableSelect widthClass="w-full" value={status} allValue="open,partially_fulfilled" allLabel="All outstanding" options={[{value:'open',label:'Open'},{value:'partially_fulfilled',label:'Partially Fulfilled'}]} onChange={value=>{setStatus(value);setPage(1);}}/><Button variant="outline" className={listingButton} onClick={()=>{setStatus('open,partially_fulfilled');setSearch('');setPage(1);}}>Clear filters</Button></PopoverContent></Popover><Button variant="ghost" size="icon" className="size-8" aria-label="Refresh outstanding bundles" disabled={isFetching} onClick={()=>refetch()}><RefreshCw className="size-3.5"/></Button>{isFetching&&!isLoading&&<AppLoader variant="inline" label="Updating…"/>}</>} actions={<span className="text-xs text-muted-foreground">{meta?.total??'—'} outstanding</span>}/>{search&&<p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">Search applies to the current page.</p>}{isError?<div role="alert" className="p-6 text-sm text-destructive">Could not load outstanding fulfillments. <button className="underline" onClick={()=>refetch()}>Try again</button></div>:<ListingTable rows={visible} rowKey={row=>row.uuid} loading={isLoading||(meta&&meta.total>0&&!applications.length)?<div data-testid="outstanding-loading"><AppLoader label="Loading outstanding bundles…"/></div>:undefined} empty={<div data-testid="outstanding-empty">{search?'No applications match on this page.':'Nothing is waiting to be fulfilled. Applications appear here when HR completes onboarding for a designation that has a bundle, or when IT applies a bundle from the Assignments page.'}</div>} columns={[
+ {key:'sr',label:'Sr.',className:'w-14',render:row=><span data-testid="serial-no">{firstSerial+applications.indexOf(row)+1}</span>},
+ {key:'employee',label:'Employee',render:row=><span className="font-medium">{row.employee?.name??`Employee ${row.employee?.uuid.slice(0,8)??'—'}`}</span>},
+ {key:'bundle',label:'Bundle',render:row=>row.bundle_name_snapshot},
+ {key:'status',label:'Status',render:row=><Badge className={`whitespace-nowrap rounded-none border shadow-none ${STATUS_COLORS[row.status]}`}>{STATUS_LABELS[row.status]}</Badge>},
+ {key:'outstanding',label:'Outstanding',className:'text-right tabular-nums',render:row=>(row.items??[]).reduce((sum,item)=>sum+item.outstanding,0)},
+ {key:'continue',label:'Fulfillment',render:row=><Button asChild variant="outline" className={listingButton}><Link href={`/ams/bundle-applications/${row.uuid}`}>Continue Fulfillment</Link></Button>},
+ {key:'actions',label:'Actions',className:'w-20',render:row=><ListingActions label={row.bundle_name_snapshot} actions={[{label:'View details',icon:<Eye className="size-3.5"/>,onSelect:()=>router.push(`/ams/bundle-applications/${row.uuid}`)}]}/>}
+ ]}/>}<ListingPagination page={meta?.current_page??page} pages={Math.max(1,meta?.last_page??1)} total={meta?.total} count={applications.length} size={meta?.per_page??perPage} onPage={value=>{setPage(value);setSearch('');}} onSize={value=>{setPerPage(value);setPage(1);setSearch('');}} disabled={isFetching||isError}/></div></ListingPage>;
 }

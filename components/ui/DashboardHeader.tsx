@@ -29,6 +29,7 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import type { RootState } from "@/store/store";
 import { setActiveModuleId } from "@/store/sidebarSlice";
 import { clearAuth } from "@/store/authSlice";
+import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import ModuleGridPanel from "@/components/ui/ModuleGrid";
 import { api } from "@/lib/api";
 import { showApiError } from "@/lib/error-toast";
@@ -63,6 +64,7 @@ const formatUserRole = (userType?: string | null, roles?: string[]) => {
 
 const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => {
   const [moduleMenu, setModuleMenu] = React.useState<"modules" | "admin" | null>(null);
+  const { visible: visibleModules } = useModuleVisibility();
   const router = useRouter();
   const dispatch = useAppDispatch();
 
@@ -162,7 +164,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
             >
               <ModuleGridPanel
                 title="Modules"
-                modules={modules.filter((m) => !m.admin)}
+                modules={visibleModules.filter((m) => !m.admin)}
                 activeId={currentModule}
                 onSelect={handleModuleChange}
               />
@@ -184,7 +186,7 @@ const DashboardHeader = ({ onMenuClick, sidebarOpen }: DashboardHeaderProps) => 
             >
               <ModuleGridPanel
                 title="Admin Center"
-                modules={modules.filter((m) => m.admin)}
+                modules={visibleModules.filter((m) => m.admin)}
                 activeId={currentModule}
                 onSelect={handleModuleChange}
               />

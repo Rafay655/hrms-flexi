@@ -57,22 +57,22 @@ export function VendorDialog({ vendor, saving, error, onSubmit, onClose }: {
 
   return (
     <FormDialog open title={edit ? 'Edit Vendor' : 'Add Vendor'} description={edit ? 'Update the vendor details.' : 'Add a supplier or service provider.'}
-      dirty={dirty} saving={saving} submitLabel={edit ? 'Save changes' : 'Create'} savingLabel={edit ? 'Saving…' : 'Creating…'} onSubmit={submit} onClose={onClose}>
+      dirty={dirty} saving={saving} submitLabel={edit ? 'Save changes' : 'Create'} savingLabel={edit ? 'Saving…' : 'Creating…'} onSubmit={submit} onClose={onClose} wide className="rounded-sm border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button:not([role=switch])]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none [&_label]:text-xs [&_button[type=submit]]:bg-primary [&_button[type=submit]]:text-primary-foreground">
       <RequiredLegend />
-      {generalError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800">{generalError}</p>}
+      {generalError && <p role="alert" className="rounded-sm border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{generalError}</p>}
       <Field label="Name" id="ven-name" required error={shown('name')}><Input value={f.name} placeholder="e.g. Dell Pakistan" onChange={(e) => edited('name', e.target.value)} /></Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Contact person" id="ven-contact" optional error={shown('contact_person')}><Input value={f.contact_person} onChange={(e) => edited('contact_person', e.target.value)} /></Field>
         <Field label="Phone" id="ven-phone" optional error={shown('phone')}><Input type="tel" value={f.phone} onChange={(e) => edited('phone', e.target.value)} /></Field>
       </div>
       <Field label="Email" id="ven-email" optional error={shown('email')}><Input type="email" value={f.email} onChange={(e) => edited('email', e.target.value)} /></Field>
       <Field label="Address" id="ven-address" optional error={shown('address')}><Textarea rows={2} value={f.address} onChange={(e) => edited('address', e.target.value)} /></Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="NTN number" id="ven-ntn" optional error={shown('ntn_number')}><Input value={f.ntn_number} onChange={(e) => edited('ntn_number', e.target.value)} /></Field>
         <Field label="Vendor type" id="ven-type" optional error={shown('vendor_type')}><Input value={f.vendor_type} placeholder="e.g. Hardware" onChange={(e) => edited('vendor_type', e.target.value)} /></Field>
       </div>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 px-3 py-2">
-        <div><Label htmlFor="ven-active">Active</Label><p className="text-xs text-gray-500">Mark a vendor inactive when you stop working with them.</p></div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2">
+        <div><Label htmlFor="ven-active">Active</Label><p className="text-xs text-muted-foreground">Mark a vendor inactive when you stop working with them.</p></div>
         <Switch id="ven-active" checked={f.active} onCheckedChange={(v) => setF((cur) => ({ ...cur, active: v }))} />
       </div>
     </FormDialog>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ReportSurface,ReportFilterPanel } from '@/components/ams/ReportSurface';
 import { useQuery } from '@tanstack/react-query';
 import { CsvDownloadButton, ReportBodyState } from '@/components/ams/ReportParts';
 import {
@@ -26,24 +27,25 @@ export default function AmsUtilizationReportPage() {
   const rows = data?.rows ?? [];
 
   return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
+    <ReportSurface>
+      <Card className="border border-border shadow-none">
         <CardHeader className="border-b">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <CardTitle className="text-2xl font-bold text-gray-900">Asset Utilization</CardTitle>
-              <p className="text-sm text-gray-500 mt-1">Status breakdown and assignment rate by category</p>
+              <CardTitle className="text-2xl font-semibold text-foreground">Asset Utilization</CardTitle>
+              <p className="text-sm text-muted-foreground mt-1">Status breakdown and assignment rate by category</p>
             </div>
             <CsvDownloadButton slug="utilization" categoryId={categoryId} />
           </div>
         </CardHeader>
         <CardContent className="p-6">
-          <div className="mb-6 max-w-xs">
+          <ReportFilterPanel>
+          <div className="w-full sm:max-w-xs">
             <Select
               value={categoryId ?? 'all'}
               onValueChange={(v) => setCategoryId(v === 'all' ? undefined : v)}
             >
-              <SelectTrigger className="border-gray-300"><SelectValue placeholder="All categories" /></SelectTrigger>
+              <SelectTrigger className="border-border"><SelectValue placeholder="All categories" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All categories</SelectItem>
                 {(categories?.data ?? []).map((c: AmsCategory) => (
@@ -53,53 +55,54 @@ export default function AmsUtilizationReportPage() {
             </Select>
           </div>
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
+          </ReportFilterPanel>
+          <div className="border-t border-border overflow-hidden">
+            <div className="h-[clamp(320px,65vh,720px)] overflow-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
+                <thead className="bg-muted/50 border-b border-border">
                   <tr>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Category</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Total</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Assigned</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Available</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">In Repair</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Disposed</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Lost</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">% Assigned</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">% Available</th>
+                    <th className="py-3 px-6 text-left text-xs font-semibold text-foreground uppercase tracking-wider">Category</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">Total</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">Assigned</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">Available</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">In Repair</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">Disposed</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">Lost</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">% Assigned</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">% Available</th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-100">
+                <tbody className="bg-background divide-y divide-gray-100">
                   <ReportBodyState colSpan={9} isLoading={isLoading} isError={isError} isEmpty={rows.length === 0}
                     emptyText="No assets are registered yet, so there is nothing to break down." onRetry={() => refetch()} />
                   {!isLoading && !isError && (
                     rows.map((row) => (
-                      <tr key={row.category_id ?? 'uncategorized'} className="hover:bg-gray-50">
-                        <td className="py-4 px-6 text-sm font-medium text-gray-900">{row.category_name ?? 'Uncategorized'}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.total}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.assigned}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.available}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.in_repair}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.disposed}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.lost}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.pct_assigned ?? '—'}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.pct_available ?? '—'}</td>
+                      <tr key={row.category_id ?? 'uncategorized'} className="hover:bg-muted/50">
+                        <td className="py-4 px-6 text-sm font-medium text-foreground">{row.category_name ?? 'Uncategorized'}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.total}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.assigned}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.available}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.in_repair}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.disposed}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.lost}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.pct_assigned ?? '—'}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.pct_available ?? '—'}</td>
                       </tr>
                     ))
                   )}
                 </tbody>
                 {!isLoading && !isError && rows.length > 0 && data && (
-                  <tfoot className="bg-gray-50 border-t-2 border-gray-300 font-semibold">
+                  <tfoot className="bg-muted/50 border-t-2 border-border font-semibold">
                     <tr>
-                      <td className="py-3 px-6 text-sm text-gray-900">Total</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.total}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.assigned}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.available}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.in_repair}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.disposed}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.lost}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.pct_assigned ?? '—'}</td>
-                      <td className="py-3 px-6 text-sm text-right text-gray-900">{data.totals.pct_available ?? '—'}</td>
+                      <td className="py-3 px-6 text-sm text-foreground">Total</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.total}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.assigned}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.available}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.in_repair}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.disposed}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.lost}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.pct_assigned ?? '—'}</td>
+                      <td className="py-3 px-6 text-sm text-right text-foreground">{data.totals.pct_available ?? '—'}</td>
                     </tr>
                   </tfoot>
                 )}
@@ -108,6 +111,6 @@ export default function AmsUtilizationReportPage() {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </ReportSurface>
   );
 }

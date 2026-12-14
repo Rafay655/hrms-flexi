@@ -26,7 +26,7 @@ describe("AMS reports hub", () => {
 });
 
 describe("AMS report page", () => {
-  beforeEach(() => { vi.clearAllMocks(); nav.slug = "movement"; svc.getRegisterReport.mockResolvedValue(result()); });
+  beforeEach(() => { (globalThis as unknown as {ResizeObserver:unknown}).ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};Element.prototype.hasPointerCapture=()=>false;Element.prototype.setPointerCapture=()=>{};Element.prototype.releasePointerCapture=()=>{};Element.prototype.scrollIntoView=()=>{}; vi.clearAllMocks(); nav.slug = "movement"; svc.getRegisterReport.mockResolvedValue(result()); });
 
   it("shows rows and a row count", async () => {
     wrap(<ReportPage />);
@@ -37,6 +37,7 @@ describe("AMS report page", () => {
   it("applies only the filters the user filled and downloads with those same filters", async () => {
     wrap(<ReportPage />);
     await screen.findByText("issue");
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
     await userEvent.type(screen.getByLabelText("From"), "2026-01-01");
     await userEvent.click(screen.getByRole("button", { name: /apply filters/i }));
     await waitFor(() => expect(svc.getRegisterReport).toHaveBeenLastCalledWith("movement", { from: "2026-01-01" }));
@@ -69,9 +70,12 @@ describe("AMS report page", () => {
     svc.getCategories.mockResolvedValue({ data: [{ uuid: "c-1", name: "Laptops" }] });
     svc.getVendors.mockResolvedValue({ data: [{ uuid: "v-1", name: "Dell" }] });
     wrap(<ReportPage />);
-    await screen.findByRole("option", { name: "Laptops" });
-    await userEvent.selectOptions(screen.getByLabelText("Category"), "c-1");
-    await userEvent.selectOptions(screen.getByLabelText("Vendor"), "v-1");
+    await screen.findByText("issue");
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Category"}));
+    await userEvent.click(await screen.findByRole("option",{name:"Laptops"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Vendor"}));
+    await userEvent.click(await screen.findByRole("option",{name:"Dell"}));
     await userEvent.type(screen.getByLabelText("Asset tag"), "LAP-1");
     await userEvent.click(screen.getByRole("button", { name: /apply filters/i }));
     await waitFor(() => expect(svc.getRegisterReport).toHaveBeenLastCalledWith("maintenance-cost", { category_id: "c-1", vendor_id: "v-1", asset_tag: "LAP-1" }));
@@ -82,10 +86,14 @@ describe("AMS report page", () => {
     svc.getPlacementOptions.mockResolvedValue({ branches: [{ uuid: "b-uuid", name: "Karachi" }], departments: [{ id: 7, name: "IT" }] });
     meta.designations.mockResolvedValue({ data: [{ id: 3, title: "Engineer" }] });
     wrap(<ReportPage />);
-    await screen.findByRole("option", { name: "Karachi" });
-    await userEvent.selectOptions(screen.getByLabelText("Employee department"), "7");
-    await userEvent.selectOptions(screen.getByLabelText("Employee designation"), "3");
-    await userEvent.selectOptions(screen.getByLabelText("Employee branch"), "b-uuid");
+    await screen.findByText("issue");
+    await userEvent.click(screen.getByRole("button",{name:"Filter"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Employee department"}));
+    await userEvent.click(await screen.findByRole("option",{name:"IT"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Employee designation"}));
+    await userEvent.click(await screen.findByRole("option",{name:"Engineer"}));
+    await userEvent.click(screen.getByRole("combobox",{name:"Employee branch"}));
+    await userEvent.click(await screen.findByRole("option",{name:"Karachi"}));
     await userEvent.click(screen.getByRole("button", { name: /apply filters/i }));
     await waitFor(() => expect(svc.getRegisterReport).toHaveBeenLastCalledWith("employee-assets", { department_id: "7", designation_id: "3", branch_uuid: "b-uuid" }));
   });

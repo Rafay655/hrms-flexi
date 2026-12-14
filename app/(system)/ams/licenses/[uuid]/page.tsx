@@ -3,14 +3,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
-import { toast } from 'sonner';
+import { AppLoader } from '@/components/ui/app-loader';
+import { ListingTable, ListingPagination } from '@/components/shared/listing-ui';
+import { Modal } from '../../../connect-central/access/permissions/permission-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+
 import { AssignSeatDialog, type AssignSeatValues } from '@/components/ams/RecordDialogs';
 import { RecordHistory, RecordDates } from '@/components/ams/RecordHistory';
 import { amsService } from '@/services/ams.service';
@@ -21,13 +20,14 @@ import { employeeService } from '@/services/employee.service';
 import { useAppSelector } from '@/store/hooks';
 
 const EXPIRY_COLORS: Record<string, string> = {
-  active: 'bg-green-100 text-green-800',
-  expired: 'bg-red-100 text-red-800',
+  active: 'border-primary/15 bg-primary/5 text-primary',
+  expired: 'border-destructive/20 bg-destructive/5 text-destructive',
 };
 
 // License detail: capacity summary + combined active/revoked roster (design
 // spec §8) — no separate reporting screen, no dashboard cards (§11).
-export default function LicenseDetailPage() {
+export default function LicenseDetailPage(){const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company?.id);return <LicenseDetail key={`${user}:${company}`} scope={`${user}:${company}`}/>;}
+function LicenseDetail({scope}:{scope:string}) {
   const { uuid } = useParams<{ uuid: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -38,6 +38,8 @@ export default function LicenseDetailPage() {
   const permissions = useAppSelector((s) => s.auth.permissions);
   const canManage = permissions.includes('ams.license.manage');
 
+  const [feedback,setFeedback]=useState<{error:boolean;message:string}|null>(null);const [deleteError,setDeleteError]=useState('');
+  const [rosterSize,setRosterSize]=useState(15);
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignError, setAssignError] = useState<ParsedApiError | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -46,21 +48,22 @@ export default function LicenseDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [assignmentsPage, setAssignmentsPage] = useState(1);
 
-  const { data: license, isLoading } = useQuery({
-    queryKey: ['ams', 'licenses', uuid],
+  const { data: license, isLoading, isError, refetch } = useQuery({
+    queryKey: ['ams', 'licenses', uuid, scope],
     queryFn: () => amsService.getLicense(uuid),
   });
 
-  const { data: assignmentsRes } = useQuery({
-    queryKey: ['ams', 'licenses', uuid, 'assignments', assignmentsPage],
-    queryFn: () => amsService.getLicenseAssignments(uuid, { page: assignmentsPage, per_page: 15 }),
+  const { data: assignmentsRes,isLoading:rosterLoading,isError:rosterError,refetch:refreshRoster } = useQuery({
+    queryKey: ['ams', 'licenses', uuid, 'assignments', scope, assignmentsPage,rosterSize],
+    queryFn: () => amsService.getLicenseAssignments(uuid, { page: assignmentsPage, per_page: rosterSize }),
   });
   const assignments = assignmentsRes?.data ?? [];
   const assignmentsMeta = assignmentsRes?.meta;
 
   const { data: employees, isLoading: employeesLoading } = useQuery({
-    queryKey: ['people-hub', 'employees', 'all'],
+    queryKey: ['people-hub', 'employees', 'all',scope],
     queryFn: () => employeeService.getAll({ per_page: 500, detailed: 0 }),
+    enabled:canManage&&assignOpen,
   });
 
   const invalidate = () => {
@@ -72,7 +75,7 @@ export default function LicenseDetailPage() {
   const assign = useMutation({
     mutationFn: (v: AssignSeatValues) => amsService.assignLicense(uuid, v),
     onSuccess: () => {
-      toast.success('Seat assigned.');
+      setFeedback({error:false,message:'Seat assigned.'});
       setAssignOpen(false); setAssignError(null);
       invalidate();
     },
@@ -82,17 +85,17 @@ export default function LicenseDetailPage() {
   const revoke = useMutation({
     mutationFn: (assignmentUuid: string) => amsService.revokeLicenseAssignment(assignmentUuid, new Date().toISOString().slice(0, 10)),
     onSuccess: () => {
-      toast.success('Seat revoked.');
+      setFeedback({error:false,message:'Seat revoked.'});
       invalidate();
     },
-    onError: (e: { response?: { data?: { message?: string } } }) => toast.error(e?.response?.data?.message ?? 'Could not revoke seat.'),
+    onError: (e:unknown) => setFeedback({error:true,message:parseApiError(e).message}),
   });
 
   // The dialog hands back clean values (a blank key is left out so the stored key is kept; only an explicit new key or "remove" changes it).
   const update = useMutation({
     mutationFn: (values: LicenseValues) => amsService.updateLicense(uuid, { ...values }),
     onSuccess: () => {
-      toast.success('License updated.');
+      setFeedback({error:false,message:'License updated.'});
       setEditOpen(false);
       setEditError(null);
       invalidate();
@@ -105,40 +108,38 @@ export default function LicenseDetailPage() {
   const remove = useMutation({
     mutationFn: () => amsService.deleteLicense(uuid),
     onSuccess: () => {
-      toast.success('License deleted.');
       queryClient.invalidateQueries({ queryKey: ['ams', 'licenses'] });
       router.push('/ams/licenses');
     },
     // e.g. delete-with-active-assignments 422 — surfaced verbatim, matching
     // vendors/page.tsx's deleteMutation.onError convention.
-    onError: (e: { response?: { data?: { message?: string } } }) => toast.error(e?.response?.data?.message ?? 'Could not delete license.'),
+    onError: (e:unknown) => setDeleteError(parseApiError(e).message),
   });
 
   const openEdit = () => { setEditError(null); setEditOpen(true); };
 
-  if (isLoading || !license) {
-    return <div className="p-6 text-center text-gray-500">Loading license...</div>;
-  }
+  if(isError)return <div role="alert" className="p-6 font-sidebar text-sm"><p className="text-destructive">Could not load license.</p><Button variant="outline" onClick={()=>refetch()}>Try again</Button></div>;
+  if (isLoading || !license) return <AppLoader label="Loading license…"/>;
 
   const canAssign = canManage && license.available_seats > 0 && license.expiry_state === 'active';
 
   return (
-    <div className="p-3">
-      <Card>
+    <div className="space-y-4 py-2 font-sidebar [&_button]:rounded-none">
+      <Card className="rounded-none border-border shadow-none">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle className="text-2xl">{license.name}</CardTitle>
-            <p className="text-sm text-gray-500">{license.publisher_name ?? '—'}</p>
+            <CardTitle className="text-2xl font-semibold">{license.name}</CardTitle>
+            <p className="text-sm text-muted-foreground">{license.publisher_name ?? '—'}</p>
             <RecordDates createdAt={license.created_at} updatedAt={license.updated_at} />
-            <p className="text-xs text-gray-500" data-testid="license-meta">
+            <p className="text-xs text-muted-foreground" data-testid="license-meta">
               {license.license_type ? license.license_type.charAt(0).toUpperCase() + license.license_type.slice(1) : 'Type not set'}
               {license.is_active === false && <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-gray-700">Inactive</span>}
               {license.has_license_key && (
                 <span className="ml-2" data-testid="license-key">
                   Key: <span className="font-mono">{revealedKey ?? license.license_key_masked}</span>
                   {canManage && (revealedKey === null
-                    ? <button type="button" className="ml-2 text-blue-700 underline" onClick={() => amsService.revealLicenseKey(uuid).then(setRevealedKey).catch(() => toast.error('Could not reveal the key.'))}>Reveal</button>
-                    : <button type="button" className="ml-2 text-blue-700 underline" onClick={() => setRevealedKey(null)}>Hide</button>)}
+                    ? <button type="button" className="ml-2 text-primary underline" onClick={() => amsService.revealLicenseKey(uuid).then(setRevealedKey).catch(() => setFeedback({error:true,message:'Could not reveal the key.'}))}>Reveal</button>
+                    : <button type="button" className="ml-2 text-primary underline" onClick={() => setRevealedKey(null)}>Hide</button>)}
                 </span>
               )}
             </p>
@@ -148,17 +149,17 @@ export default function LicenseDetailPage() {
             {canManage && (
               <>
                 <Button size="sm" variant="outline" onClick={openEdit}>Edit</Button>
-                <Button size="sm" variant="outline" className="text-red-600 hover:text-red-700" onClick={() => setDeleteOpen(true)}>Delete</Button>
+                <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => {setDeleteError('');setDeleteOpen(true);}}>Delete</Button>
               </>
             )}
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="grid grid-cols-4 gap-4">
-            <div><p className="text-sm text-gray-500">Seats Purchased</p><p className="text-xl font-semibold">{license.seats_purchased}</p></div>
-            <div><p className="text-sm text-gray-500">Active Assignments</p><p className="text-xl font-semibold">{license.active_assignments}</p></div>
-            <div><p className="text-sm text-gray-500">Available</p><p className="text-xl font-semibold">{license.available_seats}</p></div>
-            <div><p className="text-sm text-gray-500">Cost / Seat</p><p className="text-xl font-semibold">{formatMoney(license.cost_per_seat)}</p></div>
+          <div className="grid grid-cols-2 gap-4 rounded-sm border border-border bg-primary/5 p-4 lg:grid-cols-4">
+            <div><p className="text-sm text-muted-foreground">Seats Purchased</p><p className="text-xl font-semibold">{license.seats_purchased}</p></div>
+            <div><p className="text-sm text-muted-foreground">Active Assignments</p><p className="text-xl font-semibold">{license.active_assignments}</p></div>
+            <div><p className="text-sm text-muted-foreground">Available</p><p className="text-xl font-semibold">{license.available_seats}</p></div>
+            <div><p className="text-sm text-muted-foreground">Cost / Seat</p><p className="text-xl font-semibold">{formatMoney(license.cost_per_seat)}</p></div>
           </div>
 
           <div>
@@ -168,46 +169,13 @@ export default function LicenseDetailPage() {
                 <Button size="sm" disabled={!canAssign} onClick={() => { setAssignError(null); setAssignOpen(true); }}>Assign Seat</Button>
               )}
             </div>
-            <div className="border border-gray-200 rounded-lg overflow-hidden overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-100">
-                  <tr>
-                    <th className="py-2 px-3 text-left">Target</th>
-                    <th className="py-2 px-3 text-left">Assigned</th>
-                    <th className="py-2 px-3 text-left">Revoked</th>
-                    <th className="py-2 px-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 bg-white">
-                  {assignments.length === 0 ? (
-                    <tr><td colSpan={4} className="py-6 text-center text-gray-500">No assignments.</td></tr>
-                  ) : (
-                    assignments.map((a) => (
-                      <tr key={a.uuid}>
-                        <td className="py-2 px-3">{a.employee ? (a.employee.name || a.employee.employee_code || `Employee ${a.employee.uuid.slice(0, 8)}`) : `${a.asset?.asset_tag} — ${a.asset?.name}`}</td>
-                        <td className="py-2 px-3">{formatDate(a.assigned_date)}</td>
-                        <td className="py-2 px-3">{formatDate(a.revoked_date)}</td>
-                        <td className="py-2 px-3 text-right">
-                          {canManage && !a.revoked_date && (
-                            <Button size="sm" variant="outline" onClick={() => revoke.mutate(a.uuid)} disabled={revoke.isPending}>Revoke</Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {assignmentsMeta && assignmentsMeta.last_page > 1 && (
-              <div className="flex justify-between items-center mt-4 text-sm text-gray-600">
-                <span>Page {assignmentsMeta.current_page} of {assignmentsMeta.last_page}</span>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" disabled={assignmentsPage === 1} onClick={() => setAssignmentsPage(assignmentsPage - 1)}>Previous</Button>
-                  <Button variant="outline" size="sm" disabled={assignmentsPage === assignmentsMeta.last_page} onClick={() => setAssignmentsPage(assignmentsPage + 1)}>Next</Button>
-                </div>
-              </div>
-            )}
+            <div className="overflow-hidden border border-border">{rosterError?<div role="alert" className="p-4 text-sm text-destructive">Could not load assignments. <button className="underline" onClick={()=>refreshRoster()}>Try again</button></div>:<ListingTable rows={assignments} rowKey={row=>row.uuid} loading={rosterLoading?<AppLoader label="Loading seat assignments…"/>:undefined} empty="No assignments." columns={[
+              {key:'sr',label:'Sr.',className:'w-14',render:(_,i)=>((assignmentsMeta?.current_page??assignmentsPage)-1)*rosterSize+i+1},
+              {key:'target',label:'Target',render:row=>row.employee?(row.employee.name||row.employee.employee_code||`Employee ${row.employee.uuid.slice(0,8)}`):row.asset?`${row.asset.asset_tag} — ${row.asset.name}`:'—'},
+              {key:'assigned',label:'Assigned',render:row=>formatDate(row.assigned_date)},
+              {key:'revoked',label:'Revoked',render:row=>formatDate(row.revoked_date)},
+              {key:'actions',label:'Actions',render:row=>canManage&&!row.revoked_date?<Button size="sm" variant="outline" disabled={revoke.isPending} onClick={()=>revoke.mutate(row.uuid)}>Revoke</Button>:'—'}
+            ]}/>}<ListingPagination page={assignmentsMeta?.current_page??assignmentsPage} pages={Math.max(1,assignmentsMeta?.last_page??1)} total={assignmentsMeta?.total} count={assignments.length} size={assignmentsMeta?.per_page??rosterSize} onPage={setAssignmentsPage} onSize={value=>{setRosterSize(value);setAssignmentsPage(1);}} disabled={rosterLoading||rosterError}/></div>
           </div>
           <div>
             <h3 className="font-medium mb-3">History</h3>
@@ -234,27 +202,9 @@ export default function LicenseDetailPage() {
       )}
 
 
-      {/* ── Delete confirmation (final-review fix #6) ── */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete License?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {license.name} will be permanently removed. This is only possible while the license has no active assignments.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => remove.mutate()}
-              disabled={remove.isPending}
-              className="bg-red-600 hover:bg-red-700"
-            >
-              {remove.isPending ? 'Deleting...' : 'Delete'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {deleteOpen&&<Modal title="Delete License?" description={license.name} busy={remove.isPending} onClose={()=>setDeleteOpen(false)} footer={<><Button variant="outline" disabled={remove.isPending} onClick={()=>setDeleteOpen(false)}>Cancel</Button><Button variant="destructive" disabled={remove.isPending} onClick={()=>{if(!remove.isPending){setDeleteError('');remove.mutate();}}}>{remove.isPending?'Deleting…':'Delete'}</Button></>}><p className="border border-destructive/15 bg-destructive/5 p-4 text-sm text-muted-foreground">This permanently removes the license. The backend may prevent deletion when active assignments exist.</p>{deleteError&&<p role="alert" className="text-sm text-destructive">{deleteError}</p>}</Modal>}
+      {feedback&&<Modal title={feedback.error?'Action could not be completed':'Changes saved'} description={feedback.message} onClose={()=>setFeedback(null)} footer={<Button onClick={()=>setFeedback(null)}>Done</Button>}><p className={`p-4 text-sm ${feedback.error?'bg-destructive/5 text-destructive':'bg-primary/5 text-primary'}`}>{feedback.message}</p></Modal>}
+
     </div>
   );
 }

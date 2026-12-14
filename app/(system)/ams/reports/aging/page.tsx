@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ReportSurface,ReportFilterPanel } from '@/components/ams/ReportSurface';
 import { useQuery } from '@tanstack/react-query';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -27,16 +28,16 @@ export default function AmsAgingReportPage() {
   const rows = data?.rows ?? [];
 
   return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
+    <ReportSurface>
+      <Card className="border border-border shadow-none">
         <CardHeader className="border-b">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <CardTitle className="text-2xl font-bold text-gray-900">Asset Aging</CardTitle>
-              <p className="text-sm text-gray-500 mt-1">
+              <CardTitle className="text-2xl font-semibold text-foreground">Asset Aging</CardTitle>
+              <p className="text-sm text-muted-foreground mt-1">
                 % of useful life consumed per asset{!isLoading && !isError && data && ` · ${rows.length} asset${rows.length === 1 ? '' : 's'}`}
                 {!isLoading && data && data.excluded_count > 0 && (
-                  <span className="ml-2 text-gray-400">
+                  <span className="ml-2 text-muted-foreground">
                     ({data.excluded_count} excluded — missing data, disposed, or lost)
                   </span>
                 )}
@@ -46,12 +47,13 @@ export default function AmsAgingReportPage() {
           </div>
         </CardHeader>
         <CardContent className="p-6">
-          <div className="mb-6 max-w-xs">
+          <ReportFilterPanel>
+          <div className="w-full sm:max-w-xs">
             <Select
               value={categoryId ?? 'all'}
               onValueChange={(v) => setCategoryId(v === 'all' ? undefined : v)}
             >
-              <SelectTrigger className="border-gray-300"><SelectValue placeholder="All categories" /></SelectTrigger>
+              <SelectTrigger className="border-border"><SelectValue placeholder="All categories" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All categories</SelectItem>
                 {(categories?.data ?? []).map((c: AmsCategory) => (
@@ -61,33 +63,34 @@ export default function AmsAgingReportPage() {
             </Select>
           </div>
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
+          </ReportFilterPanel>
+          <div className="border-t border-border overflow-hidden">
+            <div className="h-[clamp(320px,65vh,720px)] overflow-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
+                <thead className="bg-muted/50 border-b border-border">
                   <tr>
-                    <th className="py-3 px-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider w-12">#</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Asset Tag</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Name</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Category</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">Purchase Date</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">Age (yrs)</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">% Life Consumed</th>
+                    <th className="py-3 px-3 text-left text-xs font-semibold text-foreground uppercase tracking-wider w-12">Sr.</th>
+                    <th className="py-3 px-6 text-left text-xs font-semibold text-foreground uppercase tracking-wider">Asset Tag</th>
+                    <th className="py-3 px-6 text-left text-xs font-semibold text-foreground uppercase tracking-wider">Name</th>
+                    <th className="py-3 px-6 text-left text-xs font-semibold text-foreground uppercase tracking-wider">Category</th>
+                    <th className="py-3 px-6 text-left text-xs font-semibold text-foreground uppercase tracking-wider">Purchase Date</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">Age (yrs)</th>
+                    <th className="py-3 px-6 text-right text-xs font-semibold text-foreground uppercase tracking-wider">% Life Consumed</th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-100">
+                <tbody className="bg-background divide-y divide-gray-100">
                   <ReportBodyState colSpan={7} isLoading={isLoading} isError={isError} isEmpty={rows.length === 0}
                     emptyText="No assets have enough purchase and depreciation data to age." onRetry={() => refetch()} />
                   {!isLoading && !isError && (
                     rows.map((row, i) => (
-                      <tr key={row.asset_uuid} className="hover:bg-gray-50">
-                        <td className="py-4 px-3 text-sm text-gray-500 tabular-nums" data-testid="serial-no">{i + 1}</td>
-                        <td className="py-4 px-6 text-sm font-mono text-gray-700">{row.asset_tag}</td>
-                        <td className="py-4 px-6 text-sm text-gray-900">{row.name}</td>
-                        <td className="py-4 px-6 text-sm text-gray-700">{row.category_name ?? '—'}</td>
-                        <td className="py-4 px-6 text-sm text-gray-700">{formatDate(row.purchase_date)}</td>
-                        <td className="py-4 px-6 text-sm text-right text-gray-700">{row.age_years}</td>
-                        <td className={`py-4 px-6 text-sm text-right font-medium ${row.pct_life_consumed >= 90 ? 'text-amber-700' : 'text-gray-900'}`}>
+                      <tr key={row.asset_uuid} className="hover:bg-muted/50">
+                        <td className="py-4 px-3 text-sm text-muted-foreground tabular-nums" data-testid="serial-no">{i + 1}</td>
+                        <td className="py-4 px-6 text-sm font-medium text-foreground">{row.asset_tag}</td>
+                        <td className="py-4 px-6 text-sm text-foreground">{row.name}</td>
+                        <td className="py-4 px-6 text-sm text-foreground">{row.category_name ?? '—'}</td>
+                        <td className="py-4 px-6 text-sm text-foreground">{formatDate(row.purchase_date)}</td>
+                        <td className="py-4 px-6 text-sm text-right text-foreground">{row.age_years}</td>
+                        <td className={`py-4 px-6 text-sm text-right font-medium ${row.pct_life_consumed >= 90 ? 'text-amber-700' : 'text-foreground'}`}>
                           {row.pct_life_consumed}%
                         </td>
                       </tr>
@@ -99,6 +102,6 @@ export default function AmsAgingReportPage() {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </ReportSurface>
   );
 }

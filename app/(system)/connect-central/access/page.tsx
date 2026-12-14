@@ -191,7 +191,7 @@ function useAccessMatrix() {
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery<AccessMatrixResponse>({
     queryKey: ["connect-central-access-matrix"],
-    queryFn: getAccessMatrix,
+    queryFn: ({signal}) => getAccessMatrix(signal),
     staleTime: 60_000,
   });
 

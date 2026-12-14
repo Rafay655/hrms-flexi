@@ -164,9 +164,9 @@ export interface AccessMatrixResponse {
   actions: string[];
 }
 
-export async function getAccessMatrix(): Promise<AccessMatrixResponse> {
+export async function getAccessMatrix(signal?: AbortSignal): Promise<AccessMatrixResponse> {
   const { data } = await api.get<{ success: boolean; data: AccessMatrixResponse }>(
-    "/connect-central/access/matrix"
+    "/connect-central/access/matrix", { signal }
   );
   return data.data;
 }

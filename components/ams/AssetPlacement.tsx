@@ -40,7 +40,7 @@ export function AssetPlacement({ asset, canManage }: { asset: AmsAsset; canManag
         {canManage && <button type="button" className="mt-1 text-xs text-blue-700 underline" onClick={() => { setLocation(asset.location?.uuid ?? ''); setDepartment(asset.department ? String(asset.department.id) : ''); setOpen(true); }}>Change location / department</button>}
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-3xl sm:max-w-3xl">
           <DialogHeader><DialogTitle>Location and department</DialogTitle></DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1">
