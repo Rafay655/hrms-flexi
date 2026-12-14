@@ -159,10 +159,10 @@ export default function BulkUploadListPage() {
               key={batch.uuid}
               role="button"
               tabIndex={0}
-              onClick={() => router.push(`/dms/bulk-upload/${batch.uuid}`)}
+              onClick={() => router.push(`/document-ms/bulk-upload/${batch.uuid}`)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
-                  router.push(`/dms/bulk-upload/${batch.uuid}`);
+                  router.push(`/document-ms/bulk-upload/${batch.uuid}`);
                 }
               }}
               className="cursor-pointer transition-shadow hover:shadow-md"

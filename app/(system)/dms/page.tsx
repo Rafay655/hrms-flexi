@@ -1,1 +1,2 @@
-export { default } from "./_components/dms-dashboard";
+import {redirect} from "next/navigation";
+export default function Page(){redirect("/document-ms/dashboard");}

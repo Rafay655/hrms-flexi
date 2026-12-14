@@ -1,4 +1,5 @@
 "use client";
+import { useEmployeeFilePreview } from "@/hooks/use-employee-file-preview";
 import { AppLoader } from "@/components/ui/app-loader";
 import { cn } from "@/lib/utils";
 
@@ -106,7 +107,7 @@ function isImageFile(file: File) {
 }
 
 function isImageUrl(url: string) {
-  return /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(url);
+  return /\.(png|jpg|jpeg|webp|gif|svg)(?:[?#].*)?$/i.test(url);
 }
 
 function getExistingFileUrl(value: unknown) {
@@ -258,7 +259,9 @@ function PreviewFieldValue({
 }) {
   const isFileField = field.type === "file" || field.type === "upload";
   const existingUrl = getExistingFileUrl(value);
-  const previewUrl = useFilePreviewUrl(isFileField ? value : null, existingUrl);
+  const localUrl = useFilePreviewUrl(isFileField ? value : null, existingUrl);
+  const remotePreview = useEmployeeFilePreview(isFileField && !(value instanceof File) && existingUrl ? buildStorageSrc(existingUrl) : "");
+  const previewUrl = value instanceof File ? localUrl : remotePreview.url;
 
   if (isFileField) {
     const existingName = getExistingFileName(value);
@@ -268,13 +271,13 @@ function PreviewFieldValue({
       value instanceof File
         ? isImageFile(value)
         : previewUrl
-          ? isImageUrl(previewUrl)
+          ? isImageUrl(existingUrl || previewUrl)
           : false;
 
     if (!previewUrl) {
       return (
         <p className="text-sm font-medium text-muted-foreground/60">
-          Not provided
+          {remotePreview.error || (existingUrl ? "Loading file…" : "Not provided")}
         </p>
       );
     }
@@ -676,12 +679,8 @@ function FileUploadField({
   const existingUrl = getExistingFileUrl(value);
   const existingName = getExistingFileName(value);
 
-  const previewUrl =
-    value instanceof File
-      ? localPreviewUrl
-      : existingUrl
-        ? buildStorageSrc(existingUrl)
-        : "";
+  const remotePreview = useEmployeeFilePreview(!(value instanceof File) && existingUrl ? buildStorageSrc(existingUrl) : "");
+  const previewUrl = value instanceof File ? localPreviewUrl : remotePreview.url;
 
   const fileName =
     value instanceof File ? value.name : existingName || "Uploaded file";
@@ -690,7 +689,7 @@ function FileUploadField({
     value instanceof File
       ? isImageFile(value)
       : previewUrl
-        ? isImageUrl(previewUrl)
+        ? isImageUrl(existingUrl || previewUrl)
         : false;
 
   function handleFileChange(file: File | null) {
@@ -723,6 +722,7 @@ function FileUploadField({
           : "rounded-xl border border-dashed border-border bg-muted/40 p-4"
       }
     >
+      {remotePreview.error && <p role="alert" className="mb-3 text-xs text-destructive">{remotePreview.error}</p>}
       {previewUrl ? (
         <div className="flex flex-col items-center justify-center text-center">
           {showImage ? (

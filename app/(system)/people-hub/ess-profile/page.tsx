@@ -156,11 +156,11 @@ function Profile({ company, user }: { company?: string; user?: string }) {
       </header>
       <section className="rounded-sm border-t-4 border border-t-brand-800 bg-gradient-to-r from-[#322E53]/[0.05] via-white to-[#EEC293]/15 p-5">
         <div className="flex flex-wrap items-center gap-4">
-          <Avatar className="h-14 w-14 rounded-sm">
+          <Avatar className="h-14 w-14 rounded-full">
             {employee.avatar_url && (
-              <AvatarImage src={employee.avatar_url} alt={name} />
+              <AvatarImage src={employee.avatar_url} alt={name} className="object-cover" />
             )}
-            <AvatarFallback className="rounded-sm bg-brand-100 text-brand-800">
+            <AvatarFallback className="rounded-full bg-brand-100 text-brand-800">
               {name
                 .split(/\s+/)
                 .slice(0, 2)

@@ -7,6 +7,7 @@ import {CalendarDays,CalendarClock,ChevronLeft,ChevronRight,Clock3,Coffee,MapPin
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {AppLoader} from '@/components/ui/app-loader';
+import {useModuleScope} from '@/hooks/use-module-visibility';
 import {useAppSelector} from '@/store/hooks';
 import {myScheduleService,type ScheduleDay} from '@/services/my-schedule.service';
 import {companyDate} from '@/lib/web-punch';
@@ -16,7 +17,7 @@ import {parseApiError} from '@/lib/api-error';
 const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 function dayName(day:ScheduleDay){return day.day_type==='holiday'?day.holiday?.name??'Holiday':day.day_type==='weekly_off'?'Weekly off':day.day_type==='unassigned'?'No shift assigned':day.shift?.name??'Shift details unavailable';}
 function dayTone(day:ScheduleDay){if(day.leaves?.some(leave=>leave.status==='approved'))return 'border-brand-600/20 bg-brand-600/10 text-primary';if(day.day_type==='holiday')return 'border-brand-500/30 bg-brand-500/20 text-brand-900';if(day.day_type==='weekly_off'||day.day_type==='unassigned')return 'border-border bg-muted/30 text-muted-foreground';return day.shift?.is_night_shift?'border-brand-400/30 bg-brand-400/15 text-primary':'border-primary/10 bg-primary/5 text-primary';}
-export function EssSchedulePage(){const tenant=useAppSelector(s=>s.auth.user?.tenant?.id);const user=useAppSelector(s=>s.auth.user?.id);const company=useAppSelector(s=>s.auth.company);return <Schedule key={`${tenant}:${user}:${company?.id}`} scope={`${tenant}:${user}:${company?.id}`} timezone={company?.timezone??'Asia/Karachi'}/>;}
+export function EssSchedulePage(){const {scope}=useModuleScope();const company=useAppSelector(s=>s.auth.company);return <Schedule key={scope} scope={scope} timezone={company?.timezone??'Asia/Karachi'}/>;}
 function Schedule({scope,timezone}:{scope:string;timezone:string}){
  const localToday=companyDate(timezone);const [month,setMonth]=useState(localToday.slice(0,7));const [selected,setSelected]=useState(localToday);const [view,setView]=useState<'calendar'|'agenda'>('calendar');const reduced=useReducedMotion();
  const query=useQuery({queryKey:['ess-schedule',scope,month],queryFn:({signal})=>myScheduleService.get(month,signal),retry:false});const data=query.data;const today=data?.today??localToday;const days=data?.days??[];const chosen=days.find(day=>day.date===selected);const [year,n]=month.split('-').map(Number);const count=new Date(Date.UTC(year,n,0)).getUTCDate();const offset=(new Date(`${month}-01T12:00:00Z`).getUTCDay()+6)%7;const byDate=new Map(days.map(day=>[day.date,day]));const upcoming=days.filter(day=>day.date>=today&&day.shift&&day.scheduled_minutes>0).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);const error=query.error?parseApiError(query.error):null;

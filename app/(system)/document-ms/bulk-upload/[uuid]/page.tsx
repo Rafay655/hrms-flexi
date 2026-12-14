@@ -181,7 +181,7 @@ export default function BulkBatchDetailPage() {
         <Button
           variant="ghost"
           size="icon"
-          onClick={() => router.push("/dms/bulk-upload")}
+          onClick={() => router.push("/document-ms/bulk-upload")}
           aria-label="Back"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -207,7 +207,7 @@ export default function BulkBatchDetailPage() {
             <p className="text-sm text-muted-foreground">
               Failed to load batch. The batch may not exist.
             </p>
-            <Button variant="outline" onClick={() => router.push("/dms/bulk-upload")}>
+            <Button variant="outline" onClick={() => router.push("/document-ms/bulk-upload")}>
               Back to Upload
             </Button>
           </CardContent>
@@ -306,7 +306,7 @@ export default function BulkBatchDetailPage() {
                   </div>
                   <Button
                     size="sm"
-                    onClick={() => router.push("/dms/documents")}
+                    onClick={() => router.push("/document-ms/documents")}
                   >
                     View documents
                   </Button>
