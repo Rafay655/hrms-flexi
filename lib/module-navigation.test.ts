@@ -67,3 +67,5 @@ it("opens Notify Pro on its dashboard and keeps Inbox as a separate screen", () 
 it("opens My ESS and keeps employee section links in its workspace",()=>{expect(moduleDestination(40)).toEqual({id:40,path:"/my-ess"});expect(moduleRoute("/my-ess/documents")?.id).toBe(40);expect(activeModuleLink("/my-ess/documents",40)).toBe("/my-ess/documents");});
 
 it("opens DMS on its explicit dashboard route",()=>{expect(moduleDestination(24)).toEqual({id:24,path:"/document-ms/dashboard"});expect(moduleRoute("/document-ms/documents")?.id).toBe(24);});
+
+it("opens the FlexiDesk dashboard while retaining the existing admin overview",()=>{expect(moduleDestination(35)).toEqual({id:35,path:"/flexi-desk"});expect(moduleRoute("/flexi-desk/admin")?.id).toBe(35);expect(moduleRoute("/flexi-desk/tickets")?.id).toBe(35);});

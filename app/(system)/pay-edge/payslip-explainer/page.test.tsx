@@ -1,0 +1,10 @@
+import {type ReactNode} from 'react';
+import {it,expect,vi,afterEach} from 'vitest';
+import {render,screen,fireEvent,cleanup,within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import Page from './page';
+vi.mock('recharts',()=>({ResponsiveContainer:({children}:{children:ReactNode})=><div>{children}</div>,PieChart:()=>null,Pie:()=>null,Cell:()=>null,Tooltip:()=>null}));
+vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
+afterEach(cleanup);
+it('shows the salary breakdown and expandable explanations',async()=>{render(<Page/>);expect(screen.getByRole('heading',{name:'Payslip explainer'})).toBeInTheDocument();expect(screen.getByText('Illustrative salary')).toBeInTheDocument();await userEvent.click(screen.getByText('Basic Salary',{selector:'summary'}));expect(screen.getByText('Fixed component and main base used for other salary calculations.')).toBeVisible();});
+it('updates and resets the scenario with deductions matching the displayed formula',async()=>{render(<Page/>);await userEvent.click(screen.getByRole('tab',{name:'What-if calculator'}));const input=screen.getByLabelText('Basic salary (PKR)');fireEvent.change(input,{target:{value:'200000'}});expect(input).toHaveValue(200000);const gross=200000+60000+25000+16*(200000/208)*2+15000;const net=gross-(200000*.12+gross*.0075+6200);const projected=screen.getByRole('heading',{name:'Your projected take-home'}).closest('section')!;expect(within(projected).getByText(`PKR ${Math.round(net).toLocaleString('en-PK')}`)).toBeInTheDocument();await userEvent.click(screen.getByRole('button',{name:'Reset scenario'}));expect(input).toHaveValue(120000);});

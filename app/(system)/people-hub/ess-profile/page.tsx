@@ -157,7 +157,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
       </header>
       <section className="rounded-sm border-t-4 border border-t-brand-800 bg-gradient-to-r from-[#322E53]/[0.05] via-white to-[#EEC293]/15 p-5">
         <div className="flex flex-wrap items-center gap-4">
-          <EmployeeAvatar name={name} photo={employee.avatar_url} sessionPhoto={sessionPhoto} className="h-14 w-14" />
+          <EmployeeAvatar key={employee.uuid} name={name} photo={employee.avatar_url} sessionPhoto={sessionPhoto} className="h-14 w-14" />
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-semibold text-brand-900">{name}</h2>
             <p className="mt-1 text-sm text-gray-600">

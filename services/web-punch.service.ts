@@ -31,6 +31,7 @@ export const webPunchService = {
     const body = new FormData();
     body.append('client_idempotency_key', input.client_idempotency_key);
     body.append('punch_type', input.punch_type);
+    if (input.selfie) body.append('file', input.selfie);
     body.append('lat', String(input.lat));
     body.append('lng', String(input.lng));
     body.append('accuracy_meters', String(input.accuracy_meters));

@@ -42,6 +42,8 @@ function PunchAttendance({ timeZone }: { timeZone: string }) {
   const { today, history, mutation, employeeId, clockIn } = useWebPunch(filters);
   const attendance = today.data?.data;
   const [location, setLocation] = useState<GpsLocation | null>(null);
+  const [selfie, setSelfie] = useState<File>();
+  const selfieInput = useRef<HTMLInputElement>(null);
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
   const [activePunch, setActivePunch] = useState<PunchType | null>(null);
@@ -59,6 +61,8 @@ function PunchAttendance({ timeZone }: { timeZone: string }) {
     try {
       const response = await mutation.mutateAsync(input);
       setRetryAttempt(null); toast.success(response.message || 'Your punch was recorded.');
+      setSelfie(undefined);
+      if (selfieInput.current) selfieInput.current.value = '';
       setFilters({ date: companyDate(timeZone), page: 1, per_page: 1000 });
     } catch (error) {
       const status = parseApiError(error).status;
@@ -91,7 +95,7 @@ function PunchAttendance({ timeZone }: { timeZone: string }) {
       if (!mounted.current) return;
       setLocation(gps); setLocating(false);
       const input: WebPunchInput = {
-        client_idempotency_key: crypto.randomUUID(), punch_type: type,
+        client_idempotency_key: crypto.randomUUID(), punch_type: type, selfie,
         lat: gps.lat, lng: gps.lng, accuracy_meters: gps.accuracy_meters,
         device_info: { user_agent: navigator.userAgent, timezone: timeZone },
       };
@@ -122,6 +126,13 @@ function PunchAttendance({ timeZone }: { timeZone: string }) {
 
 
       <section aria-label="Record attendance" className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="space-y-1 border-b border-gray-100 px-4 py-3">
+          <label htmlFor="attendance-selfie" className="block text-sm font-medium">Attendance selfie</label>
+          <input ref={selfieInput} id="attendance-selfie" type="file" accept="image/jpeg,image/png,image/webp"
+            capture="user" disabled={working || !!retryAttempt} aria-describedby="attendance-selfie-help"
+            onChange={event => setSelfie(event.currentTarget.files?.[0])} />
+          <p id="attendance-selfie-help" className="text-xs text-muted-foreground">Attach a selfie before punching if your company requires one.</p>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1E1B4B] text-xs font-semibold text-[#EEC293]">{attendance?.employee.name.split(' ').filter(Boolean).slice(0, 2).map(part => part[0]).join('') || <Clock3 className="h-4 w-4" />}</span>

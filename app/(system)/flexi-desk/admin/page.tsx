@@ -14,7 +14,7 @@ import { formatReportValue, formatTicketDate, parseApiError } from "@/lib/flexi-
 import { StatCard } from "@/components/flexi-desk/ReportViews";
 
 export default function AdminDashboardPage() {
-  const q = useQuery({ queryKey: flexiDeskKeys.dashboard(), queryFn: flexiDeskService.getDashboard, retry: false, refetchInterval: 60_000 });
+  const q = useQuery({ queryKey: flexiDeskKeys.dashboard(), queryFn: ({signal})=>flexiDeskService.getDashboard(signal), retry: false, refetchInterval: 60_000 });
 
   if (q.isPending) return <p className="p-6 text-sm text-gray-500">Loading…</p>;
   if (q.isError) return <p role="alert" className="m-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{parseApiError(q.error)?.message ?? "Could not load the dashboard. You may not have permission to view reports."}</p>;

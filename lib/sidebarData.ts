@@ -2044,8 +2044,8 @@ export const modules: ModuleItem[] = [
       {
         id: 350050,
         icon: "LayoutDashboard",
-        title: "Overview",
-        pathname: "/flexi-desk/admin",
+        title: "Dashboard",
+        pathname: "/flexi-desk",
       },
       {
         id: 350100,

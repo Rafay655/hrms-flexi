@@ -164,13 +164,7 @@ export const Sidebar: React.FC<{ collapsed?: boolean }> = ({ collapsed = false }
       {/* Header */}
       <div className={`py-5 border-b border-white/[0.07] ${collapsed?"px-0":"px-4"}`}>
         <div className={`flex items-center gap-2.5 ${collapsed?"justify-center":""}`}>
-          {!moduleName || moduleName.startsWith("Flexi") ? (
-            <FlexiBrandIcon variant="white" className="size-9" />
-          ) : (
-            <div title={moduleName} className="font-sidebar w-9 h-9 shrink-0 rounded-xl bg-[#EEC293] flex items-center justify-center text-indigo-950 font-semibold text-lg shadow-sm shadow-indigo-950/20 ring-1 ring-white/20">
-              {moduleName.charAt(0)}
-            </div>
-          )}
+          <FlexiBrandIcon variant="white" className="size-9 shrink-0" />
           <div className={collapsed ? "sr-only" : "min-w-0"}>
             <span className="font-sidebar block font-semibold text-white text-[14px] tracking-normal leading-5">
               {moduleName}

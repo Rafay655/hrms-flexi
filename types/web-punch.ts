@@ -37,6 +37,7 @@ export interface PunchListResponse {
   meta: { current_page: number; per_page: number; total: number; last_page: number };
 }
 export interface WebPunchInput {
+  selfie?: File;
   client_idempotency_key: string;
   punch_type: PunchType;
   lat: number;

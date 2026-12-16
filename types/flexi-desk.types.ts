@@ -543,3 +543,18 @@ export type AdminDashboard = {
 
 /** A person a ticket can be handed to (GET options/ticket-assignees): names and a workload count only. */
 export type TicketAssignee = { uuid: string; name: string; open_tickets: number };
+
+/** Extended seven-day snapshot; legacy AdminDashboard fields keep their separate contract. */
+export type FlexiDeskDashboardSnapshot = AdminDashboard & {
+ generated_at:string;reporting_date:string;timezone:string;
+ kpi:{open_tickets:number;unassigned:number;sla_at_risk:number;sla_breached:number;avg_resolution_hours:number|null;csat_average:number|null;csat_responses:number|null};
+ trend:{date:string;label:string;created:number;resolved:number}[];
+ status_distribution:{key:string;label:string;count:number}[];
+ workload:{id:string;name:string;open:number;at_risk:number}[];
+ sla:{within_target:number;at_risk:number;breached:number;paused:number;untracked:number};
+ attention:{key:string;label:string;note:string;count:number|null;href:string|null}[];
+ knowledge:{published_articles:number|null;views_7d:number|null;helpful_votes_7d:number|null};
+ recent_tickets:{id:string;uuid:string;reference:string;subject:string;category:string|null;requester:string|null;priority_key:string;priority:string;status_key:string;status:string;created_at:string;href:string|null}[];
+ availability:Record<string,{available:boolean;reason:string|null}>;
+ metric_notes:Record<string,string>;
+};

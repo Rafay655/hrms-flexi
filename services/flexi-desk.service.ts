@@ -11,7 +11,7 @@ import { api } from "@/lib/api";
 import { exportFilename } from "@/lib/flexi-desk";
 import type {
   TicketAssignee,
-  AdminDashboard,
+  FlexiDeskDashboardSnapshot,
   AdminCategory,
   AdminCategoryInput,
   AdminSubCategory,
@@ -128,9 +128,10 @@ export const flexiDeskService = {
     const res = await api.get(`${BASE}/reports/${key}`, { params: { ...(from ? { from } : {}), ...(to ? { to } : {}) } });
     return res.data.data as T;
   },
-  getDashboard: async (): Promise<AdminDashboard> => {
-    const res = await api.get(`${BASE}/reports/dashboard`);
-    return res.data.data as AdminDashboard;
+  getDashboard: async (signal?:AbortSignal): Promise<FlexiDeskDashboardSnapshot> => {
+    const res = await api.get(`${BASE}/reports/dashboard`,{signal});
+    if(res.data.success===false)throw new Error(res.data.message||"Unable to load the FlexiDesk dashboard.");
+    return res.data.data as FlexiDeskDashboardSnapshot;
   },
   /** The file for the same report and window that is on screen. Returns the bytes and the name the server chose. */
   downloadReport: async (key: string, format: "csv" | "pdf", from?: string, to?: string): Promise<{ blob: Blob; filename: string }> => {

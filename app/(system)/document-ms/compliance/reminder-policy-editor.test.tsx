@@ -1,0 +1,11 @@
+import {beforeEach,it,expect,vi} from 'vitest';
+import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {ReminderPolicyEditor} from './reminder-policy-editor';
+const svc=vi.hoisted(()=>({save:vi.fn()}));vi.mock('@/services/dms-compliance.service',async original=>({...await original<typeof import('@/services/dms-compliance.service')>(),dmsComplianceService:svc}));
+const saved=vi.fn();const policy={uuid:'type',name:'CNIC',configured:true,enabled:true,rules:[{days:10,recipients:['employee' as const,'manager' as const],roles:['hr_manager']}]};
+beforeEach(()=>{cleanup();vi.clearAllMocks();svc.save.mockResolvedValue({uuid:'type'});});
+function mount(){render(<QueryClientProvider client={new QueryClient({defaultOptions:{mutations:{retry:false}}})}><ReminderPolicyEditor policy={policy} roles={['hr_manager']} onClose={vi.fn()} onSaved={saved}/></QueryClientProvider>);}
+it('saves a boolean and the complete retained rule when disabled',async()=>{mount();fireEvent.click(screen.getByRole('switch'));fireEvent.click(screen.getByRole('button',{name:'Save policy'}));await waitFor(()=>expect(svc.save).toHaveBeenCalledWith('type',{enabled:false,rules:policy.rules}));expect(saved).toHaveBeenCalledTimes(1);});
+it('keeps the edited value and shows nested backend errors at its input',async()=>{svc.save.mockRejectedValue({response:{status:422,data:{errors:{'rules.0.days':['Use another reminder day.']}}}});mount();const input=screen.getByRole('spinbutton',{name:'Reminder 1 days'});fireEvent.change(input,{target:{value:'7'}});fireEvent.click(screen.getByRole('button',{name:'Save policy'}));await screen.findAllByText('Use another reminder day.');expect(input).toHaveValue(7);expect(input).toHaveAttribute('aria-invalid','true');expect(saved).not.toHaveBeenCalled();});
+it('prevents writes when an enabled policy has no reminder rules',()=>{mount();fireEvent.click(screen.getByRole('button',{name:'Remove reminder 1'}));fireEvent.click(screen.getByRole('button',{name:'Save policy'}));expect(screen.getByText('Add at least one reminder to enable this policy.')).toBeInTheDocument();expect(svc.save).not.toHaveBeenCalled();});
