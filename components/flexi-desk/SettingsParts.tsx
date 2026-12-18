@@ -4,13 +4,16 @@
 
 import React from "react";
 import Link from "next/link";
+import SearchableSelect from "@/components/ui/searchable-select";
+import { ListFilter } from "lucide-react";
 import { usePathname } from "next/navigation";
 
-export const fieldInput = "w-full rounded-lg border border-gray-300 p-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500";
-export const primaryButton = "rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500";
-export const secondaryButton = "rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500";
+export const fieldInput = "h-9 w-full rounded-none border border-border bg-background px-3 text-sm text-foreground outline-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
+export const primaryButton = "rounded-none bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+export const secondaryButton = "rounded-none border border-border px-3 py-1.5 text-sm text-foreground disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const TABS = [
+  { href: "/flexi-desk/settings", label: "Overview" },
   { href: "/flexi-desk/settings/categories", label: "Categories" },
   { href: "/flexi-desk/settings/routing", label: "Routing rules" },
   { href: "/flexi-desk/settings/sla", label: "SLA" },
@@ -20,12 +23,12 @@ export function SettingsTabs() {
   const pathname = usePathname();
 
   return (
-    <nav aria-label="Settings" className="flex gap-1 border-b border-gray-200">
+    <nav aria-label="Settings" className="flex w-full gap-1 overflow-x-auto border-b border-border bg-background font-sidebar">
       {TABS.map((t) => {
-        const active = pathname?.startsWith(t.href);
+        const active = t.label === "Overview" ? pathname === t.href : pathname?.startsWith(t.href);
 
         return (
-          <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined} className={`-mb-px border-b-2 px-3 py-2 text-sm ${active ? "border-indigo-600 font-medium text-indigo-700" : "border-transparent text-gray-600 hover:text-gray-900"}`}>
+          <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined} className={`inline-flex h-11 shrink-0 items-center justify-center whitespace-nowrap border-b-2 px-4 text-[length:var(--ui-control-size)] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none ${active ? "border-primary bg-gradient-to-b from-primary/[0.035] to-accent/15 text-primary" : "border-transparent text-muted-foreground hover:bg-muted/30 hover:text-primary"}`}>
             {t.label}
           </Link>
         );
@@ -35,27 +38,27 @@ export function SettingsTabs() {
 }
 
 export function FieldError({ id, message }: { id: string; message?: string }) {
-  return message ? <p id={id} role="alert" className="mt-1 text-xs text-red-700">{message}</p> : null;
+  return message ? <p id={id} role="alert" className="mt-1 text-xs text-destructive">{message}</p> : null;
 }
 
-/** A labelled field. The label wraps the control so it is announced, and an error is tied to it. */
+/** A labelled control with linked hint/error text and shared invalid styling. */
 export function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <label className="block text-xs text-gray-500">
-      {label}
-      <div className="mt-1 text-sm text-gray-900">{children}</div>
-      {hint && !error && <span className="mt-1 block text-xs text-gray-400">{hint}</span>}
-      <FieldError id={`${label}-error`} message={error} />
-    </label>
-  );
+  const id = React.useId();
+  return <div className="min-w-0 space-y-1.5"><label htmlFor={id} className="block text-sm font-medium text-foreground">{label}</label><div>{React.Children.map(children, child => React.isValidElement<Record<string, unknown>>(child) ? React.cloneElement(child, { id, "aria-invalid": !!error, "aria-describedby": error || hint ? `${id}-help` : undefined }) : child)}</div>{error ? <p id={`${id}-help`} role="alert" className="text-xs text-destructive">{error}</p> : hint ? <p id={`${id}-help`} className="text-xs leading-5 text-muted-foreground">{hint}</p> : null}</div>;
+}
+
+/** Keeps existing option values while using the product searchable select. */
+export function SettingsSelect({value,onChange,children,disabled,id,"aria-invalid":invalid,"aria-describedby":described}: {value: string | number; onChange:(event:{target:{value:string}})=>void; children:React.ReactNode; disabled?:boolean; className?:string; id?:string; "aria-invalid"?:boolean; "aria-describedby"?:string}) {
+ const options = React.Children.toArray(children).filter(React.isValidElement).map(child => {const option=child as React.ReactElement<{value:string | number; children:React.ReactNode}>;return {value:String(option.props.value),label:React.Children.toArray(option.props.children).join("")};});
+ return <SearchableSelect id={id} aria-invalid={invalid} aria-describedby={described} value={String(value)} onChange={value=>onChange({target:{value}})} options={options} disabled={disabled} allowAll={false} icon={ListFilter} widthClass="w-full" className="h-9 rounded-none" contentClassName="rounded-none font-sidebar" />;
 }
 
 export function SettingsShell({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto max-w-5xl space-y-5 p-6">
+    <div className="space-y-4 py-2 font-sidebar [&_button:not([role=switch])]:rounded-none">
       <header>
-        <h1 className="text-lg font-semibold text-gray-900">{title}</h1>
-        <p className="mt-1 text-sm text-gray-600">{intro}</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-primary">{title}</h1>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">{intro}</p>
       </header>
       <SettingsTabs />
       {children}

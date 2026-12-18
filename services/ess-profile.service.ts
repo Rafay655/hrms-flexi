@@ -1,5 +1,5 @@
 import {api} from '@/lib/api';
-import type {EssProfile,EssRequest,EssDocument,EssList} from '@/types/ess-profile';
+import type {EssProfile,EssRequest,EssDocument,EssList,ProfileReviewRequest,ProfileDecision} from '@/types/ess-profile';
 const BASE='/people-hub/ess/profile';
 function checked<T>(body:{success?:boolean;data:T}):T{if(body.success===false)throw body;return body.data;}
 function list<T>(body:{success?:boolean;data:T[]|{data:T[];meta?:EssList<T>['meta']};meta?:EssList<T>['meta']}):EssList<T>{const data=checked(body);const rows=Array.isArray(data)?data:data.data;const meta=body.meta??(!Array.isArray(data)?data.meta:undefined);if(!Array.isArray(rows)||!meta)throw new Error('Invalid paginated ESS response.');return {rows,meta};}
@@ -11,6 +11,6 @@ export const essProfileService={
  cancel:async(uuid:string,reason?:string)=>{const {data}=await api.post(BASE+'/change-requests/'+encodeURIComponent(uuid)+'/cancel',reason?{reason}:{});return checked<EssRequest>(data);},
  documents:async(params:{page:number;per_page:number},signal?:AbortSignal)=>{const {data}=await api.get(BASE+'/documents',{params,signal});return list<EssDocument>(data);},
  download:async(uuid:string,name?:string)=>{const response=await api.get(BASE+'/documents/'+encodeURIComponent(uuid)+'/download',{responseType:'blob'});return {blob:response.data as Blob,filename:attachmentFilename(response.headers['content-disposition'] ?? (name ? `filename="${name}"` : undefined))};},
- review:async(params:{page:number;per_page:number;status?:string},signal?:AbortSignal)=>{const {data}=await api.get('/people-hub/profile-change-requests',{params,signal});return list<EssRequest>(data);},
- decide:async(uuid:string,payload:{decision:'approved'|'rejected';decision_note:string})=>{const {data}=await api.post('/people-hub/profile-change-requests/'+encodeURIComponent(uuid)+'/decision',payload);return checked<EssRequest>(data);},
+ review:async(params:{page:number;per_page:number;status?:string},signal?:AbortSignal)=>{const {data}=await api.get('/people-hub/profile-change-requests',{params,signal});return list<ProfileReviewRequest>(data);},
+ decide:async(uuid:string,payload:ProfileDecision)=>{const {data}=await api.post('/people-hub/profile-change-requests/'+encodeURIComponent(uuid)+'/decision',payload);return checked<ProfileReviewRequest>(data);},
 };

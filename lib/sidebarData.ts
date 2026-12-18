@@ -119,6 +119,12 @@ export const modules: ModuleItem[] = [
             pathname: "/connect-central/access/modules",
           },
           {
+            id: 9045,
+            icon: "ShieldCheck",
+            title: "Role Access Studio",
+            pathname: "/connect-central/access/role-access-preview",
+          },
+          {
             id: 9043,
             icon: "KeyRound",
             title: "Permissions",

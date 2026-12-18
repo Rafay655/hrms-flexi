@@ -1,3 +1,5 @@
+import {normalizeLoanHubPage,type LoanHubPage} from "@/lib/loan-hub-list";
+import {normalizeApplicationPage,type ApplicationListPage} from "@/lib/loan-application-list";
 import {unwrapDashboard,type DashboardSnapshot,type DashboardFilters} from "@/types/module-dashboard";
 /**
  * services/loan-hub.ts
@@ -76,6 +78,10 @@ export const loanHubService = {
   }): Promise<EmiCalcResult> => api.get(`${BASE}/emi-calculator`, { params }).then(unwrap),
 
   // ── Applications ──────────────────────────────────────────────────────────
+  getApplicationPage: (params: {page?:number;status?:string;from?:string;to?:string} = {}, signal?:AbortSignal): Promise<ApplicationListPage> =>
+    api.get(`${BASE}/applications`, {params,signal}).then(response=>normalizeApplicationPage(response.data)),
+  getPendingApprovalPage: (page=1, signal?:AbortSignal): Promise<ApplicationListPage> =>
+    api.get(`${BASE}/approvals/pending`, {params:{page},signal}).then(response=>normalizeApplicationPage(response.data)),
   getApplications: (params?: Record<string, unknown>): Promise<LoanApplication[]> =>
     api.get(`${BASE}/applications`, { params }).then(unwrap),
   getApplication: (uuid: string): Promise<LoanApplication> =>
@@ -100,6 +106,8 @@ export const loanHubService = {
     api.post(`${BASE}/approvals/${uuid}/revision`, { notes }).then(unwrap),
 
   // ── Active loans ──────────────────────────────────────────────────────────
+  getLoanPage: (params: {page?:number;status?:string;category?:string} = {}, signal?:AbortSignal): Promise<LoanHubPage<Loan>> =>
+    api.get(`${BASE}/active`, {params,signal}).then(response=>normalizeLoanHubPage<Loan>(response.data)),
   getLoans: (params?: Record<string, unknown>): Promise<Loan[]> =>
     api.get(`${BASE}/active`, { params }).then(unwrap),
   getMine: (): Promise<{ loans: Loan[]; applications: LoanApplication[] }> =>
@@ -151,8 +159,8 @@ export const loanHubService = {
     api.post(`${BASE}/${uuid}/prepayment-request`, payload).then(unwrap),
 
   // ── Reports ───────────────────────────────────────────────────────────────
-  report: <T = unknown>(name: string, params?: Record<string, unknown>): Promise<T> =>
-    api.get(`${BASE}/reports/${name}`, { params }).then(unwrap),
+  report: <T = unknown>(name: string, params?: Record<string, unknown>, signal?:AbortSignal): Promise<T> =>
+    api.get(`${BASE}/reports/${name}`, { params,signal }).then(unwrap),
 
   // Download a tabular report as CSV or Excel (gap #7).
   downloadReport: async (name: string, format: "csv" | "xlsx" | "pdf" = "xlsx", params?: Record<string, unknown>): Promise<void> => {

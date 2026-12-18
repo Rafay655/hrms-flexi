@@ -10,3 +10,13 @@ it('submits exact field keys without company or employee body fields',async()=>{
 it('preserves validation errors and conflict responses',async()=>{const failure={success:false,errors:{field_key:['Unavailable']}};vi.mocked(api.post).mockResolvedValue({data:failure});await expect(service.submit({field_key:'field',requested_value:'x',reason:'Reason'})).rejects.toEqual(failure);});
 it('downloads authenticated blobs and honors safe attachment filenames',async()=>{const blob=new Blob(['file']);vi.mocked(api.get).mockResolvedValue({data:blob,headers:{'content-disposition':"attachment; filename*=UTF-8''Employment%20Contract.pdf"}});expect(await service.download('doc')).toEqual({blob,filename:'Employment Contract.pdf'});expect(api.get).toHaveBeenCalledWith('/people-hub/ess/profile/documents/doc/download',{responseType:'blob'});expect(attachmentFilename('attachment; filename="../unsafe.pdf"')).toBe('.._unsafe.pdf');});
 it('cancels with an optional reason and sends exact HR decision values',async()=>{vi.mocked(api.post).mockResolvedValue({data:{success:true,data:{}}});await service.cancel('request');expect(api.post).toHaveBeenCalledWith('/people-hub/ess/profile/change-requests/request/cancel',{});await service.decide('request',{decision:'rejected',decision_note:'Not verified'});expect(api.post).toHaveBeenLastCalledWith('/people-hub/profile-change-requests/request/decision',{decision:'rejected',decision_note:'Not verified'});});
+it('preserves a null or exact string in a reconciliation decision', async () => {
+  for (const value of [null, ' Current address ']) {
+    const history = {reconciled:true, applied_previous_value:value};
+    vi.mocked(api.post).mockResolvedValue({data:{success:true,data:{status:'approved',approval_history:history}}});
+    const decision = {decision:'approved', reconcile:true, expected_current_value:value, decision_note:'Verified records'} as const;
+    const result = await service.decide('request', decision);
+    expect(api.post).toHaveBeenLastCalledWith('/people-hub/profile-change-requests/request/decision', decision);
+    expect(result.approval_history).toEqual(history);
+  }
+});

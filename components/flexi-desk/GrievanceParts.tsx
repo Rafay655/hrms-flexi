@@ -5,6 +5,7 @@
  * a stage badge, the seven-stage timeline, and the evidence panel. No confidential text is rendered here.
  */
 
+import { AppLoader } from "@/components/ui/app-loader";
 import React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,7 @@ export function GrievanceStatusBadge({ status }: { status: GrievanceStatus }) {
 /** The seven stages, rendered from the fixed matrix so the UI can never invent one. */
 export function GrievanceTimeline({ current }: { current: GrievanceStatus }) {
   return (
-    <ol aria-label="Grievance progress" className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+    <ol aria-label="Grievance progress" className="flex flex-wrap gap-2 rounded-lg border border-border bg-muted/20 p-3 text-xs">
       {GRIEVANCE_STAGES.map((stage) => {
         const state = stageState(stage, current);
 
@@ -43,15 +44,15 @@ export function GrievanceTimeline({ current }: { current: GrievanceStatus }) {
             key={stage}
             aria-current={state === "current" ? "step" : undefined}
             className={cn(
-              "flex items-center gap-1.5",
-              state === "current" ? "font-semibold text-gray-900" : state === "done" ? "text-gray-600" : "text-gray-400",
+              "flex min-h-8 items-center gap-2 rounded-sm border px-2.5 py-1.5",
+              state === "current" ? "border-primary/20 bg-primary/10 font-semibold text-primary" : state === "done" ? "border-border bg-background text-primary" : "border-transparent text-muted-foreground",
             )}
           >
             <span
               aria-hidden="true"
               className={cn(
                 "inline-block h-2.5 w-2.5 rounded-full",
-                state === "current" ? "bg-indigo-600" : state === "done" ? "bg-emerald-500" : "border border-gray-300 bg-white",
+                state === "current" ? "bg-primary" : state === "done" ? "bg-brand-500" : "border border-border bg-background",
               )}
             />
             {grievanceStatusLabel(stage)}
@@ -118,7 +119,7 @@ export function EvidencePanel({ grievanceUuid, canUpload }: EvidenceProps) {
       <h2 id="evidence-heading" className="text-sm font-medium text-gray-900">Evidence</h2>
 
       {evidence.isPending ? (
-        <p className="text-sm text-gray-500" aria-busy="true">Loading evidence…</p>
+        <AppLoader variant="inline" label="Loading evidence…"/>
       ) : evidence.isError ? (
         <p role="alert" className="text-sm text-red-700">Could not load the evidence list.</p>
       ) : items.length === 0 ? (

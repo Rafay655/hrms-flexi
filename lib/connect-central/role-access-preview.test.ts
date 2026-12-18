@@ -1,0 +1,15 @@
+import {describe,it,expect} from "vitest";
+import {modules} from "@/lib/sidebarData";
+import {buildAccessCatalogue,emptyPolicy,setModuleAccess,setModuleViews,setPageAction,accessSummary,policyChanges} from "./role-access-preview";
+const catalogue=buildAccessCatalogue([{id:1,name:"PeopleHub",admin:false,Menu:[{id:1,title:"Employee management",subMenu:[{id:2,title:"Employees",pathname:"/people-hub/employees"},{id:3,title:"Future page",pathname:"/future",disabled:true},{id:4,title:"Unlinked"}]}]}]);
+const workspace=catalogue[0];const page=workspace.pages[0];
+describe("isolated role access prototype",()=>{
+ it("includes every navigation workspace and unique page identities",()=>{const full=buildAccessCatalogue(modules);expect(full).toHaveLength(modules.length);const ids=full.flatMap(workspace=>workspace.pages.map(page=>page.id));expect(new Set(ids).size).toBe(ids.length);expect(full.flatMap(workspace=>workspace.pages).some(page=>page.path?.includes("role-access-preview"))).toBe(false);});
+ it("preserves nested group names and marks unlinked/disabled pages unavailable",()=>{expect(page.group).toBe("Employee management");expect(workspace.pages.slice(1).every(page=>!page.available)).toBe(true);});
+ it("automatically enables workspace and View for an allowed action without mutating the source",()=>{const source=emptyPolicy();const draft=setPageAction(source,workspace,page,"edit",true);expect(draft.modules).toEqual(["1"]);expect(draft.pages[page.id]).toEqual(["view","edit"]);expect(source).toEqual(emptyPolicy());});
+ it("clears the page's actions when View is removed",()=>{const draft=setPageAction(emptyPolicy(),workspace,page,"delete",true);expect(setPageAction(draft,workspace,page,"view",false).pages[page.id]).toBeUndefined();});
+ it("clears only this workspace's rights when workspace access is turned off",()=>{const draft={modules:["1","other"],pages:{[page.id]:["view","edit"] as const,"other:page":["view"] as const}};const result=setModuleAccess({modules:draft.modules,pages:{[page.id]:[...draft.pages[page.id]],"other:page":[...draft.pages["other:page"]]}},workspace,false);expect(result.modules).toEqual(["other"]);expect(result.pages).toEqual({"other:page":["view"]});});
+ it("cannot grant unsupported actions or unavailable pages",()=>{const source=emptyPolicy();expect(setPageAction(source,workspace,page,"approve",true)).toBe(source);expect(setPageAction(source,workspace,workspace.pages[1],"view",true)).toBe(source);});
+ it("bulk page views do not create editing grants or grant unavailable pages",()=>{const policy=setModuleViews(emptyPolicy(),workspace,true);expect(policy.pages).toEqual({[page.id]:["view"]});expect(accessSummary(policy,catalogue)).toEqual({modules:1,pages:1,actions:0});});
+ it("reports exact changes and does not count a disabled workspace's stale grants",()=>{const policy=setPageAction(emptyPolicy(),workspace,page,"edit",true);expect(policyChanges(emptyPolicy(),policy,catalogue)).toHaveLength(3);expect(accessSummary({...policy,modules:[]},catalogue)).toEqual({modules:0,pages:0,actions:0});expect(policyChanges(policy,structuredClone(policy),catalogue)).toEqual([]);});
+});

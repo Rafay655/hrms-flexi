@@ -9,6 +9,14 @@
  */
 
 import React from "react";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { AppLoader } from "@/components/ui/app-loader";
+import { Modal } from "../../../connect-central/access/permissions/permission-dialog";
+import { useModuleScope } from "@/hooks/use-module-visibility";
+import { Plus, RefreshCw, SlidersHorizontal, ChevronDown, GripVertical } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ListingPage, ListingToolbar, ListingActions, listingButton } from "@/components/shared/listing-ui";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -16,7 +24,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { flexiDeskKeys, flexiDeskService } from "@/services/flexi-desk.service";
 import { flattenFieldErrors, moveItem, parseApiError, parseKeywords, routingRuleSummary, validateRoutingRuleForm, type RoutingLookups, type RoutingRuleFormInput } from "@/lib/flexi-desk";
 import type { AdminCategory, AdminSubCategory, Priority, RoutingRule, RoutingTargets } from "@/types/flexi-desk.types";
-import { Field, SettingsShell, fieldInput, primaryButton, secondaryButton } from "@/components/flexi-desk/SettingsParts";
+import { Field, SettingsTabs, SettingsSelect, fieldInput } from "@/components/flexi-desk/SettingsParts";
 
 const PRIORITIES: Priority[] = ["low", "normal", "high", "critical"];
 
@@ -39,8 +47,8 @@ function toForm(rule: RoutingRule): RoutingRuleFormInput {
   };
 }
 
-function RuleForm({ rule, rules, categories, subCategories, targets, onDone }: {
-  rule?: RoutingRule; rules: RoutingRule[]; categories: AdminCategory[]; subCategories: AdminSubCategory[]; targets: RoutingTargets | undefined; onDone: () => void;
+function RuleForm({ rule, rules, categories, subCategories, targets, onDone, onClose }: {
+  rule?: RoutingRule; rules: RoutingRule[]; categories: AdminCategory[]; subCategories: AdminSubCategory[]; targets: RoutingTargets | undefined; onDone: () => void; onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const [form, setForm] = React.useState<RoutingRuleFormInput>(rule ? toForm(rule) : emptyForm);
@@ -53,8 +61,9 @@ function RuleForm({ rule, rules, categories, subCategories, targets, onDone }: {
   const [error, setError] = React.useState<string | null>(null);
 
   const set = (patch: Partial<RoutingRuleFormInput>) => setForm((f) => ({ ...f, ...patch }));
-  const people = useQuery({ queryKey: flexiDeskKeys.routingTargets(term), queryFn: () => flexiDeskService.getRoutingTargets(term), enabled: term.trim().length >= 2, staleTime: 30_000 });
-  const subsOfCategory = subCategories.filter((s) => s.is_active && s.category_uuid === form.match_category_uuid);
+  const { scope } = useModuleScope();
+  const people = useQuery({ queryKey: [...flexiDeskKeys.routingTargets(term), scope], gcTime: 0, queryFn: () => flexiDeskService.getRoutingTargets(term), enabled: term.trim().length >= 2, staleTime: 30_000 });
+  const subsOfCategory = subCategories.filter((s) => (s.is_active || s.uuid === form.match_sub_category_uuid) && s.category_uuid === form.match_category_uuid);
 
   const save = useMutation({
     mutationFn: () => {
@@ -91,48 +100,49 @@ function RuleForm({ rule, rules, categories, subCategories, targets, onDone }: {
     const found = validateRoutingRuleForm(form);
     setErrors(found);
     setError(null);
-    if (Object.keys(found).length === 0) save.mutate();
+    if (!save.isPending && Object.keys(found).length === 0) save.mutate();
   };
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-lg border border-indigo-200 bg-indigo-50/40 p-4" aria-label={rule ? "Edit routing rule" : "New routing rule"}>
+    <Modal title={rule ? "Edit routing rule" : "Add routing rule"} description="Set matching conditions and choose a ticket destination." busy={save.isPending} onClose={onClose} footer={<><Button variant="outline" disabled={save.isPending} onClick={onClose}>Cancel</Button><Button type="submit" form="routing-settings-form" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</Button></>}>
+    <form id="routing-settings-form" noValidate onSubmit={submit} className="space-y-5" aria-label={rule ? "Edit routing rule" : "New routing rule"}><fieldset disabled={save.isPending} className="min-w-0 space-y-5">
       <Field label="Rule name" error={errors.rule_name}>
         <input value={form.rule_name} onChange={(e) => set({ rule_name: e.target.value })} maxLength={150} className={fieldInput} />
       </Field>
 
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-medium text-gray-900">When a ticket matches ALL of these</legend>
-        {errors.match_category_uuid && <p role="alert" className="text-xs text-red-700">{errors.match_category_uuid}</p>}
+      <fieldset className="space-y-3 border border-border bg-muted/10 p-4">
+        <legend className="text-sm font-medium text-primary">When a ticket matches ALL of these</legend>
+        {errors.match_category_uuid && <p role="alert" className="text-xs text-destructive">{errors.match_category_uuid}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Category">
-            <select value={form.match_category_uuid} onChange={(e) => set({ match_category_uuid: e.target.value, match_sub_category_uuid: "" })} className={fieldInput}>
+          <Field label="Category" error={errors.match_category_uuid}>
+            <SettingsSelect value={form.match_category_uuid} onChange={(e) => set({ match_category_uuid: e.target.value, match_sub_category_uuid: "" })} className={fieldInput}>
               <option value="">Any</option>
               {categories.filter((c) => c.is_active || c.uuid === form.match_category_uuid).map((c) => <option key={c.uuid} value={c.uuid}>{c.name}</option>)}
-            </select>
+            </SettingsSelect>
           </Field>
-          <Field label="Sub-category" hint={form.match_category_uuid ? undefined : "Choose a category first."}>
-            <select value={form.match_sub_category_uuid} disabled={!form.match_category_uuid} onChange={(e) => set({ match_sub_category_uuid: e.target.value })} className={fieldInput}>
+          <Field label="Sub-category" error={errors.match_sub_category_uuid} hint={form.match_category_uuid ? undefined : "Choose a category first."}>
+            <SettingsSelect value={form.match_sub_category_uuid} disabled={!form.match_category_uuid} onChange={(e) => set({ match_sub_category_uuid: e.target.value })} className={fieldInput}>
               <option value="">Any</option>
               {subsOfCategory.map((s) => <option key={s.uuid} value={s.uuid}>{s.name}</option>)}
-            </select>
+            </SettingsSelect>
           </Field>
-          <Field label="Requester's department">
-            <select value={form.match_department_id} onChange={(e) => set({ match_department_id: e.target.value })} className={fieldInput}>
+          <Field label="Requester's department" error={errors.match_department_id}>
+            <SettingsSelect value={form.match_department_id} onChange={(e) => set({ match_department_id: e.target.value })} className={fieldInput}>
               <option value="">Any</option>
               {(targets?.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            </SettingsSelect>
           </Field>
-          <Field label="Requester's branch">
-            <select value={form.match_branch_uuid} onChange={(e) => set({ match_branch_uuid: e.target.value })} className={fieldInput}>
+          <Field label="Requester's branch" error={errors.match_branch_uuid}>
+            <SettingsSelect value={form.match_branch_uuid} onChange={(e) => set({ match_branch_uuid: e.target.value })} className={fieldInput}>
               <option value="">Any</option>
               {(targets?.branches ?? []).map((b) => <option key={b.uuid} value={b.uuid}>{b.name}</option>)}
-            </select>
+            </SettingsSelect>
           </Field>
-          <Field label="Priority">
-            <select value={form.match_priority} onChange={(e) => set({ match_priority: e.target.value })} className={fieldInput}>
+          <Field label="Priority" error={errors.match_priority}>
+            <SettingsSelect value={form.match_priority} onChange={(e) => set({ match_priority: e.target.value })} className={fieldInput}>
               <option value="">Any</option>
               {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
+            </SettingsSelect>
           </Field>
           <Field label="Keywords (comma separated; any one matches)" error={errors.match_keywords} hint="Looked for in the subject and description.">
             <input value={form.match_keywords} onChange={(e) => set({ match_keywords: e.target.value })} className={fieldInput} />
@@ -140,189 +150,98 @@ function RuleForm({ rule, rules, categories, subCategories, targets, onDone }: {
         </div>
       </fieldset>
 
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-medium text-gray-900">Then</legend>
-        <div className="flex gap-4 text-sm text-gray-700">
+      <fieldset className="space-y-3 border border-border bg-muted/10 p-4">
+        <legend className="text-sm font-medium text-primary">Then</legend>
+        <div className="flex flex-wrap gap-4 border-b border-border pb-3 text-sm text-foreground [&_input]:accent-primary">
           <label className="flex items-center gap-1.5"><input type="radio" name="target-kind" checked={targetKind === "user"} onChange={() => { setTargetKind("user"); set({ assign_to_department_id: "" }); }} /> Assign to a person</label>
           <label className="flex items-center gap-1.5"><input type="radio" name="target-kind" checked={targetKind === "department"} onChange={() => { setTargetKind("department"); set({ assign_to_user_uuid: "" }); setPerson(null); }} /> Send to a department</label>
         </div>
-        {errors.assign_to_user_uuid && <p role="alert" className="text-xs text-red-700">{errors.assign_to_user_uuid}</p>}
-        {errors.assign_to_department_id && <p role="alert" className="text-xs text-red-700">{errors.assign_to_department_id}</p>}
+        {errors.assign_to_user_uuid && <p role="alert" className="text-xs text-destructive">{errors.assign_to_user_uuid}</p>}
+        {errors.assign_to_department_id && <p role="alert" className="text-xs text-destructive">{errors.assign_to_department_id}</p>}
 
         {targetKind === "user" ? (
           <div className="space-y-1">
-            <p className="text-sm text-gray-900">{person ? person.name : "Nobody chosen yet"}</p>
+            <p className="text-sm text-primary">{person ? person.name : "Nobody chosen yet"}</p>
             <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search a person by name…" aria-label="Search for a person to assign to" className={fieldInput} />
             {term.trim().length >= 2 && (
-              <ul className="max-h-36 overflow-auto rounded-lg border border-gray-200 bg-white text-sm">
-                {people.isPending ? <li className="px-3 py-2 text-gray-500">Searching…</li> : (people.data?.users ?? []).length === 0 ? <li className="px-3 py-2 text-gray-500">No matches.</li> : (
+              <ul className="max-h-36 overflow-auto rounded-lg border border-border bg-background text-sm">
+                {people.isError ? <li role="alert" className="p-3 text-destructive">Could not load people. Try another search.</li> : people.isPending ? <li className="p-3"><AppLoader label="Searching people…" /></li> : (people.data?.users ?? []).length === 0 ? <li className="px-3 py-2 text-muted-foreground">No matches.</li> : (
                   people.data!.users.map((u) => (
-                    <li key={u.uuid}><button type="button" onClick={() => { setPerson(u); set({ assign_to_user_uuid: u.uuid }); setTerm(""); }} className="block w-full px-3 py-2 text-left hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500">{u.name}</button></li>
+                    <li key={u.uuid}><button type="button" onClick={() => { setPerson(u); set({ assign_to_user_uuid: u.uuid }); setTerm(""); }} className="block w-full px-3 py-2 text-left hover:bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{u.name}</button></li>
                   ))
                 )}
               </ul>
             )}
           </div>
         ) : (
-          <Field label="Department">
-            <select value={form.assign_to_department_id} onChange={(e) => set({ assign_to_department_id: e.target.value })} className={fieldInput}>
+          <Field label="Department" error={errors.assign_to_department_id}>
+            <SettingsSelect value={form.assign_to_department_id} onChange={(e) => set({ assign_to_department_id: e.target.value })} className={fieldInput}>
               <option value="">Choose a department</option>
               {(targets?.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
+            </SettingsSelect>
           </Field>
         )}
 
-        <Field label="Also change the priority to (optional)">
-          <select value={override} onChange={(e) => setOverride(e.target.value)} className={fieldInput}>
+        <Field label="Also change the priority to (optional)" error={errors.priority_override}>
+          <SettingsSelect value={override} onChange={(e) => setOverride(e.target.value)} className={fieldInput}>
             <option value="">Keep the ticket&apos;s priority</option>
             {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          </SettingsSelect>
         </Field>
       </fieldset>
 
-      <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (an inactive rule is skipped but keeps its place)</label>
+      <label className="flex items-center justify-between gap-3 border border-border bg-muted/15 p-3 text-sm text-foreground"><Switch checked={active} onCheckedChange={setActive} disabled={save.isPending} /> Active (an inactive rule is skipped but keeps its place)</label>
 
-      {error && Object.keys(errors).length === 0 && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className={secondaryButton}>Cancel</button>
-        <button type="submit" disabled={save.isPending} className={primaryButton}>{save.isPending ? "Saving…" : rule ? "Save rule" : "Add rule"}</button>
-      </div>
-    </form>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </fieldset>
+    </form></Modal>
   );
 }
 
-function SortableRule({ rule, position, total, lookups, busy, onEdit, onDelete, onMove }: {
-  rule: RoutingRule; position: number; total: number; lookups: RoutingLookups; busy: boolean; onEdit: () => void; onDelete: () => void; onMove: (delta: number) => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: rule.uuid });
-  const summary = routingRuleSummary(rule, lookups);
-
-  return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`flex items-start gap-3 rounded-lg border bg-white p-3 ${isDragging ? "border-indigo-400 shadow-md" : "border-gray-200"} ${rule.is_active ? "" : "opacity-70"}`}>
-      <button type="button" {...attributes} {...listeners} aria-label={`Drag to reorder ${rule.rule_name}`} className="mt-0.5 cursor-grab rounded px-1 text-gray-400 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">⋮⋮</button>
-      <span className="mt-0.5 w-6 text-right text-xs font-medium text-gray-500" aria-label={`Position ${position} of ${total}`}>{position}</span>
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium text-gray-900">{rule.rule_name} {!rule.is_active && <span className="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-xs font-normal text-gray-600">Off</span>}</p>
-        <p className="text-gray-600"><span className="text-xs uppercase tracking-wide text-gray-400">When </span>{summary.when}</p>
-        <p className="text-gray-600"><span className="text-xs uppercase tracking-wide text-gray-400">Then </span>{summary.then}</p>
-        {rule.assign_to_user_uuid && rule.assign_to_user_can_work === false && (
-          <p role="note" className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900">
-            {rule.assign_to_user_name ?? "This person"} cannot work tickets, so this rule no longer assigns anything: its tickets wait in the unassigned queue and HR is alerted. Choose someone who can resolve tickets.
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-1 text-xs">
-        <button type="button" disabled={busy || position === 1} onClick={() => onMove(-1)} aria-label={`Move ${rule.rule_name} up`} className="rounded border border-gray-300 px-1.5 py-0.5 disabled:opacity-40">↑</button>
-        <button type="button" disabled={busy || position === total} onClick={() => onMove(1)} aria-label={`Move ${rule.rule_name} down`} className="rounded border border-gray-300 px-1.5 py-0.5 disabled:opacity-40">↓</button>
-        <button type="button" onClick={onEdit} className="ml-2 text-gray-600 underline">Edit</button>
-        <button type="button" onClick={onDelete} className="text-gray-600 underline">Delete</button>
-      </div>
-    </li>
-  );
+function SortableRule({rule,position,lookups,busy,dragDisabled,onEdit,onDelete}:{rule:RoutingRule;position:number;lookups:RoutingLookups;busy:boolean;dragDisabled:boolean;onEdit:()=>void;onDelete:()=>void}) {
+ const {attributes,listeners,setNodeRef,transform,transition,isDragging}=useSortable({id:rule.uuid,disabled:busy||dragDisabled});
+ const summary=routingRuleSummary(rule,lookups);
+ return <tr ref={setNodeRef} style={{transform:CSS.Translate.toString(transform?{...transform,x:0}:null),transition,position:"relative",zIndex:isDragging?20:undefined}} className={isDragging?"bg-muted shadow-lg":"bg-background hover:bg-muted/40"}>
+ <td className="w-10 border-b border-r border-border p-2"><button type="button" disabled={busy||dragDisabled} {...attributes} {...listeners} aria-label={`Drag to reorder ${rule.rule_name}`} className="flex size-8 touch-none items-center justify-center text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-30" style={{cursor:busy||dragDisabled?undefined:isDragging?"grabbing":"grab"}}><GripVertical className="size-4" /></button></td>
+ <td className="w-14 border-b border-r border-border p-3 text-muted-foreground">{position}</td>
+ <td className="border-b border-r border-border p-3"><p className="font-medium text-primary">{rule.rule_name}</p>{rule.assign_to_user_uuid&&rule.assign_to_user_can_work===false&&<p className="mt-2 max-w-sm text-xs text-destructive">The selected resolver cannot work tickets. Choose another person.</p>}</td>
+ <td className="max-w-sm border-b border-r border-border p-3 text-muted-foreground"><p className="break-words">{summary.when}</p></td><td className="max-w-xs border-b border-r border-border p-3 text-muted-foreground"><p className="break-words">{summary.then}</p></td>
+ <td className="border-b border-r border-border p-3"><span className="inline-flex whitespace-nowrap border border-primary/15 bg-primary/5 px-2 py-0.5 text-xs text-primary">{rule.is_active?"Active":"Inactive"}</span></td>
+ <td className="border-b border-border p-3"><ListingActions label={rule.rule_name} actions={[{label:"Edit",onSelect:onEdit,disabled:busy},{label:"Delete",onSelect:onDelete,disabled:busy}]} /></td>
+ </tr>;
 }
-
-export default function RoutingSettingsPage() {
-  const queryClient = useQueryClient();
-  const rulesQuery = useQuery({ queryKey: flexiDeskKeys.adminRules(), queryFn: flexiDeskService.listRoutingRules, retry: false });
-  const categoriesQuery = useQuery({ queryKey: flexiDeskKeys.adminCategories(), queryFn: flexiDeskService.listAdminCategories, retry: false });
-  const subsQuery = useQuery({ queryKey: flexiDeskKeys.adminSubCategories(), queryFn: flexiDeskService.listAdminSubCategories, retry: false });
-  const targetsQuery = useQuery({ queryKey: flexiDeskKeys.routingTargets(""), queryFn: () => flexiDeskService.getRoutingTargets(""), retry: false, staleTime: 60_000 });
-
-  const [editing, setEditing] = React.useState<string | "new" | null>(null);
-  const [message, setMessage] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const rules = React.useMemo(() => rulesQuery.data ?? [], [rulesQuery.data]);
-  const categories = React.useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
-  const subs = React.useMemo(() => subsQuery.data ?? [], [subsQuery.data]);
-
-  const lookups: RoutingLookups = React.useMemo(() => ({
-    categories: Object.fromEntries(categories.map((c) => [c.uuid, c.name])),
-    subCategories: Object.fromEntries(subs.map((s) => [s.uuid, s.name])),
-    departments: Object.fromEntries((targetsQuery.data?.departments ?? []).map((d) => [String(d.id), d.name])),
-    branches: Object.fromEntries((targetsQuery.data?.branches ?? []).map((b) => [b.uuid, b.name])),
-    users: Object.fromEntries(rules.filter((r) => r.assign_to_user_uuid && r.assign_to_user_name).map((r) => [r.assign_to_user_uuid!, r.assign_to_user_name!])),
-  }), [categories, subs, targetsQuery.data, rules]);
-
-  const reorder = useMutation({
-    mutationFn: (order: string[]) => flexiDeskService.reorderRoutingRules(order),
-    onMutate: async (order) => {
-      setError(null);
-      setMessage(null);
-      await queryClient.cancelQueries({ queryKey: flexiDeskKeys.adminRules() });
-      const previous = queryClient.getQueryData<RoutingRule[]>(flexiDeskKeys.adminRules());
-      if (previous) {
-        const byUuid = new Map(previous.map((r) => [r.uuid, r]));
-        queryClient.setQueryData(flexiDeskKeys.adminRules(), order.map((u) => byUuid.get(u)!).filter(Boolean));
-      }
-
-      return { previous };
-    },
-    onSuccess: (saved) => {
-      queryClient.setQueryData(flexiDeskKeys.adminRules(), saved);
-      setMessage("Order saved.");
-    },
-    onError: (err, _order, ctx) => {
-      if (ctx?.previous) queryClient.setQueryData(flexiDeskKeys.adminRules(), ctx.previous);
-      setError(parseApiError(err)?.message ?? "The order could not be saved. It has been put back as it was.");
-      queryClient.invalidateQueries({ queryKey: flexiDeskKeys.adminRules() });
-    },
-  });
-
-  const remove = useMutation({
-    mutationFn: (uuid: string) => flexiDeskService.deleteRoutingRule(uuid),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: flexiDeskKeys.adminRules() }),
-    onError: (err) => setError(parseApiError(err)?.message ?? "That did not work. Please try again."),
-  });
-
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-
-  const commit = (next: RoutingRule[]) => reorder.mutate(next.map((r) => r.uuid));
-  const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return;
-    const from = rules.findIndex((r) => r.uuid === e.active.id);
-    const to = rules.findIndex((r) => r.uuid === e.over!.id);
-    if (from >= 0 && to >= 0) commit(moveItem(rules, from, to));
-  };
-
-  const failed = rulesQuery.isError;
-
-  return (
-    <SettingsShell title="Routing rules" intro="Decide who a new ticket goes to. Rules are checked from the top and the first matching active rule wins. If none match, the sub-category's default resolver is used, then the unassigned queue.">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-gray-900">{rules.length} {rules.length === 1 ? "rule" : "rules"}</h2>
-        {editing !== "new" && <button type="button" onClick={() => setEditing("new")} className={primaryButton}>New rule</button>}
-      </div>
-
-      {editing === "new" && <RuleForm rules={rules} categories={categories} subCategories={subs} targets={targetsQuery.data} onDone={() => setEditing(null)} />}
-
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
-      {message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
-
-      {failed ? (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">Could not load the routing rules. You may not have permission to manage settings.</p>
-      ) : rulesQuery.isPending ? (
-        <p className="text-sm text-gray-500">Loading…</p>
-      ) : rules.length === 0 ? (
-        <p className="text-sm text-gray-500">No rules yet. Tickets go to the sub-category&apos;s default resolver, otherwise the unassigned queue.</p>
-      ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext items={rules.map((r) => r.uuid)} strategy={verticalListSortingStrategy}>
-            <ol className="space-y-2" aria-label="Routing rules in the order they are checked">
-              {rules.map((r, i) => (
-                <React.Fragment key={r.uuid}>
-                  {editing === r.uuid ? (
-                    <li><RuleForm rule={r} rules={rules} categories={categories} subCategories={subs} targets={targetsQuery.data} onDone={() => setEditing(null)} /></li>
-                  ) : (
-                    <SortableRule rule={r} position={i + 1} total={rules.length} lookups={lookups} busy={reorder.isPending} onEdit={() => setEditing(r.uuid)}
-                      onDelete={() => { if (window.confirm(`Delete the rule “${r.rule_name}”?`)) remove.mutate(r.uuid); }} onMove={(d) => commit(moveItem(rules, i, i + d))} />
-                  )}
-                </React.Fragment>
-              ))}
-            </ol>
-          </SortableContext>
-        </DndContext>
-      )}
-    </SettingsShell>
-  );
+export default function RoutingSettingsPage(){const {scope}=useModuleScope();return <RoutingSettings key={scope} scope={scope}/>;}
+function RoutingSettings({scope}:{scope:string}) {
+ const client=useQueryClient();
+ const rulesKey=[...flexiDeskKeys.adminRules(),scope];
+ const rulesQuery=useQuery({queryKey:rulesKey,queryFn:flexiDeskService.listRoutingRules,retry:false,gcTime:0});
+ const categoriesQuery=useQuery({queryKey:[...flexiDeskKeys.adminCategories(),scope],queryFn:flexiDeskService.listAdminCategories,retry:false,gcTime:0});
+ const subsQuery=useQuery({queryKey:[...flexiDeskKeys.adminSubCategories(),scope],queryFn:flexiDeskService.listAdminSubCategories,retry:false,gcTime:0});
+ const targetsQuery=useQuery({queryKey:[...flexiDeskKeys.routingTargets(""),scope],queryFn:()=>flexiDeskService.getRoutingTargets(""),retry:false,gcTime:0});
+ const [editing,setEditing]=React.useState<RoutingRule|"new"|null>(null);
+ const [target,setTarget]=React.useState<RoutingRule|null>(null);
+ const [search,setSearch]=React.useState("");const [status,setStatus]=React.useState("");
+ const [error,setError]=React.useState<string|null>(null);const [success,setSuccess]=React.useState<string|null>(null);
+ const [message,setMessage]=React.useState<string|null>(null);
+ const rules=React.useMemo(()=>rulesQuery.data??[],[rulesQuery.data]);
+ const lookups:RoutingLookups={categories:Object.fromEntries((categoriesQuery.data??[]).map(c=>[c.uuid,c.name])),subCategories:Object.fromEntries((subsQuery.data??[]).map(c=>[c.uuid,c.name])),departments:Object.fromEntries((targetsQuery.data?.departments??[]).map(c=>[String(c.id),c.name])),branches:Object.fromEntries((targetsQuery.data?.branches??[]).map(c=>[c.uuid,c.name])),users:Object.fromEntries(rules.filter(r=>r.assign_to_user_uuid&&r.assign_to_user_name).map(r=>[r.assign_to_user_uuid!,r.assign_to_user_name!]))};
+ const reorder=useMutation({mutationFn:(order:string[])=>flexiDeskService.reorderRoutingRules(order),onMutate:async order=>{setError(null);setMessage(null);await client.cancelQueries({queryKey:rulesKey});const previous=client.getQueryData<RoutingRule[]>(rulesKey);if(previous){const byId=new Map(previous.map(r=>[r.uuid,r]));client.setQueryData(rulesKey,order.map(id=>byId.get(id)!).filter(Boolean));}return {previous};},onSuccess:saved=>{client.setQueryData(rulesKey,saved);setMessage("Rule order saved.");},onError:(err,_,context)=>{if(context?.previous)client.setQueryData(rulesKey,context.previous);setError(parseApiError(err)?.message??"Could not save the order. The previous order has been restored.");void client.invalidateQueries({queryKey:rulesKey});}});
+ const remove=useMutation({mutationFn:(uuid:string)=>flexiDeskService.deleteRoutingRule(uuid),onSuccess:()=>{setTarget(null);setSuccess("Routing rule deleted.");void client.invalidateQueries({queryKey:flexiDeskKeys.adminRules()});},onError:err=>setError(parseApiError(err)?.message??"Could not delete the routing rule.")});
+ const queries=[rulesQuery,categoriesQuery,subsQuery,targetsQuery];const loading=queries.some(q=>q.isPending);const failed=queries.some(q=>q.isError);
+ const filtersActive=!!search.trim()||!!status;
+ const visible=rules.filter(rule=>(!status||String(rule.is_active)===status)&&[rule.rule_name,routingRuleSummary(rule,lookups).when,routingRuleSummary(rule,lookups).then].some(value=>value.toLowerCase().includes(search.trim().toLowerCase())));
+ const busy=reorder.isPending||remove.isPending;
+ const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
+ const onDragEnd=(event:DragEndEvent)=>{if(busy||filtersActive||!event.over||event.active.id===event.over.id)return;const from=rules.findIndex(r=>r.uuid===event.active.id);const to=rules.findIndex(r=>r.uuid===event.over!.id);if(from>=0&&to>=0)reorder.mutate(moveItem(rules,from,to).map(r=>r.uuid));};
+ const refresh=()=>queries.forEach(query=>void query.refetch());
+ return <ListingPage title="Routing rules" search={search} onSearch={setSearch} searchPlaceholder="Search rules, conditions or destinations…"><p className="text-sm leading-6 text-muted-foreground">Rules run from top to bottom. The first active match wins; otherwise tickets use the sub-category resolver or unassigned queue.</p><SettingsTabs/>
+ <section className="border border-border bg-background"><ListingToolbar filters={<><Popover><PopoverTrigger asChild><Button variant="outline" className={listingButton+" border-brand-500 bg-brand-500/30"}><SlidersHorizontal className="size-3.5"/>Filter{status&&" (1)"}<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-72 space-y-3 rounded-none font-sidebar"><p className="text-sm font-semibold">Filter routing rules</p><Field label="Status"><SettingsSelect value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option value="true">Active</option><option value="false">Inactive</option></SettingsSelect></Field><Button variant="outline" className={listingButton} onClick={()=>setStatus("")}>Clear filters</Button></PopoverContent></Popover><Button variant="outline" size="icon" aria-label="Refresh routing rules" className={listingButton} disabled={queries.some(q=>q.isFetching)||busy} onClick={refresh}><RefreshCw className="size-4"/></Button></>} actions={<Button className={listingButton} disabled={loading||failed||busy} onClick={()=>setEditing("new")}><Plus className="size-4"/>Add rule</Button>}/>
+ <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/15 px-4 py-2 text-xs text-muted-foreground"><span>{filtersActive?"Clear search and filters to reorder rules.":"Drag the handle vertically to change evaluation order. Keyboard: Space, arrow keys, Space."}</span><span aria-live="polite">{reorder.isPending?"Saving order…":message??`${visible.length} rules`}</span></div>
+ {error&&!target&&<p role="alert" className="border-b border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+ {failed?<div role="alert" className="space-y-3 p-6 text-sm"><p className="text-destructive">{parseApiError(queries.find(q=>q.isError)?.error)?.message??"Could not load routing settings."}</p><Button variant="outline" onClick={refresh}>Retry</Button></div>:loading?<AppLoader label="Loading routing settings…"/>:<DndContext sensors={sensors} modifiers={[({transform})=>({...transform,x:0})]} collisionDetection={closestCenter} onDragEnd={onDragEnd}><div className="h-[clamp(320px,65vh,720px)] overflow-auto"><table data-table-layout="custom" className="w-full min-w-[1000px] border-separate border-spacing-0 text-left font-sidebar text-[length:var(--data-table-body-size)]"><thead className="sticky top-0 z-30 bg-muted text-[length:var(--data-table-detail-size)] text-muted-foreground"><tr>{["","Order","Rule","Conditions","Destination","Status","Actions"].map((label,i)=><th key={i} scope="col" className="border-b border-r border-border px-3 py-3 font-medium last:border-r-0">{label||<span className="sr-only">Reorder</span>}</th>)}</tr></thead><tbody><SortableContext items={visible.map(r=>r.uuid)} strategy={verticalListSortingStrategy}>{visible.map(rule=><SortableRule key={rule.uuid} rule={rule} position={rules.findIndex(r=>r.uuid===rule.uuid)+1} lookups={lookups} busy={busy} dragDisabled={filtersActive} onEdit={()=>setEditing(rule)} onDelete={()=>{setError(null);setTarget(rule);}}/>)}</SortableContext>{!visible.length&&<tr><td colSpan={7} className="p-12 text-center text-sm text-muted-foreground">{filtersActive?"No matching routing rules.":"No rules yet. Add a rule to configure automatic assignment."}</td></tr>}</tbody></table></div></DndContext>}
+ <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">All rules are loaded together to preserve their evaluation order.</div></section>
+ {editing&&<RuleForm rule={editing==="new"?undefined:editing} rules={rules} categories={categoriesQuery.data??[]} subCategories={subsQuery.data??[]} targets={targetsQuery.data} onClose={()=>setEditing(null)} onDone={()=>{setEditing(null);setSuccess("Routing rule saved.");}}/>}
+ {target&&<Modal title="Delete routing rule?" description="This action cannot be undone." busy={remove.isPending} onClose={()=>setTarget(null)} footer={<><Button variant="outline" disabled={remove.isPending} onClick={()=>setTarget(null)}>Cancel</Button><Button variant="destructive" disabled={remove.isPending} onClick={()=>remove.mutate(target.uuid)}>{remove.isPending?"Deleting…":"Delete rule"}</Button></>}><p className="text-sm">Delete <strong>{target.rule_name}</strong>? New tickets will use the remaining matching rules.</p>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}</Modal>}
+ {success&&<Modal title="Changes saved" description="Routing settings are up to date." onClose={()=>setSuccess(null)} footer={<Button onClick={()=>setSuccess(null)}>Done</Button>}><p className="text-sm">{success}</p></Modal>}
+ </ListingPage>;
 }

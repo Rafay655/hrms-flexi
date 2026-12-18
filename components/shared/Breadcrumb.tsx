@@ -5,6 +5,7 @@ import { ChevronRight, Home } from "lucide-react";
 
 const SEGMENT_LABELS: Record<string, string> = {
   "my-ess": "My ESS",
+  "role-access-preview": "Role Access Studio",
   "flexi-hq": "Flexi HQ",
   "table-preview": "Table Preview",
   "people-hub": "People Hub",

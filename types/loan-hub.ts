@@ -120,10 +120,11 @@ export interface LoanApproval {
 export interface LoanApplication {
   uuid: string;
   application_number: string | null;
+  approval_owner?: string | null;
   status: ApplicationStatus;
   category: LoanCategory;
   employee_id: number;
-  employee?: { id: number; uuid: string; code: string | null };
+  employee?: { id: number; uuid: string; code: string | null; name?: string | null };
   loan_type_id: number;
   loan_type?: { uuid: string; code: string; name: string; category: LoanCategory };
   requested_amount: number | string;
@@ -192,7 +193,7 @@ export interface Loan {
   status: LoanStatus;
   category: LoanCategory;
   employee_id: number;
-  employee?: { id: number; uuid: string; code: string | null };
+  employee?: { id: number; uuid: string; code: string | null; name?: string | null };
   loan_type_id: number;
   loan_type?: { uuid: string; code: string; name: string; category: LoanCategory };
   principal_amount: number | string;

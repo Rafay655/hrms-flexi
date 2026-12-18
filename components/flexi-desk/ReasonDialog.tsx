@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { validateReason } from "@/lib/flexi-desk";
 
 type Props = {
@@ -26,6 +28,7 @@ export function ReasonDialog({ open, title, description, confirmLabel, busy, ser
 
   React.useEffect(() => {
     if (open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset the reason for each newly opened action.
       setReason("");
       setTouched(false);
       textareaRef.current?.focus();
@@ -46,22 +49,13 @@ export function ReasonDialog({ open, title, description, confirmLabel, busy, ser
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="reason-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !busy) {
-          onCancel();
-        }
-      }}
-    >
-      <form onSubmit={submit} className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl">
-        <h2 id="reason-dialog-title" className="text-lg font-semibold text-gray-900">{title}</h2>
-        <p className="text-sm text-gray-600">{description}</p>
+    <Dialog open onOpenChange={value=>{if(!value&&!busy)onCancel();}}>
+      <DialogContent showCloseButton={!busy} onEscapeKeyDown={event=>{if(busy)event.preventDefault();}} onInteractOutside={event=>{if(busy)event.preventDefault();}} className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden rounded-sm border-border bg-background p-0 font-sidebar sm:max-w-xl data-[state=open]:animate-none data-[state=closed]:animate-none">
+      <DialogHeader className="border-b border-border px-6 py-4"><DialogTitle>{title}</DialogTitle><DialogDescription className="text-xs leading-6">{description}</DialogDescription></DialogHeader>
+      <form onSubmit={submit} className="min-h-0 overflow-y-auto">
+      <div className="space-y-4 px-6 py-5">
         <div>
-          <label htmlFor="reason-text" className="mb-1 block text-sm font-medium text-gray-800">Reason</label>
+          <label htmlFor="reason-text" className="mb-1 block text-sm font-medium text-primary">Reason</label>
           <textarea
             id="reason-text"
             ref={textareaRef}
@@ -71,22 +65,17 @@ export function ReasonDialog({ open, title, description, confirmLabel, busy, ser
             rows={4}
             aria-invalid={touched && !!problem}
             aria-describedby="reason-help"
-            className="w-full rounded-lg border border-gray-300 p-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="w-full rounded-none border border-border bg-background p-3 text-[13px] leading-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 aria-invalid:border-destructive"
           />
-          <p id="reason-help" className={`mt-1 text-xs ${touched && problem ? "text-red-700" : "text-gray-500"}`}>
+          <p id="reason-help" className={`mt-1 text-xs ${touched && problem ? "text-destructive" : "text-muted-foreground"}`}>
             {touched && problem ? problem : (helpText ?? "Explain why. This is recorded on the ticket history and is never shown to the requester.")}
           </p>
         </div>
-        {serverError && <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-800">{serverError}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" disabled={busy} onClick={onCancel} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 disabled:opacity-50">
-            Cancel
-          </button>
-          <button type="submit" disabled={busy} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-            {busy ? "Working…" : confirmLabel}
-          </button>
-        </div>
+        {serverError && <p role="alert" className="rounded-lg bg-destructive/5 p-2 text-sm text-destructive">{serverError}</p>}
+      </div>
+      <DialogFooter className="border-t border-border bg-muted/20 px-6 py-4"><Button type="button" variant="outline" disabled={busy} onClick={onCancel} className="rounded-none">Cancel</Button><Button type="submit" disabled={busy} className="rounded-none">{busy?"Working…":confirmLabel}</Button></DialogFooter>
       </form>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,49 +1,7 @@
 "use client";
-
-import { pkr } from "@/lib/loan-hub";
-
-/**
- * RecoverySummaryCard — §7.3 monthly recovery summary: expected vs collected,
- * with the pending shortfall and a progress bar.
- */
-export function RecoverySummaryCard({
-  expected,
-  actual,
-  title = "This Month's Recovery",
-}: {
-  expected: number;
-  actual: number;
-  title?: string;
-}) {
-  const pct = expected > 0 ? Math.min(100, Math.round((actual / expected) * 100)) : 0;
-  const pending = Math.max(0, expected - actual);
-
-  return (
-    <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs">
-      <h3 className="text-sm font-semibold text-gray-800">{title}</h3>
-      <div className="mt-3 grid grid-cols-3 gap-3">
-        <Stat label="Expected" value={pkr(expected)} tone="text-gray-800" />
-        <Stat label="Collected" value={pkr(actual)} tone="text-emerald-600" />
-        <Stat label="Pending" value={pkr(pending)} tone={pending > 0 ? "text-amber-600" : "text-gray-400"} />
-      </div>
-      <div className="mt-4">
-        <div className="mb-1 flex justify-between text-xs text-gray-500">
-          <span>Recovery rate</span>
-          <span className="font-semibold tabular-nums">{pct}%</span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-          <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return (
-    <div>
-      <p className={`text-base font-semibold tabular-nums ${tone}`}>{value}</p>
-      <p className="text-[11px] text-gray-500">{label}</p>
-    </div>
-  );
+import {applicationMoney as money} from "@/lib/loan-application-list";
+import {recoveryMetrics} from "@/lib/loan-recovery";
+export function RecoverySummaryCard({expected,actual,title="Current month recovery"}:{expected:number|string|null|undefined;actual:number|string|null|undefined;title?:string}){
+ const metrics=recoveryMetrics(expected,actual);const percentage=metrics.percentage;
+ return <section className="flex h-full min-h-72 flex-col border border-border border-t-2 border-t-brand-500 bg-background p-5 font-sidebar"><h2 className="text-sm font-semibold text-primary">{title}</h2><p className="mt-1 text-xs text-muted-foreground">Expected deductions and recorded collections.</p><div className="mt-5"><p className="text-xs text-muted-foreground">Collected</p><p className="mt-1 break-words text-2xl font-semibold tabular-nums text-primary">{money(metrics.actual)}</p></div><dl className="mt-5 grid grid-cols-2 gap-3 border-y border-border py-3">{[["Expected",money(metrics.expected)],["Pending",money(metrics.pending)]].map(([label,value])=><div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium tabular-nums">{value}</dd></div>)}</dl><div className="mt-auto pt-4"><div className="mb-2 flex justify-between gap-3 text-xs"><span className="text-muted-foreground">Collection against expected</span><span className="font-semibold tabular-nums text-primary">{percentage!==null?`${percentage}%`:"—"}</span></div>{percentage!==null?<div role="progressbar" aria-label="Recovery against expected" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0,Math.min(100,percentage))} aria-valuetext={`${percentage}% of expected`} className="h-1.5 overflow-hidden bg-primary/10"><div style={{width:`${Math.max(0,Math.min(100,percentage))}%`}} className="h-full bg-primary"/></div>:<p className="text-[11px] text-muted-foreground">{metrics.expected===0?"No expected recovery recorded for this month.":"Recovery percentage is unavailable."}</p>}{metrics.aboveExpected!==null&&metrics.aboveExpected>0&&<p className="mt-2 text-[11px] text-muted-foreground">Collected above expected: {money(metrics.aboveExpected)}</p>}</div></section>;
 }

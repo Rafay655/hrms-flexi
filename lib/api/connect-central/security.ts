@@ -88,11 +88,12 @@ export async function getSecurityOverview(signal?: AbortSignal): Promise<Securit
 
 
 export async function getSecurityEvents(
-  params: SecurityEventsParams = {}
+  params: SecurityEventsParams = {},
+  signal?: AbortSignal
 ): Promise<SecurityEventsResponse> {
   const { data } = await api.get<SecurityEventsResponse>(
     "/connect-central/security-dashboard/events",
-    { params }
+    { params, signal }
   );
   return data;
 }
