@@ -1,742 +1,255 @@
 "use client";
 
-import { showApiError } from "@/lib/error-toast";
-import { useState, useEffect, useMemo } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
-import {
-  Eye,
-  Pencil,
-  Plus,
-  Trash2,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Loader2,
-} from "lucide-react";
+import { ChevronDown, Layers, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { AppLoader } from "@/components/ui/app-loader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import SearchableSelect from "@/components/ui/searchable-select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { ListingActions, ListingPage, ListingPagination, ListingTable, ListingToolbar, listingButton } from "@/components/shared/listing-ui";
+import { useModuleScope } from "@/hooks/use-module-visibility";
+import { parseApiError } from "@/lib/api-error";
 import { loanHubService } from "@/services/loan-hub";
-import type { LoanType } from "@/types/loan-hub";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { MoreVertical } from "lucide-react";   // already imported, but ensure it's there
-// ── Form data type ──────────────────────────────────
-interface LoanTypeFormData {
-  code: string;
-  name: string;
-  name_ur: string;
-  category: string;
-  description: string;
-  is_active: boolean;
-}
+import type { LoanCategory, LoanType } from "@/types/loan-hub";
+import { Modal } from "../../../connect-central/access/permissions/permission-dialog";
 
-const emptyForm = (): LoanTypeFormData => ({
-  code: "",
-  name: "",
-  name_ur: "",
-  category: "",
-  description: "",
-  is_active: true,
-});
+type DialogState =
+  | { kind: "create" }
+  | { kind: "view" | "edit" | "delete"; item: LoanType }
+  | { kind: "success"; message: string };
 
-// ── Debounce hook ────────────────────────────────────
-function useDebounced<T>(value: T, delay = 400) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
-}
+const categories = [{ value: "loan", label: "Loan" }, { value: "advance", label: "Advance" }];
+const statuses = [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }];
 
-// ── Component ────────────────────────────────────────
 export default function LoanTypesManager() {
-  const qc = useQueryClient();
-  const { data: allTypes = [], isLoading } = useQuery({
-    queryKey: ["loan-hub", "types"],
-    queryFn: () => loanHubService.getTypes(),
-  });
+  const { scope } = useModuleScope();
+  return <LoanTypes key={scope} scope={scope} />;
+}
 
-  // ── Filters & Pagination ──────────────────────────
+function LoanTypes({ scope }: { scope: string }) {
+  const client = useQueryClient();
+  const [dialog, setDialog] = useState<DialogState | null>(null);
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebounced(search, 400);
-  const [perPage, setPerPage] = useState(10);
+  const [category, setCategory] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [sort, setSort] = useState("default");
   const [page, setPage] = useState(1);
-  const [sortField, setSortField] = useState<keyof LoanType | null>(null);
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [size, setSize] = useState(10);
 
-  // ── Client-side filtering / sorting / pagination ──
-  const filtered = useMemo(() => {
-    let list = allTypes as LoanType[];
-    if (debouncedSearch) {
-      const q = debouncedSearch.toLowerCase();
-      list = list.filter(
-        (t) =>
-          t.code.toLowerCase().includes(q) ||
-          t.name.toLowerCase().includes(q) ||
-          t.category?.toLowerCase().includes(q)
-      );
-    }
-    if (sortField) {
-      list = [...list].sort((a, b) => {
-        const aVal = (a[sortField] ?? "") as string;
-        const bVal = (b[sortField] ?? "") as string;
-        const cmp = aVal < bVal ? -1 : aVal > bVal ? 1 : 0;
-        return sortDir === "asc" ? cmp : -cmp;
-      });
-    }
-    return list;
-  }, [allTypes, debouncedSearch, sortField, sortDir]);
-
-  const totalEntries = filtered.length;
-  const totalPages = Math.ceil(totalEntries / perPage);
-  const safePage = Math.max(1, Math.min(page, totalPages || 1));
-  const paginated = filtered.slice((safePage - 1) * perPage, safePage * perPage);
-
-  const showingFrom = totalEntries > 0 ? (safePage - 1) * perPage + 1 : 0;
-  const showingTo = totalEntries > 0 ? Math.min(safePage * perPage, totalEntries) : 0;
-
-  // ── Modal states ──────────────────────────────────
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [formMode, setFormMode] = useState<"create" | "edit">("create");
-  const [selectedItem, setSelectedItem] = useState<LoanType | null>(null);
-  const [viewItem, setViewItem] = useState<LoanType | null>(null);
-  const [deleteItem, setDeleteItem] = useState<LoanType | null>(null);
-  const [form, setForm] = useState<LoanTypeFormData>(emptyForm());
-
-  // ── Mutations ─────────────────────────────────────
-  const createMutation = useMutation({
-    mutationFn: (data: LoanTypeFormData) => loanHubService.createType(data as Partial<LoanType>),
-    onSuccess: () => {
-      toast.success("Loan type created.");
-      qc.invalidateQueries({ queryKey: ["loan-hub", "types"] });
-      setIsFormOpen(false);
-      setForm(emptyForm());
-    },
-    onError: (e: any) => showApiError(e, { fallbackMessage: e?.response?.data?.message ?? "Could not create loan type." }),
+  const query = useQuery({
+    queryKey: ["loan-hub", "types", scope],
+    queryFn: ({ signal }) => loanHubService.getTypes(undefined, signal),
+    gcTime: 0,
+    retry: false,
   });
-
-  const updateMutation = useMutation({
-    mutationFn: ({ uuid, data }: { uuid: string; data: LoanTypeFormData }) =>
-      loanHubService.updateType(uuid, data as Partial<LoanType>),
-    onSuccess: () => {
-      toast.success("Loan type updated.");
-      qc.invalidateQueries({ queryKey: ["loan-hub", "types"] });
-      setIsFormOpen(false);
-      setSelectedItem(null);
-      setForm(emptyForm());
-    },
-    onError: (e: any) => showApiError(e, { fallbackMessage: e?.response?.data?.message ?? "Could not update loan type." }),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (uuid: string) => loanHubService.deleteType(uuid),
-    onSuccess: () => {
-      toast.success("Loan type deleted.");
-      qc.invalidateQueries({ queryKey: ["loan-hub", "types"] });
-      setDeleteItem(null);
-    },
-    onError: (e: any) => {
-      showApiError(e, { fallbackMessage: e?.response?.data?.message ?? "Could not delete loan type." });
-      setDeleteItem(null);
-    },
-  });
-
-  // ── Handlers ──────────────────────────────────────
-  const openCreate = () => {
-    setFormMode("create");
-    setSelectedItem(null);
-    setForm(emptyForm());
-    setIsFormOpen(true);
-  };
-
-  const openEdit = (item: LoanType) => {
-    setFormMode("edit");
-    setSelectedItem(item);
-    setForm({
-      code: item.code,
-      name: item.name,
-      name_ur: item.name_ur ?? "",
-      category: item.category ?? "",
-      description: item.description ?? "",
-      is_active: item.is_active,
-    });
-    setIsFormOpen(true);
-  };
-
-  const openView = (item: LoanType) => setViewItem(item);
-
-  const handleSave = () => {
-    if (!form.code.trim() || !form.name.trim() || !form.category.trim()) {
-      toast.error("Code, Name and Category are required.");
-      return;
-    }
-    if (formMode === "create") {
-      createMutation.mutate(form);
-    } else if (selectedItem) {
-      updateMutation.mutate({ uuid: selectedItem.uuid, data: form });
-    }
-  };
-
-  const handleSort = (field: keyof LoanType) => {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortField(field);
-      setSortDir("asc");
-    }
-  };
-
-  // Reset page when search or perPage changes
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch, perPage]);
+  const term = search.trim().toLowerCase();
+  const rows = (query.data ?? []).filter(item =>
+    (category === "all" || item.category === category) &&
+    (status === "all" || item.is_active === (status === "active")) &&
+    [item.code, item.name, item.name_ur, item.category].some(value => value?.toLowerCase().includes(term)),
+  );
+  if (sort === "name" || sort === "name-desc") {
+    rows.sort((a, b) => a.name.localeCompare(b.name) * (sort === "name-desc" ? -1 : 1));
+  }
+  if (sort === "code" || sort === "code-desc") {
+    rows.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }) * (sort === "code-desc" ? -1 : 1));
+  }
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const current = Math.min(page, pages);
+  const offset = (current - 1) * size;
+  const visible = rows.slice(offset, offset + size);
+  const filterCount = [category !== "all", status !== "all", sort !== "default"].filter(Boolean).length;
+  const close = () => setDialog(null);
+  function saved(message: string) {
+    void client.invalidateQueries({ queryKey: ["loan-hub", "types"] });
+    setDialog({ kind: "success", message });
+  }
 
   return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
-        <CardHeader className="border-b">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-2xl font-bold text-gray-900">
-                Loan Types
-              </CardTitle>
-              <p className="text-sm text-gray-500 mt-1">
-                {totalEntries.toLocaleString()} types · Configure loan & advance products
-              </p>
-            </div>
-            <Button
-              className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2"
-              onClick={openCreate}
-            >
-              <Plus className="h-4 w-4" /> Add Loan Type
-            </Button>
+    <ListingPage title="Loan Types" search={search} onSearch={value => { setSearch(value); setPage(1); }}
+      searchPlaceholder="Search by name, code or category…">
+      <p className="text-sm text-muted-foreground">Manage the loan and advance types available to your company.</p>
+      <section className="border border-border bg-background">
+        <ListingToolbar filters={<>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className={listingButton + " border-brand-500 bg-brand-500/30"}>
+                <SlidersHorizontal className="size-3.5" />Filter{filterCount > 0 && " (" + filterCount + ")"}<ChevronDown className="size-3.5" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] space-y-4 rounded-none font-sidebar">
+              <p className="text-sm font-semibold">Filter loan types</p>
+              <Choice label="Category" value={category} options={[{ value: "all", label: "All categories" }, ...categories]}
+                onChange={value => { setCategory(value); setPage(1); }} />
+              <Choice label="Status" value={status} options={[{ value: "all", label: "All statuses" }, ...statuses]}
+                onChange={value => { setStatus(value); setPage(1); }} />
+              <Choice label="Sort by" value={sort} options={[{ value: "default", label: "Default order" }, { value: "name", label: "Name (ascending)" }, { value: "name-desc", label: "Name (descending)" }, { value: "code", label: "Code (ascending)" }, { value: "code-desc", label: "Code (descending)" }]}
+                onChange={value => { setSort(value); setPage(1); }} />
+              <Button variant="outline" className={listingButton} onClick={() => { setCategory("all"); setStatus("all"); setSort("default"); setPage(1); }}>Clear filters</Button>
+            </PopoverContent>
+          </Popover>
+          <Button variant="outline" size="icon" className={listingButton} aria-label="Refresh loan types"
+            disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" /></Button>
+        </>} actions={<Button className={listingButton} onClick={() => setDialog({ kind: "create" })}>
+          <Plus className="size-4" />Add loan type
+        </Button>} />
+        {query.isError ? (
+          <div role="alert" className="space-y-3 p-6 text-sm">
+            <p className="text-destructive">{parseApiError(query.error).message}</p>
+            <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry</Button>
           </div>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          {/* Filters */}
-          <div className="flex flex-col md:flex-row gap-4 mb-6">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-              <Input
-                placeholder="Search by code, name or category…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-10 border-gray-300 focus:border-[#1E1B4B] focus:ring-[#1E1B4B]"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-gray-600">Show</span>
-              <Select
-                value={perPage.toString()}
-                onValueChange={(value) => setPerPage(Number(value))}
-              >
-                <SelectTrigger className="w-20 border-gray-300">
-                  <SelectValue placeholder="10" />
-                </SelectTrigger>
-                <SelectContent>
-                  {[10, 25, 50, 100].map((size) => (
-                    <SelectItem key={size} value={size.toString()}>
-                      {size}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <span className="text-sm text-gray-600">entries</span>
-            </div>
-          </div>
-
-          {/* Stats Bar */}
-          <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="text-sm">
-                <span className="text-gray-600">Showing</span>
-                <span className="font-semibold mx-1 text-gray-900">
-                  {showingFrom.toLocaleString()}
-                </span>
-                <span className="text-gray-600">to</span>
-                <span className="font-semibold mx-1 text-gray-900">
-                  {showingTo.toLocaleString()}
-                </span>
-                <span className="text-gray-600">of</span>
-                <span className="font-semibold mx-1 text-gray-900">
-                  {totalEntries.toLocaleString()}
-                </span>
-                <span className="text-gray-600">entries</span>
-              </div>
-              {isLoading && (
-                <Badge variant="outline" className="gap-1 border-blue-200 bg-blue-50">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  Loading...
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          {/* Table */}
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
-                  <tr>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider w-12">
-                      SR. NO.
-                    </th>
-                    <th
-                      className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                      onClick={() => handleSort("code")}
-                    >
-                      CODE{" "}
-                      {sortField === "code" && (sortDir === "asc" ? "▲" : "▼")}
-                    </th>
-                    <th
-                      className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider cursor-pointer hover:bg-gray-100"
-                      onClick={() => handleSort("name")}
-                    >
-                      NAME{" "}
-                      {sortField === "name" && (sortDir === "asc" ? "▲" : "▼")}
-                    </th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      CATEGORY
-                    </th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      SCOPE
-                    </th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      STATUS
-                    </th>
-                    <th className="py-3 px-6 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                      ACTIONS
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-100">
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center">
-                        <Loader2 className="h-6 w-6 animate-spin mx-auto text-gray-400" />
-                        <p className="text-gray-500 mt-2">Loading loan types...</p>
-                      </td>
-                    </tr>
-                  ) : paginated.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-gray-500">
-                        No loan types found.
-                      </td>
-                    </tr>
-                  ) : (
-                    paginated.map((type, idx) => (
-                      <tr key={type.uuid} className="hover:bg-gray-50 transition-colors">
-                        <td className="py-4 px-6 text-sm text-gray-500">
-                          {showingFrom + idx}
-                        </td>
-                        <td className="py-4 px-6 text-sm font-mono font-semibold text-gray-900">
-                          {type.code}
-                        </td>
-                        <td className="py-4 px-6 text-sm font-medium text-gray-900">
-                          {type.name}
-                        </td>
-                        <td className="py-4 px-6 text-sm capitalize text-gray-700">
-                          {type.category}
-                        </td>
-                        <td className="py-4 px-6 text-sm">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                              type.is_system
-                                ? "bg-gray-100 text-gray-500"
-                                : "bg-brand-100 text-brand-700"
-                            }`}
-                          >
-                            {type.is_system ? "System" : "Company"}
-                          </span>
-                        </td>
-                        <td className="py-4 px-6 text-sm">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                              type.is_active
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-gray-100 text-gray-500"
-                            }`}
-                          >
-                            {type.is_active ? "Active" : "Inactive"}
-                          </span>
-                        </td>
-                      <td className="py-4 px-6 text-center">
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <Button variant="ghost" size="icon" className="h-8 w-8">
-        <MoreVertical className="h-4 w-4" />
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      <DropdownMenuItem onClick={() => openView(type)}>
-        <Eye className="mr-2 h-3.5 w-3.5" /> View
-      </DropdownMenuItem>
-      {!type.is_system && (
-        <>
-          <DropdownMenuItem onClick={() => openEdit(type)}>
-            <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => setDeleteItem(type)}
-            className="text-red-600"
-          >
-            <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete
-          </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination */}
-            {!isLoading && totalEntries > 0 && (
-              <div className="border-t border-gray-200 bg-gray-50 px-6 py-4">
-                <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="text-sm text-gray-600">
-                    Page <span className="font-semibold text-gray-900">{safePage}</span> of{" "}
-                    <span className="font-semibold text-gray-900">{totalPages}</span>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(1)}
-                      disabled={safePage === 1}
-                      className="border-gray-300"
-                    >
-                      <ChevronsLeft className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(Math.max(1, safePage - 1))}
-                      disabled={safePage === 1}
-                      className="border-gray-300"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-
-                    <div className="flex items-center space-x-1 mx-2">
-                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                        let pageNum;
-                        if (totalPages <= 5) pageNum = i + 1;
-                        else if (safePage <= 3) pageNum = i + 1;
-                        else if (safePage >= totalPages - 2) pageNum = totalPages - 4 + i;
-                        else pageNum = safePage - 2 + i;
-                        return (
-                          <Button
-                            key={pageNum}
-                            variant={safePage === pageNum ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => setPage(pageNum)}
-                            className={
-                              safePage === pageNum
-                                ? "bg-[#1E1B4B] hover:bg-[#2A2675] border-[#1E1B4B]"
-                                : "border-gray-300 hover:bg-gray-100"
-                            }
-                          >
-                            {pageNum}
-                          </Button>
-                        );
-                      })}
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(Math.min(totalPages, safePage + 1))}
-                      disabled={safePage === totalPages}
-                      className="border-gray-300"
-                    >
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setPage(totalPages)}
-                      disabled={safePage === totalPages}
-                      className="border-gray-300"
-                    >
-                      <ChevronsRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="text-sm text-gray-600">
-                    <span className="font-semibold text-gray-900">
-                      {showingFrom.toLocaleString()}
-                    </span>
-                    {" - "}
-                    <span className="font-semibold text-gray-900">
-                      {showingTo.toLocaleString()}
-                    </span>
-                    {" of "}
-                    <span className="font-semibold text-gray-900">
-                      {totalEntries.toLocaleString()}
-                    </span>
-                    {" entries"}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* ── Create / Edit Modal ────────────────────────── */}
-      <Dialog
-        open={isFormOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsFormOpen(false);
-            setSelectedItem(null);
-            setForm(emptyForm());
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-[600px]">
-          <DialogHeader>
-            <DialogTitle>
-              {formMode === "create" ? "Add Loan Type" : "Edit Loan Type"}
-            </DialogTitle>
-            <DialogDescription>
-              {formMode === "create"
-                ? "Fill in the details to add a new loan type."
-                : "Make changes to the loan type below."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4 py-4">
-            {/* Code */}
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="code" className="text-right font-medium">
-                Code *
-              </Label>
-              <Input
-                id="code"
-                value={form.code}
-                onChange={(e) => setForm({ ...form, code: e.target.value })}
-                className="col-span-3"
-                maxLength={20}
-              />
-            </div>
-
-            {/* Name */}
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="name" className="text-right font-medium">
-                Name *
-              </Label>
-              <Input
-                id="name"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="col-span-3"
-                maxLength={150}
-              />
-            </div>
-
-            {/* Urdu Name */}
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="name_ur" className="text-right font-medium">
-                Urdu Name
-              </Label>
-              <Input
-                id="name_ur"
-                value={form.name_ur}
-                onChange={(e) => setForm({ ...form, name_ur: e.target.value })}
-                className="col-span-3"
-              />
-            </div>
-
-            {/* Category */}
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="category" className="text-right font-medium">
-                Category *
-              </Label>
-              <Input
-                id="category"
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="col-span-3"
-              />
-            </div>
-
-            {/* Description */}
-            <div className="grid grid-cols-4 items-start gap-4">
-              <Label htmlFor="description" className="text-right font-medium pt-2">
-                Description
-              </Label>
-              <textarea
-                id="description"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                rows={3}
-                className="col-span-3 rounded-md border border-gray-200 px-3 py-2 text-sm focus:border-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#1E1B4B]/20"
-              />
-            </div>
-
-            {/* Status */}
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label className="text-right font-medium">Status</Label>
-              <Select
-                value={form.is_active ? "active" : "inactive"}
-                onValueChange={(val) =>
-                  setForm({ ...form, is_active: val === "active" })
-                }
-              >
-                <SelectTrigger className="col-span-3">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="inactive">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setIsFormOpen(false);
-                setSelectedItem(null);
-                setForm(emptyForm());
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSave}
-              disabled={createMutation.isPending || updateMutation.isPending}
-              className="bg-[#1E1B4B] hover:bg-[#2A2675] text-white"
-            >
-              {createMutation.isPending || updateMutation.isPending ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
-                </>
-              ) : formMode === "create" ? (
-                "Create Type"
-              ) : (
-                "Save Changes"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── View Modal ──────────────────────────────────── */}
-      <Dialog open={viewItem !== null} onOpenChange={() => setViewItem(null)}>
-        <DialogContent className="sm:max-w-[520px]">
-          <DialogHeader>
-            <DialogTitle className="text-brand-900">{viewItem?.name}</DialogTitle>
-          </DialogHeader>
-          {viewItem && (
-            <dl className="grid grid-cols-2 gap-3 text-sm">
-              <Field label="Code" value={viewItem.code} />
-              <Field label="Category" value={viewItem.category} />
-              <Field
-                label="Scope"
-                value={viewItem.is_system ? "System default" : "Company"}
-              />
-              <Field
-                label="Status"
-                value={viewItem.is_active ? "Active" : "Inactive"}
-              />
-              {viewItem.name_ur && <Field label="Urdu name" value={viewItem.name_ur} />}
-              {viewItem.description && (
-                <div className="col-span-2">
-                  <Field label="Description" value={viewItem.description} />
-                </div>
-              )}
-            </dl>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setViewItem(null)}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Delete Confirmation ──────────────────────────── */}
-      <AlertDialog open={deleteItem !== null} onOpenChange={() => setDeleteItem(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete “{deleteItem?.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This loan type will be permanently removed. This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => deleteItem && deleteMutation.mutate(deleteItem.uuid)}
-              className="bg-red-600 hover:bg-red-700"
-              disabled={deleteMutation.isPending}
-            >
-              {deleteMutation.isPending ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Deleting...
-                </>
-              ) : (
-                "Delete"
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+        ) : <>
+          <ListingTable rows={visible} rowKey={item => item.uuid} empty="No loan types match your search or filters."
+            loading={query.isPending ? <AppLoader label="Loading loan types…" /> : undefined}
+            columns={[
+              { key: "sr", label: "Sr.", className: "w-16", render: (_, index) => offset + index + 1 },
+              { key: "name", label: "Loan type", render: item => <div><p className="font-medium text-primary">{item.name}</p>{item.name_ur && <p dir="auto" className="mt-1 w-fit text-xs text-muted-foreground">{item.name_ur}</p>}</div> },
+              { key: "code", label: "Code", render: item => item.code },
+              { key: "category", label: "Category", render: item => <span className="capitalize">{item.category}</span> },
+              { key: "scope", label: "Scope", render: item => item.is_system ? "System default" : "Company" },
+              { key: "status", label: "Status", render: item => <span className={"inline-flex whitespace-nowrap border px-2 py-0.5 text-xs " + (item.is_active ? "border-primary/20 bg-primary/5 text-primary" : "border-border bg-muted text-muted-foreground")}>{item.is_active ? "Active" : "Inactive"}</span> },
+              { key: "actions", label: "Actions", className: "w-20 text-center", render: item => <ListingActions label={item.name} actions={[
+                { label: "View details", onSelect: () => setDialog({ kind: "view", item }) },
+                ...(!item.is_system ? [
+                  { label: "Edit", onSelect: () => setDialog({ kind: "edit", item }) },
+                  { label: "Delete", onSelect: () => setDialog({ kind: "delete", item }) },
+                ] : []),
+              ]} /> },
+            ]} />
+          {!query.isPending && <ListingPagination page={current} pages={pages} total={rows.length} count={visible.length} size={size}
+            onPage={setPage} onSize={value => { setSize(value); setPage(1); }} />}
+        </>}
+      </section>
+      {(dialog?.kind === "create" || dialog?.kind === "edit") && <LoanTypeEditor
+        item={dialog.kind === "edit" ? dialog.item : undefined} onClose={close} onSaved={saved} />}
+      {dialog?.kind === "view" && <Modal title={dialog.item.name} description="Loan type details" onClose={close}
+        footer={<Button variant="outline" onClick={close}>Close</Button>}>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          {[
+            ["Code", dialog.item.code], ["Category", dialog.item.category],
+            ["Scope", dialog.item.is_system ? "System default" : "Company"],
+            ["Status", dialog.item.is_active ? "Active" : "Inactive"], ["Urdu name", dialog.item.name_ur],
+            ["Description", dialog.item.description],
+          ].map(([label, value]) => <div key={label} className="min-w-0 border-b border-border pb-3">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd dir="auto" className="mt-1 whitespace-pre-wrap break-words text-sm">{value || "—"}</dd>
+          </div>)}
+        </dl>
+      </Modal>}
+      {dialog?.kind === "delete" && <DeleteType item={dialog.item} onClose={close} onSaved={saved} />}
+      {dialog?.kind === "success" && <Modal title={dialog.message} description="The loan type catalogue has been updated."
+        onClose={close} footer={<Button onClick={close}>Done</Button>}>{null}</Modal>}
+    </ListingPage>
   );
 }
 
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[11px] uppercase tracking-wide text-gray-400">{label}</dt>
-      <dd className="font-medium capitalize text-brand-900">{value}</dd>
-    </div>
-  );
+function Choice({ label, value, options, onChange, id, invalid, describedBy, disabled }: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  id?: string;
+  invalid?: boolean;
+  describedBy?: string;
+  disabled?: boolean;
+}) {
+  return <div className="space-y-1.5">
+    {!id && <p className="text-xs font-medium">{label}</p>}
+    <SearchableSelect id={id} aria-label={label} aria-invalid={invalid} aria-describedby={describedBy}
+      disabled={disabled} value={value} options={options} onChange={onChange} allowAll={false}
+      icon={Layers} widthClass="w-full" className="h-9 rounded-none" contentClassName="rounded-none font-sidebar" />
+  </div>;
+}
+
+function LoanTypeEditor({ item, onClose, onSaved }: { item?: LoanType; onClose: () => void; onSaved: (message: string) => void }) {
+  const [form, setForm] = useState({
+    code: item?.code ?? "", name: item?.name ?? "", name_ur: item?.name_ur ?? "",
+    category: item?.category ?? "", description: item?.description ?? "", is_active: item?.is_active ?? true,
+  });
+  const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const lock = useRef(false);
+  const save = useMutation({
+    mutationFn: (payload: Partial<LoanType>) => item ? loanHubService.updateType(item.uuid, payload) : loanHubService.createType(payload),
+    retry: false,
+    onSuccess: () => onSaved(item ? "Loan type updated" : "Loan type created"),
+    onError: error => setErrors(parseApiError(error).fieldErrors),
+    onSettled: () => { lock.current = false; },
+  });
+
+  function change<K extends keyof typeof form>(field: K, value: typeof form[K]) {
+    setForm(previous => ({ ...previous, [field]: value }));
+    setErrors(previous => ({ ...previous, [field]: [] }));
+    if (save.isError) save.reset();
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (lock.current) return;
+    const validation: Record<string, string[]> = {};
+    if (!form.code.trim()) validation.code = ["Enter a code."];
+    if (!form.name.trim()) validation.name = ["Enter a display name."];
+    if (!categories.some(option => option.value === form.category)) validation.category = ["Choose Loan or Advance."];
+    save.reset();
+    setErrors(validation);
+    if (Object.keys(validation).length) return;
+    lock.current = true;
+    save.mutate({ ...form, code: form.code.trim(), name: form.name.trim(), category: form.category as LoanCategory });
+  }
+
+  return <Modal title={item ? "Edit loan type" : "Add loan type"} description="Set the name, category and availability of this loan type."
+    busy={save.isPending} onClose={onClose} footer={<>
+      <Button variant="outline" onClick={onClose} disabled={save.isPending}>Cancel</Button>
+      <Button type="submit" form="loan-type-form" disabled={save.isPending}>{save.isPending ? "Saving…" : item ? "Save changes" : "Create type"}</Button>
+    </>}>
+    <form id="loan-type-form" noValidate onSubmit={submit} className="space-y-4">
+      {save.error && <p role="alert" className="text-sm text-destructive">{parseApiError(save.error).message}</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="code" label="Code (required)" error={errors.code}><Input id="code" required value={form.code} onChange={event => change("code", event.target.value)} disabled={save.isPending} aria-invalid={!!errors.code?.length} aria-describedby={errors.code?.length ? "code-error" : undefined} /></Field>
+        <Field id="category" label="Category (required)" error={errors.category}><Choice id="category" label="Category" options={categories} value={form.category} onChange={value => change("category", value)} disabled={save.isPending} invalid={!!errors.category?.length} describedBy={errors.category?.length ? "category-error" : undefined} /></Field>
+        <Field id="name" label="Display name (required)" error={errors.name}><Input id="name" required value={form.name} onChange={event => change("name", event.target.value)} disabled={save.isPending} aria-invalid={!!errors.name?.length} aria-describedby={errors.name?.length ? "name-error" : undefined} /></Field>
+        <Field id="name_ur" label="Urdu name" error={errors.name_ur}><Input id="name_ur" dir="rtl" lang="ur" value={form.name_ur} onChange={event => change("name_ur", event.target.value)} disabled={save.isPending} aria-invalid={!!errors.name_ur?.length} aria-describedby={errors.name_ur?.length ? "name_ur-error" : undefined} /></Field>
+      </div>
+      <Field id="description" label="Description" error={errors.description}><Textarea id="description" rows={3} value={form.description} onChange={event => change("description", event.target.value)} disabled={save.isPending} aria-invalid={!!errors.description?.length} aria-describedby={errors.description?.length ? "description-error" : undefined} /></Field>
+      <div className="flex items-center justify-between gap-3 border border-border bg-muted/20 p-3">
+        <Label htmlFor="loan-type-active">Active</Label>
+        <Switch id="loan-type-active" checked={form.is_active} onCheckedChange={value => change("is_active", value)} disabled={save.isPending} />
+      </div>
+      {!!errors.is_active?.length && <p role="alert" className="text-xs text-destructive">{errors.is_active.join(" ")}</p>}
+    </form>
+  </Modal>;
+}
+
+function Field({ id, label, error, children }: { id: string; label: string; error?: string[]; children: ReactNode }) {
+  return <div className="min-w-0 space-y-2">
+    <Label htmlFor={id}>{label}</Label>
+    {children}
+    {!!error?.length && <p id={id + "-error"} role="alert" className="text-xs text-destructive">{error.join(" ")}</p>}
+  </div>;
+}
+
+function DeleteType({ item, onClose, onSaved }: { item: LoanType; onClose: () => void; onSaved: (message: string) => void }) {
+  const lock = useRef(false);
+  const remove = useMutation({
+    mutationFn: () => loanHubService.deleteType(item.uuid),
+    retry: false,
+    onSuccess: () => onSaved("Loan type deleted"),
+    onSettled: () => { lock.current = false; },
+  });
+  return <Modal title="Delete loan type?" description="Review the type before removing it from your catalogue."
+    busy={remove.isPending} onClose={onClose} footer={<>
+      <Button variant="outline" onClick={onClose} disabled={remove.isPending}>Cancel</Button>
+      <Button variant="destructive" disabled={remove.isPending} onClick={() => {
+        if (lock.current) return;
+        lock.current = true;
+        remove.mutate();
+      }}>{remove.isPending ? "Deleting…" : "Delete type"}</Button>
+    </>}>
+    <p className="text-sm">Delete <strong>{item.name}</strong> ({item.code})?</p>
+    {remove.error && <p role="alert" className="text-sm text-destructive">{parseApiError(remove.error).message}</p>}
+  </Modal>;
 }

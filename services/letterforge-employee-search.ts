@@ -9,6 +9,7 @@
  */
 
 import { api } from "@/lib/api";
+import { employeeService } from "@/services/employee.service";
 
 export interface LetterEmployeeOption {
   uuid: string;
@@ -55,20 +56,29 @@ function buildName(row: OnboardingEmployeeRow): string {
   return row.employee_code || "Unnamed Employee";
 }
 
-export async function searchLetterEmployees(q: string, perPage = 10): Promise<LetterEmployeeOption[]> {
+export async function searchLetterEmployees(q: string, perPage = 10, signal?: AbortSignal): Promise<LetterEmployeeOption[]> {
   if (q.trim().length < 2) return [];
   const { data } = await api.get("/people-hub/onboarding", {
     params: { search: q, per_page: perPage },
+    signal,
   });
+  if (data.success === false) throw data;
   const rows: OnboardingEmployeeRow[] = data.data?.data ?? data.data ?? [];
-  return rows.map((row) => {
-    const fields = flattenFields(row);
-    return {
-      uuid: row.id,
-      name: buildName(row),
-      employee_code: row.employee_code ?? "",
-      designation: fieldValue(fields, "field_dsg") || null,
-      department: fieldValue(fields, "field_dp1") || null,
-    };
-  });
+  return rows.map(toEmployeeOption);
+}
+
+export async function listEmployeeOptions(signal?: AbortSignal): Promise<LetterEmployeeOption[]> {
+  const rows = await employeeService.getAll<OnboardingEmployeeRow>({ per_page: 100 }, signal);
+  return [...new Map(rows.map(row => [row.id, toEmployeeOption(row)])).values()];
+}
+
+function toEmployeeOption(row: OnboardingEmployeeRow): LetterEmployeeOption {
+  const fields = flattenFields(row);
+  return {
+    uuid: row.id,
+    name: buildName(row),
+    employee_code: row.employee_code ?? "",
+    designation: fieldValue(fields, "field_dsg") || null,
+    department: fieldValue(fields, "field_dp1") || null,
+  };
 }

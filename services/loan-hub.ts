@@ -40,8 +40,13 @@ export const loanHubService = {
   dashboard: (params?: DashboardFilters, signal?: AbortSignal): Promise<LoanDashboard & DashboardSnapshot> => api.get(`${BASE}/dashboard`, {params,signal}).then(response=>unwrapDashboard<LoanDashboard & DashboardSnapshot>(response.data)),
 
   // ── Loan types ────────────────────────────────────────────────────────────
-  getTypes: (params?: Record<string, unknown>): Promise<LoanType[]> =>
-    api.get(`${BASE}/types`, { params }).then(unwrap),
+  getTypes: async (params?: Record<string, unknown>, signal?: AbortSignal): Promise<LoanType[]> => {
+    const response = await api.get(`${BASE}/types`, { params, signal });
+    if (response.data.success === false) throw response.data;
+    const types = unwrap(response);
+    if (!Array.isArray(types)) throw new Error("Loan types returned an unsupported response.");
+    return types;
+  },
   createType: (payload: Partial<LoanType>): Promise<LoanType> =>
     api.post(`${BASE}/types`, payload).then(unwrap),
   updateType: (uuid: string, payload: Partial<LoanType>): Promise<LoanType> =>
@@ -49,8 +54,13 @@ export const loanHubService = {
   deleteType: (uuid: string): Promise<void> => api.delete(`${BASE}/types/${uuid}`).then(() => undefined),
 
   // ── Policies ──────────────────────────────────────────────────────────────
-  getPolicies: (params?: Record<string, unknown>): Promise<LoanPolicy[]> =>
-    api.get(`${BASE}/policies`, { params }).then(unwrap),
+  getPolicies: async (params?: Record<string, unknown>, signal?: AbortSignal): Promise<LoanPolicy[]> => {
+    const response = await api.get(BASE + "/policies", { params, signal });
+    if (response.data.success === false) throw response.data;
+    const policies = unwrap(response);
+    if (!Array.isArray(policies)) throw new Error("Loan policies returned an unsupported response.");
+    return policies;
+  },
   createPolicy: (payload: Partial<LoanPolicy>): Promise<LoanPolicy> =>
     api.post(`${BASE}/policies`, payload).then(unwrap),
   updatePolicy: (uuid: string, payload: Partial<LoanPolicy>): Promise<LoanPolicy> =>
@@ -110,8 +120,15 @@ export const loanHubService = {
     api.get(`${BASE}/active`, {params,signal}).then(response=>normalizeLoanHubPage<Loan>(response.data)),
   getLoans: (params?: Record<string, unknown>): Promise<Loan[]> =>
     api.get(`${BASE}/active`, { params }).then(unwrap),
-  getMine: (): Promise<{ loans: Loan[]; applications: LoanApplication[] }> =>
-    api.get(`${BASE}/my`).then(unwrap),
+  getMine: async (signal?: AbortSignal): Promise<{ loans: Loan[]; applications: LoanApplication[] }> => {
+    const response = await api.get(`${BASE}/my`, { signal });
+    if (response.data.success === false) throw response.data;
+    const data = unwrap(response);
+    if (!Array.isArray(data?.loans) || !Array.isArray(data?.applications)) {
+      throw new Error("My Loans returned an incomplete response.");
+    }
+    return data;
+  },
   getLoan: (uuid: string): Promise<Loan> => api.get(`${BASE}/${uuid}`).then(unwrap),
   disburse: (uuid: string, payload: Record<string, unknown>): Promise<Loan> =>
     api.post(`${BASE}/${uuid}/disburse`, payload).then(unwrap),

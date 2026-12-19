@@ -1485,12 +1485,6 @@ export const modules: ModuleItem[] = [
         pathname: "/loan-hub/recovery",
       },
       {
-        id: 320500,
-        icon: "BarChart3",
-        title: "Reports",
-        pathname: "/loan-hub/reports",
-      },
-      {
         id: 320600,
         icon: "UserRound",
         title: "My Loans",
