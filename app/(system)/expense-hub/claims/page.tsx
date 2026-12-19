@@ -1,6 +1,10 @@
 'use client';
 
 import { showApiError } from "@/lib/error-toast";
+import Link from 'next/link';
+import { useModuleScope } from '@/hooks/use-module-visibility';
+import { applicationDate } from '@/lib/loan-application-list';
+import { Modal } from '../../connect-central/access/permissions/permission-dialog';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -9,32 +13,22 @@ import {
   Pencil,
   Trash2,
   Eye,
-  MoreVertical,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
+  RefreshCw,
+  SlidersHorizontal,
   Send,
   Ban,
   CheckCircle,
-  FileText,
   Loader2,
   Calendar,
-  Wallet,
-  Clock,
   Receipt,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { AppLoader } from '@/components/ui/app-loader';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import SearchableSelect from '@/components/ui/searchable-select';
+import { ListingActions, ListingPage, ListingPagination, ListingTable, ListingToolbar, listingButton } from '@/components/shared/listing-ui';
 import {
   Select,
   SelectContent,
@@ -60,9 +54,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { expenseHubService } from '@/services/expense-hub';
-import { useEmployees } from '@/hooks/useEmployees';
+import { ExpenseApplicant, ExpenseRequestTabs, useExpenseRequestAccess } from '../components/request-controls';
 import { CLAIM_STATUS_LABEL, claimStatusTone, pkr } from '@/lib/expense-hub';
 import { useExpenseList } from '@/lib/use-expense-list';
 import type { ClaimType, ClaimLinePayload, ExpenseClaim } from '@/types/expense-hub';
@@ -99,7 +92,7 @@ const emptyLine = (): DraftLine => ({
 // Small helper for consistently-styled section labels inside the form
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
-    <Label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">
+    <Label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
       {children}
     </Label>
   );
@@ -107,7 +100,20 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 
 // ── Main Component ──────────────────────────────────
 export default function ClaimsListPage() {
+  const { scope } = useModuleScope();
+  return <ClaimsContent key={scope} scope={scope} />;
+}
+
+function ClaimsContent({ scope }: { scope: string }) {
   const queryClient = useQueryClient();
+  const access = useExpenseRequestAccess('expense.claim');
+  const [tab, setTab] = useState<'mine' | 'team'>('mine');
+  const team = access.team && tab === 'team';
+  const [decision, setDecision] = useState<{ claim: ExpenseClaim; action: 'approve' | 'reject' } | null>(null);
+  const [reason, setReason] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [perPage, setPerPage] = useState(20);
 
   const {
     items: claims,
@@ -119,12 +125,14 @@ export default function ClaimsListPage() {
     setSearch,
     setPage,
     resetPage,
-  } = useExpenseList(['expense-hub', 'claims'], expenseHubService.getClaims, {
-    filters: {},
+  } = useExpenseList(['expense-hub', 'claims', scope, team ? 'team' : 'mine'], team ? expenseHubService.teamClaims : expenseHubService.myClaims, {
+    perPage,
+    keepPrevious: false,
+    filters: {
+      ...(statusFilter && { status: statusFilter }),
+      ...(typeFilter && { claim_type: typeFilter }),
+    },
   });
-
-  const [statusFilter, setStatusFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
 
   // ── Categories ───────────────────────────────────
   const { data: catData } = useQuery({
@@ -133,10 +141,6 @@ export default function ClaimsListPage() {
     staleTime: 60_000,
   });
   const categories = catData?.items ?? [];
-
-  // ── Employees (for dropdown) ─────────────────────
-  const { data: employeesData } = useEmployees({ per_page: 1000, detailed: 0 });
-  const employees = employeesData ?? [];
 
   // ── Modal states ────────────────────────────────
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -166,7 +170,7 @@ export default function ClaimsListPage() {
   );
 
   // ── Fetch claim detail for edit/view ────────────
-  const { data: editClaim } = useQuery({
+  const { data: editClaim, isError: detailError, refetch: retryDetails } = useQuery({
     queryKey: ['expense-hub', 'claim', selectedClaim?.uuid],
     queryFn: () => expenseHubService.getClaim(selectedClaim!.uuid),
     enabled: !!selectedClaim?.uuid && (isEditMode || isViewModalOpen),
@@ -213,12 +217,30 @@ export default function ClaimsListPage() {
   // ── Mutations ───────────────────────────────────
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['expense-hub', 'claims'] });
 
+  const approvals = useQuery({
+    queryKey: ['expense-hub', 'approvals', scope],
+    queryFn: expenseHubService.pendingApprovals,
+    enabled: team && access.approve,
+    retry: false,
+  });
+  const decisionMutation = useMutation({
+    mutationFn: ({ claim, action }: NonNullable<typeof decision>) =>
+      action === 'approve' ? expenseHubService.approveClaim(claim.uuid) : expenseHubService.rejectClaim(claim.uuid, reason.trim()),
+    onSuccess: (_, { action }) => {
+      toast.success(action === 'approve' ? 'Claim approved.' : 'Claim rejected.');
+      setDecision(null);
+      void invalidate();
+      void queryClient.invalidateQueries({ queryKey: ['expense-hub', 'approvals'] });
+    },
+    onError: error => showApiError(error, { fallbackMessage: 'Could not save the decision.' }),
+  });
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const payload = {
         title: formTitle,
         claim_type: formType,
-        employee_id: formEmployeeUuid,   // UUID
+        ...(access.onBehalf && formEmployeeUuid ? { employee_id: formEmployeeUuid } : {}),
         line_items: formLines
           .filter((l) => l.category_id && l.amount_claimed)
           .map<ClaimLinePayload>((l) => ({
@@ -242,7 +264,6 @@ export default function ClaimsListPage() {
       const payload = {
         title: formTitle,
         claim_type: formType,
-        employee_id: formEmployeeUuid,
         line_items: formLines
           .filter((l) => l.category_id && l.amount_claimed)
           .map<ClaimLinePayload>((l) => ({
@@ -299,290 +320,151 @@ export default function ClaimsListPage() {
   const openSchedule = (claim: ExpenseClaim) => { setSelectedClaim(claim); setIsScheduleModalOpen(true); };
 
   const handleSave = () => {
-    if (!formEmployeeUuid) { toast.error('Please select an employee.'); return; }
+    if (!isEditMode && !access.create) return;
     if (!formTitle.trim()) { toast.error('Title is required.'); return; }
     if (isEditMode) updateMutation.mutate();
     else createMutation.mutate();
   };
 
-  // Get selected employee name for display
-  const selectedEmployee = employees.find(emp => emp.uuid === formEmployeeUuid);
-  const employeeDisplayName = selectedEmployee
-    ? `${selectedEmployee.name} (${selectedEmployee.employee_code})`
-    : formEmployeeUuid
-      ? `Employee #${formEmployeeUuid}`
-      : 'Select employee';
+  const page = meta?.current_page ?? 1;
+  const total = meta?.total ?? claims.length;
+  const refresh = () => void invalidate();
+  const pendingIds = new Set((approvals.data ?? []).map(claim => claim.uuid));
+  const activeFilters = Number(Boolean(statusFilter)) + Number(Boolean(typeFilter));
+  const numberStyle = 'whitespace-nowrap text-right tabular-nums';
+  const detailState = detailError ? (
+    <div role="alert" className="space-y-3 py-4 text-sm">
+      <p className="text-destructive">Could not load claim details.</p>
+      <Button variant="outline" className={listingButton} onClick={() => void retryDetails()}>Retry</Button>
+    </div>
+  ) : <AppLoader label="Loading claim details…" />;
 
-  // Pagination helpers
-  const showingFrom = meta?.from ?? 0;
-  const showingTo = meta?.to ?? 0;
-  const totalEntries = meta?.total ?? 0;
-
-  // Quick summary counts for the stats strip
-  const pendingCount = claims.filter(
-    (c) => c.status !== 'reimbursed' && c.status !== 'cancelled' && c.status !== 'draft',
-  ).length;
-  const draftCount = claims.filter((c) => c.status === 'draft').length;
-  const pageClaimedTotal = claims.reduce((sum, c) => sum + (Number(c.total_amount_pkr) || 0), 0);
+  const claimActions = (claim: ExpenseClaim) => {
+    const actions = [{ label: 'View details', icon: <Eye className="size-4" />, onSelect: () => openView(claim) }];
+    if (team) {
+      for (const action of access.approve && pendingIds.has(claim.uuid) ? (['approve', 'reject'] as const) : []) {
+        actions.push({
+          label: action === 'approve' ? 'Approve' : 'Reject',
+          icon: action === 'approve' ? <CheckCircle className="size-4" /> : <Ban className="size-4" />,
+          onSelect: () => { decisionMutation.reset(); setReason(''); setDecision({ claim, action }); },
+        });
+      }
+    }
+    if (!team && (claim.status === 'draft' || claim.status === 'revision_requested')) {
+      actions.push(
+        { label: 'Edit', icon: <Pencil className="size-4" />, onSelect: () => openEdit(claim) },
+        { label: 'Submit for approval', icon: <Send className="size-4" />, onSelect: () => { setSelectedClaim(claim); setIsSubmitDialogOpen(true); } },
+        { label: 'Cancel claim', icon: <Ban className="size-4 text-destructive" />, onSelect: () => { setSelectedClaim(claim); setIsDeleteDialogOpen(true); } },
+      );
+    }
+    if (access.verify && claim.status === 'approved') {
+      actions.push({ label: 'Verify', icon: <CheckCircle className="size-4" />, onSelect: () => { setSelectedClaim(claim); setIsVerifyDialogOpen(true); } });
+    }
+    if (access.reimburse && claim.status === 'finance_verified') {
+      actions.push({ label: 'Schedule reimbursement', icon: <Calendar className="size-4" />, onSelect: () => openSchedule(claim) });
+    }
+    if (access.reimburse && claim.status === 'reimbursement_scheduled') {
+      actions.push({ label: 'Mark as reimbursed', icon: <CheckCircle className="size-4" />, onSelect: () => { setSelectedClaim(claim); setIsReimburseDialogOpen(true); } });
+    }
+    return actions;
+  };
 
   return (
-    <div className="min-h-screen bg-gray-50/60 p-4 md:p-6">
-      <Card className="border border-gray-200/80 shadow-sm">
-        <CardHeader className="border-b border-gray-100 bg-white px-6 py-5">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
-              <CardTitle className="text-2xl font-bold tracking-tight text-gray-900">Expense Claims</CardTitle>
-              <p className="mt-1 text-sm text-gray-500">
-                {totalEntries.toLocaleString()} claims on file · manage submissions and approvals
-              </p>
-            </div>
-            <Button
-              className="gap-2 rounded-lg bg-[#1E1B4B] px-4 shadow-sm transition-colors hover:bg-[#2A2675]"
-              onClick={openCreate}
-            >
-              <Plus className="h-4 w-4" /> New Claim
-            </Button>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          {/* Summary strip */}
-          <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-[#1E1B4B]">
-                <Wallet className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-wide text-gray-400">This page · claimed</p>
-                <p className="truncate text-lg font-semibold text-gray-900">{pkr(pageClaimedTotal)}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                <Clock className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-wide text-gray-400">In the pipeline</p>
-                <p className="text-lg font-semibold text-gray-900">{pendingCount}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
-                <FileText className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Drafts</p>
-                <p className="text-lg font-semibold text-gray-900">{draftCount}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Filters */}
-          <div className="mb-5 flex flex-col gap-3 md:flex-row">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <Input
-                placeholder="Search claim # or title…"
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-                className="rounded-lg border-gray-200 pl-9 focus-visible:ring-[#1E1B4B]/30"
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="whitespace-nowrap text-sm text-gray-500">Status</span>
-              <Select value={statusFilter || 'all'} onValueChange={(v) => { setStatusFilter(v === 'all' ? '' : v); resetPage(); }}>
-                <SelectTrigger className="w-40 rounded-lg border-gray-200"><SelectValue placeholder="All" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
-                  {STATUS_OPTIONS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="whitespace-nowrap text-sm text-gray-500">Type</span>
-              <Select value={typeFilter || 'all'} onValueChange={(v) => { setTypeFilter(v === 'all' ? '' : v); resetPage(); }}>
-                <SelectTrigger className="w-40 rounded-lg border-gray-200"><SelectValue placeholder="All" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All types</SelectItem>
-                  {TYPE_OPTIONS.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Table */}
-          <div className="overflow-hidden rounded-xl border border-gray-200">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 bg-gray-50/80 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    <th className="w-12 px-4 py-3 text-left">#</th>
-                    <th className="px-4 py-3 text-left">Claim #</th>
-                    <th className="px-4 py-3 text-left">Title</th>
-                    <th className="px-4 py-3 text-left">Type</th>
-                    <th className="px-4 py-3 text-right">Claimed</th>
-                    <th className="px-4 py-3 text-right">Approved</th>
-                    <th className="px-4 py-3 text-left">Status</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {isLoading && !claims.length ? (
-                    <tr>
-                      <td colSpan={8} className="py-16 text-center text-gray-400">
-                        <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />
-                        Loading claims…
-                      </td>
-                    </tr>
-                  ) : isError ? (
-                    <tr>
-                      <td colSpan={8} className="py-16 text-center text-red-500">
-                        Something went wrong loading claims. Try refreshing the page.
-                      </td>
-                    </tr>
-                  ) : claims.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-16 text-center">
-                        <FileText className="mx-auto mb-3 h-9 w-9 text-gray-300" />
-                        <p className="font-medium text-gray-600">No claims yet</p>
-                        <p className="mt-1 text-sm text-gray-400">Create a new claim to get started.</p>
-                      </td>
-                    </tr>
-                  ) : (
-                    claims.map((claim, i) => (
-                      <tr key={claim.uuid} className="transition-colors hover:bg-gray-50/70">
-                        <td className="px-4 py-3.5 text-gray-400">{showingFrom + i}</td>
-                        <td className="px-4 py-3.5 font-medium text-gray-900">{claim.claim_number || '—'}</td>
-                        <td className="px-4 py-3.5 text-gray-700">{claim.title}</td>
-                        <td className="px-4 py-3.5 capitalize text-gray-600">{claim.claim_type.replace('_', ' ')}</td>
-                        <td className="px-4 py-3.5 text-right tabular-nums text-gray-900">{pkr(claim.total_amount_pkr)}</td>
-                        <td className="px-4 py-3.5 text-right tabular-nums text-gray-600">{pkr(claim.total_amount_approved)}</td>
-                        <td className="px-4 py-3.5">
-                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${claimStatusTone(claim.status)}`}>
-                            {CLAIM_STATUS_LABEL[claim.status]}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900">
-                                <MoreVertical className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              <DropdownMenuItem onClick={() => openView(claim)}>
-                                <Eye className="mr-2 h-3.5 w-3.5" /> View
-                              </DropdownMenuItem>
-                              {(claim.status === 'draft' || claim.status === 'revision_requested') && (
-                                <>
-                                  <DropdownMenuItem onClick={() => openEdit(claim)}>
-                                    <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem onClick={() => { setSelectedClaim(claim); setIsSubmitDialogOpen(true); }}>
-                                    <Send className="mr-2 h-3.5 w-3.5" /> Submit
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() => { setSelectedClaim(claim); setIsDeleteDialogOpen(true); }}
-                                    className="text-red-600 focus:text-red-600"
-                                  >
-                                    <Ban className="mr-2 h-3.5 w-3.5" /> Cancel
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                              {claim.status === 'approved' && (
-                                <DropdownMenuItem onClick={() => { setSelectedClaim(claim); setIsVerifyDialogOpen(true); }}>
-                                  <CheckCircle className="mr-2 h-3.5 w-3.5" /> Verify
-                                </DropdownMenuItem>
-                              )}
-                              {claim.status === 'finance_verified' && (
-                                <DropdownMenuItem onClick={() => openSchedule(claim)}>
-                                  <Calendar className="mr-2 h-3.5 w-3.5" /> Schedule
-                                </DropdownMenuItem>
-                              )}
-                              {claim.status === 'reimbursement_scheduled' && (
-                                <DropdownMenuItem onClick={() => { setSelectedClaim(claim); setIsReimburseDialogOpen(true); }}>
-                                  <CheckCircle className="mr-2 h-3.5 w-3.5" /> Mark Reimbursed
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination */}
-            {!isLoading && claims.length > 0 && (
-              <div className="border-t border-gray-200 bg-gray-50/60 px-6 py-4">
-                <div className="flex flex-col items-center justify-between gap-4 md:flex-row">
-                  <div className="text-sm text-gray-500">
-                    Page <span className="font-semibold text-gray-900">{meta?.current_page ?? 1}</span> of{' '}
-                    <span className="font-semibold text-gray-900">{meta?.last_page ?? 1}</span>
-                  </div>
-                  <div className="flex items-center space-x-1.5">
-                    <Button variant="outline" size="icon" onClick={() => setPage(1)} disabled={(meta?.current_page ?? 1) === 1} className="rounded-lg border-gray-200">
-                      <ChevronsLeft className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="icon" onClick={() => setPage(Math.max(1, (meta?.current_page ?? 1) - 1))} disabled={(meta?.current_page ?? 1) === 1} className="rounded-lg border-gray-200">
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-                    <div className="mx-1 flex items-center space-x-1">
-                      {Array.from({ length: Math.min(5, meta?.last_page ?? 1) }, (_, i) => {
-                        const current = meta?.current_page ?? 1;
-                        const last = meta?.last_page ?? 1;
-                        let pageNum;
-                        if (last <= 5) pageNum = i + 1;
-                        else if (current <= 3) pageNum = i + 1;
-                        else if (current >= last - 2) pageNum = last - 4 + i;
-                        else pageNum = current - 2 + i;
-                        return (
-                          <Button
-                            key={pageNum}
-                            variant={current === pageNum ? 'default' : 'outline'}
-                            size="icon"
-                            onClick={() => setPage(pageNum)}
-                            className={
-                              current === pageNum
-                                ? 'rounded-lg bg-[#1E1B4B] hover:bg-[#2A2675]'
-                                : 'rounded-lg border-gray-200'
-                            }
-                          >
-                            {pageNum}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                    <Button variant="outline" size="icon" onClick={() => setPage(Math.min(meta?.last_page ?? 1, (meta?.current_page ?? 1) + 1))} disabled={(meta?.current_page ?? 1) === (meta?.last_page ?? 1)} className="rounded-lg border-gray-200">
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="icon" onClick={() => setPage(meta?.last_page ?? 1)} disabled={(meta?.current_page ?? 1) === (meta?.last_page ?? 1)} className="rounded-lg border-gray-200">
-                      <ChevronsRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="text-sm text-gray-500">
-                    <span className="font-semibold text-gray-900">{showingFrom}</span> – <span className="font-semibold text-gray-900">{showingTo}</span> of{' '}
-                    <span className="font-semibold text-gray-900">{totalEntries}</span> entries
-                    {(isLoading || isFetching) && <Loader2 className="ml-2 inline h-3.5 w-3.5 animate-spin text-gray-400" />}
-                  </div>
+    <ListingPage title="Expense Claims" search={search} onSearch={setSearch} searchPlaceholder="Search expense claims…">
+      <p className="text-sm text-muted-foreground">Manage expense submissions, approvals and reimbursements.</p>
+      <ExpenseRequestTabs team={access.team} value={team ? 'team' : 'mine'} onChange={value => {
+        setTab(value); setSearch(''); setStatusFilter(''); setTypeFilter('');
+      }} />
+      <section aria-label="Expense claims" className="min-w-0 border border-border bg-background">
+        <ListingToolbar
+          filters={<>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className={listingButton + ' border-brand-500 bg-brand-500/30'}>
+                  <SlidersHorizontal className="size-3.5" /> Filter{activeFilters ? ` (${activeFilters})` : ''}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 space-y-4 rounded-none font-sidebar">
+                <h2 className="text-sm font-semibold text-primary">Filter claims</h2>
+                <div className="space-y-1.5">
+                  <Label htmlFor="expense-status-filter">Status</Label>
+                  <SearchableSelect id="expense-status-filter" widthClass="w-full" allLabel="All statuses" value={statusFilter}
+                    options={STATUS_OPTIONS} onChange={value => { setStatusFilter(value); resetPage(); }} />
                 </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+                <div className="space-y-1.5">
+                  <Label htmlFor="expense-type-filter">Type</Label>
+                  <SearchableSelect id="expense-type-filter" widthClass="w-full" allLabel="All types" value={typeFilter}
+                    options={TYPE_OPTIONS} onChange={value => { setTypeFilter(value); resetPage(); }} />
+                </div>
+                <Button variant="outline" className={listingButton} onClick={() => { setStatusFilter(''); setTypeFilter(''); resetPage(); }}>Clear filters</Button>
+              </PopoverContent>
+            </Popover>
+            <Button variant="outline" size="icon" aria-label="Refresh claims" className={listingButton} disabled={isFetching}
+              onClick={refresh}><RefreshCw className="size-3.5" /></Button>
+          </>}
+          actions={!access.create ? null : <Button className={listingButton} onClick={openCreate}><Plus className="size-4" /> New claim</Button>}
+        />
+        <ListingTable
+          rows={isError ? [] : claims}
+          rowKey={claim => claim.uuid}
+          loading={isLoading ? <AppLoader label="Loading claims…" /> : undefined}
+          empty={isError ? <div role="alert" className="space-y-3">
+            <p className="text-destructive">{team ? 'Could not load team claims. This view requires team support on the server.' : 'Could not load expense claims.'}</p>
+            <Button variant="outline" className={listingButton} onClick={refresh} disabled={isFetching}>Retry</Button>
+          </div> : search || activeFilters ? 'No claims match your search or filters.' : 'No expense claims yet.'}
+          columns={[
+            { key: 'serial', label: 'Sr.', className: 'w-14', render: (_, index) => (meta?.from ?? ((page - 1) * perPage + 1)) + index },
+            { key: 'reference', label: 'Claim reference', className: 'whitespace-nowrap', render: claim => <Link href={`/expense-hub/claims/${claim.uuid}`} className="font-medium text-primary underline-offset-4 hover:underline">{claim.claim_number || 'Draft claim'}</Link> },
+            { key: 'title', label: 'Title', render: claim => <span className="block max-w-64 truncate" title={claim.title}>{claim.title}</span> },
+            { key: 'employee', label: 'Employee', render: claim => {
+              const code = claim.employee?.employee_code || claim.employee?.code;
+              return <div className="max-w-44">
+                <p className="truncate font-medium" title={claim.employee?.name}>{claim.employee?.name || code || `Employee #${claim.employee_id}`}</p>
+                {claim.employee?.name && code && <p className="text-xs text-muted-foreground">{code}</p>}
+              </div>;
+            } },
+            { key: 'created', label: 'Created', className: 'whitespace-nowrap', render: claim => applicationDate(claim.created_at) },
+            { key: 'type', label: 'Type', className: 'whitespace-nowrap', render: claim => TYPE_OPTIONS.find(type => type.value === claim.claim_type)?.label ?? claim.claim_type },
+            { key: 'claimed', label: 'Claimed', className: numberStyle, render: claim => pkr(claim.total_amount_pkr) },
+            { key: 'approved', label: 'Approved', className: numberStyle, render: claim => claim.total_amount_approved == null ? '—' : pkr(claim.total_amount_approved) },
+            { key: 'status', label: 'Status', render: claim => {
+              const label = CLAIM_STATUS_LABEL[claim.status] ?? claim.status;
+              return <span title={label} className={`inline-block max-w-36 truncate whitespace-nowrap px-2 py-0.5 align-middle text-xs font-medium ring-1 ring-inset ${claimStatusTone(claim.status)}`}>{label}</span>;
+            } },
+            { key: 'actions', label: 'Actions', className: 'w-16 text-right', render: claim => <ListingActions label={claim.claim_number || claim.title} actions={claimActions(claim)} /> },
+          ]}
+        />
+        {!isLoading && !isError && <ListingPagination page={page} pages={Math.max(meta?.last_page ?? 1, page)}
+          total={total} count={claims.length} size={perPage} onPage={setPage}
+          onSize={size => { setPerPage(size); resetPage(); }} disabled={isFetching} />}
+      </section>
+
+      {decision && <Modal title={decision.action === 'approve' ? 'Approve claim' : 'Reject claim'}
+        description={decision.claim.claim_number || decision.claim.title}
+        busy={decisionMutation.isPending} onClose={() => setDecision(null)}
+        footer={<>
+          <Button type="button" variant="outline" disabled={decisionMutation.isPending} onClick={() => setDecision(null)}>Cancel</Button>
+          <Button type="button" variant={decision.action === 'reject' ? 'destructive' : 'default'}
+            disabled={decisionMutation.isPending || (decision.action === 'reject' && !reason.trim())}
+            onClick={() => decisionMutation.mutate(decision)}>
+            {decisionMutation.isPending ? 'Saving…' : decision.action === 'approve' ? 'Approve claim' : 'Reject claim'}
+          </Button>
+        </>}>
+        {decision.action === 'reject' ? <div className="space-y-2">
+          <Label htmlFor="claim-rejection-reason">Reason for rejection</Label>
+          <Input id="claim-rejection-reason" value={reason} onChange={event => setReason(event.target.value)} disabled={decisionMutation.isPending} />
+        </div> : <p className="text-sm">Confirm approval of this expense claim.</p>}
+      </Modal>}
 
       {/* ── Create/Edit Claim Modal ──────────────────────── */}
       <Dialog open={isFormModalOpen} onOpenChange={(open) => { if (!open) { resetForm(); setIsFormModalOpen(false); } }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-4xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-none font-sidebar sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold">{isEditMode ? 'Edit Claim' : 'New Expense Claim'}</DialogTitle>
             <DialogDescription>{isEditMode ? 'Update claim details and line items.' : 'Build a new expense claim.'}</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-6 py-2">
+          {isEditMode && !editClaim ? detailState : <div className="space-y-6 py-2">
             {/* Title & Type */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -592,13 +474,13 @@ export default function ClaimsListPage() {
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder="e.g. Karachi client visit"
-                  className="rounded-lg border-gray-200"
+                  className="rounded-none border-border"
                 />
               </div>
               <div>
                 <FieldLabel>Type</FieldLabel>
                 <Select value={formType} onValueChange={(v) => setFormType(v as ClaimType)}>
-                  <SelectTrigger id="claim-type" className="rounded-lg border-gray-200"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="claim-type" className="rounded-none border-border"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {TYPE_OPTIONS.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                   </SelectContent>
@@ -606,39 +488,23 @@ export default function ClaimsListPage() {
               </div>
             </div>
 
-            {/* Employee */}
-            <div>
-              <FieldLabel>Employee *</FieldLabel>
-              <Select value={formEmployeeUuid} onValueChange={setFormEmployeeUuid}>
-                <SelectTrigger id="claim-employee" className="w-full rounded-lg border-gray-200">
-                  <SelectValue placeholder="Select employee">
-                    {employeeDisplayName}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {employees.map((emp) => (
-                    <SelectItem key={emp.uuid} value={emp.uuid}>
-                      {emp.name} ({emp.employee_code})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {!isEditMode && isFormModalOpen && <ExpenseApplicant scope={scope} enabled={access.onBehalf}
+              value={formEmployeeUuid} onChange={setFormEmployeeUuid} />}
 
             {/* Line items */}
             <div>
               <div className="mb-3 flex items-center justify-between">
                 <FieldLabel>Line Items</FieldLabel>
-                <Button type="button" variant="outline" size="sm" onClick={addLine} className="gap-1 rounded-lg border-gray-200">
+                <Button type="button" variant="outline" size="sm" onClick={addLine} className="gap-1 rounded-none border-border">
                   <Plus className="h-3.5 w-3.5" /> Add line
                 </Button>
               </div>
               <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
                 {formLines.map((line, idx) => (
-                  <div key={idx} className="grid items-center gap-2 rounded-xl border border-gray-200 bg-gray-50/40 p-3 transition-colors hover:border-gray-300 sm:grid-cols-12">
+                  <div key={idx} className="grid items-center gap-2 rounded-none border border-border bg-gray-50/40 p-3 transition-colors hover:border-gray-300 sm:grid-cols-12">
                     <div className="sm:col-span-3">
                       <Select value={line.category_id} onValueChange={(val) => updateLine(idx, { category_id: val })}>
-                        <SelectTrigger className="w-full rounded-lg border-gray-200 bg-white"><SelectValue placeholder="Category…" /></SelectTrigger>
+                        <SelectTrigger className="w-full rounded-none border-border bg-background"><SelectValue placeholder="Category…" /></SelectTrigger>
                         <SelectContent>
                           {categories.map(cat => (
                             <SelectItem key={cat.uuid} value={cat.uuid}>{cat.name}</SelectItem>
@@ -650,17 +516,17 @@ export default function ClaimsListPage() {
                       type="date"
                       value={line.expense_date}
                       onChange={(e) => updateLine(idx, { expense_date: e.target.value })}
-                      className="col-span-2 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm"
+                      className="col-span-2 rounded-none border border-border bg-background px-2 py-1.5 text-sm"
                     />
                     <input
                       value={line.description}
                       onChange={(e) => updateLine(idx, { description: e.target.value })}
                       placeholder="Description"
-                      className="col-span-3 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-sm"
+                      className="col-span-3 rounded-none border border-border bg-background px-2 py-1.5 text-sm"
                     />
                     <div className="sm:col-span-2">
-                      <Select value={line.payment_method} onValueChange={(val) => updateLine(idx, { payment_method: val as any })}>
-                        <SelectTrigger className="w-full rounded-lg border-gray-200 bg-white"><SelectValue placeholder="Method" /></SelectTrigger>
+                      <Select value={line.payment_method} onValueChange={(val) => updateLine(idx, { payment_method: val as DraftLine["payment_method"] })}>
+                        <SelectTrigger className="w-full rounded-none border-border bg-background"><SelectValue placeholder="Method" /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="cash">Cash</SelectItem>
                           <SelectItem value="corporate_card">Corporate card</SelectItem>
@@ -677,7 +543,7 @@ export default function ClaimsListPage() {
                         value={line.amount_claimed}
                         onChange={(e) => updateLine(idx, { amount_claimed: e.target.value })}
                         placeholder="Amount"
-                        className="w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-right text-sm tabular-nums"
+                        className="w-full rounded-none border border-border bg-background px-2 py-1.5 text-right text-sm tabular-nums"
                       />
                       {formLines.length > 1 && (
                         <button
@@ -692,23 +558,23 @@ export default function ClaimsListPage() {
                   </div>
                 ))}
               </div>
-              <div className="mt-4 flex items-center justify-between rounded-lg bg-indigo-50/60 px-4 py-2.5">
-                <span className="flex items-center gap-1.5 text-sm text-gray-600">
-                  <Receipt className="h-4 w-4 text-[#1E1B4B]" /> Total claimed
+              <div className="mt-4 flex items-center justify-between rounded-none bg-primary/5 px-4 py-2.5">
+                <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Receipt className="h-4 w-4 text-primary" /> Total claimed
                 </span>
-                <span className="text-lg font-semibold text-gray-900">{pkr(totalClaimed)}</span>
+                <span className="text-lg font-semibold text-foreground">{pkr(totalClaimed)}</span>
               </div>
             </div>
-          </div>
+          </div>}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => { resetForm(); setIsFormModalOpen(false); }} className="rounded-lg border-gray-200">
+            <Button variant="outline" onClick={() => { resetForm(); setIsFormModalOpen(false); }} className="rounded-none border-border">
               Cancel
             </Button>
             <Button
               onClick={handleSave}
-              disabled={!formEmployeeUuid || !formTitle.trim() || createMutation.isPending || updateMutation.isPending}
-              className="rounded-lg bg-[#1E1B4B] hover:bg-[#2A2675]"
+              disabled={(isEditMode && !editClaim) || (!isEditMode && !access.create) || !formTitle.trim() || createMutation.isPending || updateMutation.isPending}
+              className="rounded-none bg-primary hover:bg-primary/90"
             >
               {createMutation.isPending || updateMutation.isPending ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</>
@@ -722,7 +588,7 @@ export default function ClaimsListPage() {
 
       {/* ── View Claim Modal ──────────────────── */}
       <Dialog open={isViewModalOpen} onOpenChange={setIsViewModalOpen}>
-        <DialogContent className="rounded-2xl sm:max-w-3xl">
+        <DialogContent className="rounded-none font-sidebar sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold">Claim Details</DialogTitle>
           </DialogHeader>
@@ -735,36 +601,36 @@ export default function ClaimsListPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <FieldLabel>Claim #</FieldLabel>
-                  <p className="font-medium text-gray-900">{editClaim.claim_number || '—'}</p>
+                  <p className="font-medium text-foreground">{editClaim.claim_number || '—'}</p>
                 </div>
                 <div>
                   <FieldLabel>Title</FieldLabel>
-                  <p className="font-medium text-gray-900">{editClaim.title}</p>
+                  <p className="font-medium text-foreground">{editClaim.title}</p>
                 </div>
                 <div>
                   <FieldLabel>Type</FieldLabel>
-                  <p className="capitalize text-gray-700">{editClaim.claim_type.replace('_', ' ')}</p>
+                  <p className="capitalize text-foreground">{editClaim.claim_type.replace('_', ' ')}</p>
                 </div>
                 <div>
                   <FieldLabel>Employee ID</FieldLabel>
-                  <p className="text-gray-700">{editClaim.employee_id}</p>
+                  <p className="text-foreground">{editClaim.employee_id}</p>
                 </div>
                 <div>
                   <FieldLabel>Claimed</FieldLabel>
-                  <p className="font-semibold text-gray-900">{pkr(editClaim.total_amount_claimed)}</p>
+                  <p className="font-semibold text-foreground">{pkr(editClaim.total_amount_claimed)}</p>
                 </div>
                 <div>
                   <FieldLabel>Approved</FieldLabel>
-                  <p className="font-semibold text-gray-900">{pkr(editClaim.total_amount_approved)}</p>
+                  <p className="font-semibold text-foreground">{pkr(editClaim.total_amount_approved)}</p>
                 </div>
               </div>
 
               {editClaim.line_items && editClaim.line_items.length > 0 && (
-                <div className="overflow-hidden rounded-xl border border-gray-200">
+                <div className="overflow-hidden rounded-none border border-border">
                   <div className="overflow-auto">
                     <table className="w-full text-sm">
                       <thead>
-                        <tr className="border-b border-gray-200 bg-gray-50/80 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        <tr className="border-b border-border bg-gray-50/80 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                           <th className="px-3 py-2.5 text-left">Category</th>
                           <th className="px-3 py-2.5 text-left">Date</th>
                           <th className="px-3 py-2.5 text-left">Description</th>
@@ -775,11 +641,11 @@ export default function ClaimsListPage() {
                       <tbody className="divide-y divide-gray-100">
                         {editClaim.line_items.map((li) => (
                           <tr key={li.uuid}>
-                            <td className="px-3 py-2.5 text-gray-700">{li.category?.name || '—'}</td>
-                            <td className="px-3 py-2.5 text-gray-600">{li.expense_date}</td>
-                            <td className="px-3 py-2.5 text-gray-600">{li.description || '—'}</td>
-                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-900">{pkr(li.amount_pkr)}</td>
-                            <td className="px-3 py-2.5 text-right tabular-nums text-gray-600">
+                            <td className="px-3 py-2.5 text-foreground">{li.category?.name || '—'}</td>
+                            <td className="px-3 py-2.5 text-muted-foreground">{li.expense_date}</td>
+                            <td className="px-3 py-2.5 text-muted-foreground">{li.description || '—'}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-foreground">{pkr(li.amount_pkr)}</td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                               {li.amount_approved ? pkr(li.amount_approved) : '—'}
                             </td>
                           </tr>
@@ -791,18 +657,16 @@ export default function ClaimsListPage() {
               )}
             </div>
           ) : (
-            <div className="py-10 text-center">
-              <Loader2 className="mx-auto h-6 w-6 animate-spin text-gray-400" />
-            </div>
+            detailState
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsViewModalOpen(false)} className="rounded-lg border-gray-200">
+            <Button variant="outline" onClick={() => setIsViewModalOpen(false)} className="rounded-none border-border">
               Close
             </Button>
-            {(selectedClaim?.status === 'draft' || selectedClaim?.status === 'revision_requested') && (
+            {!team && (selectedClaim?.status === 'draft' || selectedClaim?.status === 'revision_requested') && (
               <Button
                 onClick={() => { setIsViewModalOpen(false); openEdit(selectedClaim); }}
-                className="rounded-lg bg-[#1E1B4B] hover:bg-[#2A2675]"
+                className="rounded-none bg-primary hover:bg-primary/90"
               >
                 <Pencil className="mr-2 h-4 w-4" /> Edit
               </Button>
@@ -813,7 +677,7 @@ export default function ClaimsListPage() {
 
       {/* ── Schedule Modal ────────────────────────────────── */}
       <Dialog open={isScheduleModalOpen} onOpenChange={setIsScheduleModalOpen}>
-        <DialogContent className="rounded-2xl sm:max-w-sm">
+        <DialogContent className="rounded-none font-sidebar sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-lg font-semibold">Schedule Reimbursement</DialogTitle>
             <DialogDescription>Choose a payroll month.</DialogDescription>
@@ -825,17 +689,17 @@ export default function ClaimsListPage() {
               type="month"
               value={scheduleMonth}
               onChange={(e) => setScheduleMonth(e.target.value)}
-              className="rounded-lg border-gray-200"
+              className="rounded-none border-border"
             />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsScheduleModalOpen(false)} className="rounded-lg border-gray-200">
+            <Button variant="outline" onClick={() => setIsScheduleModalOpen(false)} className="rounded-none border-border">
               Cancel
             </Button>
             <Button
               onClick={() => selectedClaim && scheduleMutation.mutate({ uuid: selectedClaim.uuid, month: scheduleMonth })}
               disabled={scheduleMutation.isPending}
-              className="rounded-lg bg-[#1E1B4B] hover:bg-[#2A2675]"
+              className="rounded-none bg-primary hover:bg-primary/90"
             >
               {scheduleMutation.isPending ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Scheduling...</>
@@ -849,16 +713,16 @@ export default function ClaimsListPage() {
 
       {/* ── Confirmation Dialogs (Submit, Cancel, Verify, Reimburse) ── */}
       <AlertDialog open={isSubmitDialogOpen} onOpenChange={setIsSubmitDialogOpen}>
-        <AlertDialogContent className="rounded-2xl">
+        <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Submit Claim?</AlertDialogTitle>
             <AlertDialogDescription>{selectedClaim?.claim_number} will be submitted for approval.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-lg">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="rounded-none">Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => selectedClaim && submitMutation.mutate(selectedClaim.uuid)}
-              className="rounded-lg bg-[#1E1B4B] hover:bg-[#2A2675]"
+              className="rounded-none bg-primary hover:bg-primary/90"
             >
               {submitMutation.isPending ? 'Submitting...' : 'Submit'}
             </AlertDialogAction>
@@ -867,16 +731,16 @@ export default function ClaimsListPage() {
       </AlertDialog>
 
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <AlertDialogContent className="rounded-2xl">
+        <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel Claim?</AlertDialogTitle>
             <AlertDialogDescription>{selectedClaim?.claim_number} will be cancelled. This can't be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-lg">Keep claim</AlertDialogCancel>
+            <AlertDialogCancel className="rounded-none">Keep claim</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => selectedClaim && cancelMutation.mutate(selectedClaim.uuid)}
-              className="rounded-lg bg-red-600 hover:bg-red-700"
+              className="rounded-none bg-red-600 hover:bg-red-700"
             >
               Cancel Claim
             </AlertDialogAction>
@@ -885,16 +749,16 @@ export default function ClaimsListPage() {
       </AlertDialog>
 
       <AlertDialog open={isVerifyDialogOpen} onOpenChange={setIsVerifyDialogOpen}>
-        <AlertDialogContent className="rounded-2xl">
+        <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Verify Claim?</AlertDialogTitle>
             <AlertDialogDescription>{selectedClaim?.claim_number} will be marked as finance verified.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-lg">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="rounded-none">Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => selectedClaim && verifyMutation.mutate(selectedClaim.uuid)}
-              className="rounded-lg bg-[#1E1B4B] hover:bg-[#2A2675]"
+              className="rounded-none bg-primary hover:bg-primary/90"
             >
               Verify
             </AlertDialogAction>
@@ -903,22 +767,22 @@ export default function ClaimsListPage() {
       </AlertDialog>
 
       <AlertDialog open={isReimburseDialogOpen} onOpenChange={setIsReimburseDialogOpen}>
-        <AlertDialogContent className="rounded-2xl">
+        <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Mark as Reimbursed?</AlertDialogTitle>
             <AlertDialogDescription>{selectedClaim?.claim_number} will be marked reimbursed.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-lg">Cancel</AlertDialogCancel>
+            <AlertDialogCancel className="rounded-none">Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => selectedClaim && reimburseMutation.mutate(selectedClaim.uuid)}
-              className="rounded-lg bg-green-600 hover:bg-green-700"
+              className="rounded-none bg-green-600 hover:bg-green-700"
             >
               Mark Reimbursed
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </ListingPage>
   );
 }

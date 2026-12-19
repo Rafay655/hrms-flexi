@@ -18,6 +18,7 @@ export function useDebouncedValue<T>(value: T, delay = 300): T {
 
 interface UseExpenseListOptions {
   perPage?: number;
+  keepPrevious?: boolean;
   /** Extra filter params merged into every request. Changing these resets to page 1. */
   filters?: Record<string, unknown>;
 }
@@ -27,7 +28,7 @@ export function useExpenseList<T>(
   fetcher: (params: Record<string, unknown>) => Promise<Paginated<T>>,
   opts: UseExpenseListOptions = {},
 ) {
-  const { perPage = 15, filters = {} } = opts;
+  const { perPage = 15, filters = {}, keepPrevious = true } = opts;
   const [page, setPage] = useState(1);
   const [search, setSearchRaw] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -37,7 +38,7 @@ export function useExpenseList<T>(
     queryKey: [...baseKey, page, debouncedSearch, filterKey],
     queryFn: () =>
       fetcher({ page, per_page: perPage, ...(debouncedSearch ? { search: debouncedSearch } : {}), ...filters }),
-    placeholderData: keepPreviousData,
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
 
   // Searching or changing a filter resets to page 1 (callers use these setters).

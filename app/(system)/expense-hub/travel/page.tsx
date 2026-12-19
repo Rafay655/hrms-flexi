@@ -1,7 +1,11 @@
 'use client';
 
 import { showApiError } from "@/lib/error-toast";
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useModuleScope } from '@/hooks/use-module-visibility';
+import { useDebouncedValue } from '@/lib/use-expense-list';
+import { applicationDate } from '@/lib/loan-application-list';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -9,28 +13,20 @@ import {
   Pencil,
   Trash2,
   Eye,
-  MoreVertical,
-  Search,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
+  RefreshCw,
+  SlidersHorizontal,
   Send,
   Ban,
   CheckCircle,
-  Plane,
   Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { AppLoader } from '@/components/ui/app-loader';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import SearchableSelect from '@/components/ui/searchable-select';
+import { ListingActions, ListingPage, ListingPagination, ListingTable, ListingToolbar, listingButton } from '@/components/shared/listing-ui';
 import {
   Select,
   SelectContent,
@@ -56,28 +52,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { expenseHubService } from '@/services/expense-hub';
-import { useEmployees } from '@/hooks/useEmployees';
+import { ExpenseApplicant, ExpenseRequestTabs, useExpenseRequestAccess } from '../components/request-controls';
 import { useCountries } from '@/hooks/useCountries';
 import { useCities } from '@/hooks/useCities';
 import type { Paginated, TravelRequest, TravelStatus, SettleTravelPayload } from '@/types/expense-hub';
 import { cn } from '@/lib/utils';
 import { pkr } from '@/lib/expense-hub';
 
-// ── Debounce hook ─────────────────────────────────────
-function useDebounced<T>(value: T, delay = 400) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
-}
-
 // ── Status helpers ────────────────────────────────────
 const TONE: Record<TravelStatus, string> = {
-  draft: 'bg-gray-100 text-gray-600 ring-gray-200',
+  draft: 'bg-gray-100 text-muted-foreground ring-gray-200',
   submitted: 'bg-amber-50 text-amber-700 ring-amber-200',
   under_review: 'bg-amber-50 text-amber-700 ring-amber-200',
   approved: 'bg-blue-50 text-blue-700 ring-blue-200',
@@ -103,41 +88,43 @@ const TRIP_OPTIONS = [
 
 // ── Main Component ────────────────────────────────────
 export default function TravelListPage() {
+  const { scope } = useModuleScope();
+  return <TravelListing key={scope} scope={scope} />;
+}
+
+function TravelListing({ scope }: { scope: string }) {
   const queryClient = useQueryClient();
+  const access = useExpenseRequestAccess('travel.request');
+  const [tab, setTab] = useState<'mine' | 'team'>('mine');
+  const team = access.team && tab === 'team';
 
   // ── Query params ────────────────────────────────────
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounced(search, 400);
+  const debouncedSearch = useDebouncedValue(search, 400);
   const [statusFilter, setStatusFilter] = useState('');
   const [tripTypeFilter, setTripTypeFilter] = useState('');
 
   // ── Fetch travel requests ──────────────────────────
-  const { data, isLoading, isFetching } = useQuery<Paginated<TravelRequest>>({
-    queryKey: ['expense-hub', 'travel', { page, perPage, search: debouncedSearch, status: statusFilter, tripType: tripTypeFilter }],
+  const { data, isLoading, isFetching, isError, refetch } = useQuery<Paginated<TravelRequest>>({
+    queryKey: ['expense-hub', 'travel', scope, team ? 'team' : 'mine', { page, perPage, search: debouncedSearch, status: statusFilter, tripType: tripTypeFilter }],
     queryFn: () =>
-      expenseHubService.getTravelRequests({
+      expenseHubService.scopedTravelRequests(team ? "team" : "mine", {
         page,
         per_page: perPage,
         search: debouncedSearch || undefined,
         status: statusFilter || undefined,
         trip_type: tripTypeFilter || undefined,
-      }).then(res => ({
-        items: res.data.data,
-        meta: res.data.meta,
-      })),
+      }),
+    retry: false,
   });
 
   const items = data?.items ?? [];
   const meta = data?.meta;
   const totalEntries = meta?.total ?? 0;
   const totalPages = meta?.last_page ?? 1;
-  const currentPage = meta?.current_page ?? 1;
-
-  // ── Fetch employees for dropdown ────────────────────
-  const { data: employeesData } = useEmployees({ per_page: 1000, detailed: 0 });
-  const employees = employeesData ?? [];
+  const currentPage = meta?.current_page ?? page;
 
   // ── Fetch countries & cities for destination ────────
   const { data: countriesResponse } = useCountries({ per_page: 500 });
@@ -163,7 +150,7 @@ export default function TravelListPage() {
 
   // ── Form state (no state field, country + city) ─────
   const [form, setForm] = useState({
-    employee_id: undefined as number | undefined,
+    employee_id: '',
     trip_type: 'domestic' as 'domestic' | 'international',
     country: '',             // selected country name
     destination_city: '',    // selected city name (from city dropdown)
@@ -184,8 +171,8 @@ export default function TravelListPage() {
   });
 
   // ── Fetch request details for edit ──────────────────
-  const { data: editRequest } = useQuery({
-    queryKey: ['expense-hub', 'travel', selectedRequest?.uuid],
+  const { data: editRequest, isError: detailError, refetch: retryDetails } = useQuery({
+    queryKey: ['expense-hub', 'travel', scope, selectedRequest?.uuid],
     queryFn: () => expenseHubService.getTravelRequest(selectedRequest!.uuid).then(res => res.data.data),
     enabled: !!selectedRequest?.uuid && isEditMode && isFormModalOpen,
   });
@@ -194,7 +181,7 @@ export default function TravelListPage() {
   useEffect(() => {
     if (editRequest) {
       setForm({
-        employee_id: editRequest.employee_id,
+        employee_id: '',
         trip_type: editRequest.trip_type,
         country: editRequest.destination_country || '',
         destination_city: editRequest.destination_city || '',
@@ -212,7 +199,7 @@ export default function TravelListPage() {
   // ── Reset form ──────────────────────────────────────
   const resetForm = () => {
     setForm({
-      employee_id: undefined,
+      employee_id: '',
       trip_type: 'domestic',
       country: '',
       destination_city: '',
@@ -264,9 +251,9 @@ export default function TravelListPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!form.employee_id) throw new Error('Employee is required.');
+      if (!isEditMode && !access.create) throw new Error('You do not have permission to create a travel request.');
       const payload = {
-        employee_id: form.employee_id,
+        ...(!isEditMode && access.onBehalf && form.employee_id ? { employee_id: form.employee_id } : {}),
         trip_type: form.trip_type,
         destination_country: form.country || undefined,
         destination_city: form.destination_city || undefined,
@@ -344,10 +331,7 @@ export default function TravelListPage() {
   };
 
   const handleSave = () => {
-    if (!form.employee_id) {
-      toast.error('Please select an employee.');
-      return;
-    }
+    if (!isEditMode && !access.create) return;
     if (!form.purpose.trim()) {
       toast.error('Purpose is required.');
       return;
@@ -387,263 +371,87 @@ export default function TravelListPage() {
     });
   };
 
-  // ── Reset page on filter change ─────────────────────
-  useEffect(() => {
-    setPage(1);
-  }, [perPage, debouncedSearch, statusFilter, tripTypeFilter]);
-
-  const showingFrom = totalEntries > 0 ? (currentPage - 1) * perPage + 1 : 0;
-  const showingTo = totalEntries > 0 ? Math.min(currentPage * perPage, totalEntries) : 0;
+  const activeFilters = Number(Boolean(statusFilter)) + Number(Boolean(tripTypeFilter));
+  const requestActions = (request: TravelRequest) => {
+    const actions = [{ label: 'Quick view', icon: <Eye className="size-4" />, onSelect: () => openView(request) }];
+    if (!team && request.status === 'draft') {
+      actions.push(
+        { label: 'Edit', icon: <Pencil className="size-4" />, onSelect: () => openEdit(request) },
+        { label: 'Submit for approval', icon: <Send className="size-4" />, onSelect: () => handleSubmitClick(request) },
+      );
+    }
+    if (!team && ['draft', 'submitted', 'under_review'].includes(request.status)) {
+      actions.push({ label: 'Cancel request', icon: <Ban className="size-4 text-destructive" />, onSelect: () => handleCancel(request) });
+    }
+    if (access.reimburse && (request.status === 'approved' || request.status === 'settled')) {
+      actions.push({ label: 'Settle', icon: <CheckCircle className="size-4" />, onSelect: () => openSettle(request) });
+    }
+    return actions;
+  };
 
   return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
-        {/* ── Header, Filters, Table, Pagination – unchanged ── */}
-        <CardHeader className="border-b">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-2xl font-bold text-gray-900">Travel Requests</CardTitle>
-              <p className="text-sm text-gray-500 mt-1">
-                {totalEntries.toLocaleString()} requests • Manage travel approvals
-              </p>
-            </div>
-            <Button className="bg-[#1E1B4B] hover:bg-[#2A2675] gap-2" onClick={openCreate}>
-              <Plus className="h-4 w-4" /> New Request
-            </Button>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          {/* Filters */}
-          <div className="flex flex-col md:flex-row gap-4 mb-6">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-              <Input
-                placeholder="Search by request #, destination, or purpose…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-10 border-gray-300 focus:border-[#1E1B4B] focus:ring-[#1E1B4B]"
-              />
-            </div>
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <span className="text-sm text-gray-600 whitespace-nowrap">Status</span>
-              <Select value={statusFilter || 'all'} onValueChange={(val) => setStatusFilter(val === 'all' ? '' : val)}>
-                <SelectTrigger className="w-full md:w-36 border-gray-300">
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All</SelectItem>
-                  {STATUS_OPTIONS.map((s) => (
-                    <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <span className="text-sm text-gray-600 whitespace-nowrap">Trip Type</span>
-              <Select value={tripTypeFilter || 'all'} onValueChange={(val) => setTripTypeFilter(val === 'all' ? '' : val)}>
-                <SelectTrigger className="w-full md:w-36 border-gray-300">
-                  <SelectValue placeholder="All" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All</SelectItem>
-                  {TRIP_OPTIONS.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2 ml-auto w-full md:w-auto">
-              <span className="text-sm text-gray-600 whitespace-nowrap">Show</span>
-              <Select value={perPage.toString()} onValueChange={(value) => { setPerPage(Number(value)); setPage(1); }}>
-                <SelectTrigger className="w-20 border-gray-300">
-                  <SelectValue placeholder="10" />
-                </SelectTrigger>
-                <SelectContent>
-                  {[10, 25, 50, 100].map((size) => (
-                    <SelectItem key={size} value={size.toString()}>{size}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <span className="text-sm text-gray-600">entries</span>
-            </div>
-          </div>
-
-          {/* Stats Bar & Table – exactly as before */}
-          <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="text-sm">
-                <span className="text-gray-600">Showing</span>
-                <span className="font-semibold mx-1 text-gray-900">{showingFrom.toLocaleString()}</span>
-                <span className="text-gray-600">to</span>
-                <span className="font-semibold mx-1 text-gray-900">{showingTo.toLocaleString()}</span>
-                <span className="text-gray-600">of</span>
-                <span className="font-semibold mx-1 text-gray-900">{totalEntries.toLocaleString()}</span>
-                <span className="text-gray-600">entries</span>
+    <ListingPage title="Travel Requests" search={search} searchPlaceholder="Search travel requests…"
+      onSearch={value => { setSearch(value); setPage(1); }}>
+      <p className="text-sm leading-6 text-muted-foreground">Manage business trips, travel advances and settlements.</p>
+      <ExpenseRequestTabs team={access.team} value={team ? 'team' : 'mine'} onChange={value => {
+        setTab(value); setSearch(''); setStatusFilter(''); setTripTypeFilter(''); setPage(1);
+      }} />
+      <section aria-label="Travel requests" className="min-w-0 border border-border bg-background">
+        <ListingToolbar filters={<>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className={listingButton + ' border-brand-500 bg-brand-500/30'}>
+                <SlidersHorizontal className="size-3.5" /> Filter{activeFilters ? ` (${activeFilters})` : ''}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 space-y-4 rounded-none font-sidebar">
+              <h2 className="text-sm font-semibold text-primary">Filter travel requests</h2>
+              <div className="space-y-1.5">
+                <Label htmlFor="travel-status-filter">Status</Label>
+                <SearchableSelect id="travel-status-filter" widthClass="w-full" allLabel="All statuses" value={statusFilter}
+                  options={STATUS_OPTIONS} onChange={value => { setStatusFilter(value); setPage(1); }} />
               </div>
-              {(isLoading || isFetching) && (
-                <Badge variant="outline" className="gap-1 border-blue-200 bg-blue-50">
-                  <div className="h-3 w-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-                  Loading...
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
-                  <tr>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider w-12">SR. NO.</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">REQUEST #</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">DESTINATION</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">DATES</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">ADVANCE</th>
-                    <th className="py-3 px-6 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">STATUS</th>
-                    <th className="py-3 px-6 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-100">
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center">
-                        <div className="flex items-center justify-center gap-2 text-gray-500">
-                          <div className="h-5 w-5 border-2 border-[#1E1B4B] border-t-transparent rounded-full animate-spin" />
-                          Loading requests...
-                        </div>
-                      </td>
-                    </tr>
-                  ) : items.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-gray-500">
-                        <Plane className="mx-auto mb-2 h-6 w-6 text-gray-300" />
-                        No travel requests found. Try adjusting your filters.
-                      </td>
-                    </tr>
-                  ) : (
-                    items.map((request, index) => {
-                      const sr = (currentPage - 1) * perPage + index + 1;
-                      const status = request.status;
-                      return (
-                        <tr key={request.uuid} className="hover:bg-gray-50 transition-colors group">
-                          <td className="py-4 px-6 text-sm text-gray-500">{sr}</td>
-                          <td className="py-4 px-6 text-sm font-medium text-[#1E1B4B]">{request.request_number || '—'}</td>
-                          <td className="py-4 px-6 text-sm text-gray-700">
-                            {request.destination_city || request.destination_country || '—'}
-                            <span className="text-xs capitalize text-gray-400 ml-1">· {request.trip_type}</span>
-                          </td>
-                          <td className="py-4 px-6 text-sm text-gray-500">{request.start_date} → {request.end_date}</td>
-                          <td className="py-4 px-6 text-sm text-right font-mono">{pkr(request.advance_amount)}</td>
-                          <td className="py-4 px-6 text-sm">
-                            <span className={cn('inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', TONE[status])}>
-                              {status.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td className="py-4 px-6 text-right">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8">
-                                  <MoreVertical className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => openView(request)}>
-                                  <Eye className="mr-2 h-3.5 w-3.5" /> View
-                                </DropdownMenuItem>
-                                {status === 'draft' && (
-                                  <>
-                                    <DropdownMenuItem onClick={() => openEdit(request)}>
-                                      <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => handleSubmitClick(request)}>
-                                      <Send className="mr-2 h-3.5 w-3.5" /> Submit
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem onClick={() => handleCancel(request)} className="text-red-600">
-                                      <Ban className="mr-2 h-3.5 w-3.5" /> Cancel
-                                    </DropdownMenuItem>
-                                  </>
-                                )}
-                                {(status === 'approved' || status === 'settled') && (
-                                  <DropdownMenuItem onClick={() => openSettle(request)}>
-                                    <CheckCircle className="mr-2 h-3.5 w-3.5" /> Settle
-                                  </DropdownMenuItem>
-                                )}
-                                {(status === 'under_review' || status === 'submitted') && (
-                                  <DropdownMenuItem onClick={() => handleCancel(request)} className="text-red-600">
-                                    <Ban className="mr-2 h-3.5 w-3.5" /> Cancel
-                                  </DropdownMenuItem>
-                                )}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {!isLoading && items.length > 0 && (
-              <div className="border-t border-gray-200 bg-gray-50 px-6 py-4">
-                <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="text-sm text-gray-600">
-                    Page <span className="font-semibold text-gray-900">{currentPage}</span> of{' '}
-                    <span className="font-semibold text-gray-900">{totalPages}</span>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Button variant="outline" size="sm" onClick={() => setPage(1)} disabled={currentPage === 1} className="border-gray-300">
-                      <ChevronsLeft className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1} className="border-gray-300">
-                      <ChevronLeft className="h-4 w-4" />
-                    </Button>
-                    <div className="flex items-center space-x-1 mx-2">
-                      {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                        let pageNum;
-                        if (totalPages <= 5) pageNum = i + 1;
-                        else if (currentPage <= 3) pageNum = i + 1;
-                        else if (currentPage >= totalPages - 2) pageNum = totalPages - 4 + i;
-                        else pageNum = currentPage - 2 + i;
-                        return (
-                          <Button
-                            key={pageNum}
-                            variant={currentPage === pageNum ? 'default' : 'outline'}
-                            size="sm"
-                            onClick={() => setPage(pageNum)}
-                            className={currentPage === pageNum ? 'bg-[#1E1B4B] hover:bg-[#2A2675] border-[#1E1B4B]' : 'border-gray-300 hover:bg-gray-100'}
-                          >
-                            {pageNum}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                    <Button variant="outline" size="sm" onClick={() => setPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage === totalPages} className="border-gray-300">
-                      <ChevronRight className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setPage(totalPages)} disabled={currentPage === totalPages} className="border-gray-300">
-                      <ChevronsRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="text-sm text-gray-600">
-                    <span className="font-semibold text-gray-900">{showingFrom.toLocaleString()}</span>
-                    {' - '}
-                    <span className="font-semibold text-gray-900">{showingTo.toLocaleString()}</span>
-                    {' of '}
-                    <span className="font-semibold text-gray-900">{totalEntries.toLocaleString()}</span>
-                    {' entries'}
-                  </div>
-                </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="travel-type-filter">Trip type</Label>
+                <SearchableSelect id="travel-type-filter" widthClass="w-full" allLabel="All trip types" value={tripTypeFilter}
+                  options={TRIP_OPTIONS} onChange={value => { setTripTypeFilter(value); setPage(1); }} />
               </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+              <Button variant="outline" className={listingButton} onClick={() => { setStatusFilter(''); setTripTypeFilter(''); setPage(1); }}>Clear filters</Button>
+            </PopoverContent>
+          </Popover>
+          <Button variant="outline" size="icon" aria-label="Refresh travel requests" className={listingButton} disabled={isFetching}
+            onClick={() => void refetch()}><RefreshCw className="size-3.5" /></Button>
+        </>} actions={access.create && <Button className={listingButton} onClick={openCreate}><Plus className="size-4" /> New request</Button>} />
+        <ListingTable rows={isError ? [] : items} rowKey={request => request.uuid}
+          loading={isLoading ? <AppLoader label="Loading travel requests…" /> : undefined}
+          empty={isError ? <div role="alert" className="space-y-3">
+            <p className="text-destructive">Could not load travel requests. The selected view requires scoped travel support on the server.</p>
+            <Button variant="outline" className={listingButton} disabled={isFetching} onClick={() => void refetch()}>Retry</Button>
+          </div> : search || activeFilters ? 'No travel requests match your search or filters.' : 'No travel requests yet.'}
+          columns={[
+            { key: 'serial', label: 'Sr.', className: 'w-14', render: (_, index) => (meta?.from ?? ((currentPage - 1) * perPage + 1)) + index },
+            { key: 'reference', label: 'Request reference', className: 'whitespace-nowrap', render: request => <Link href={`/expense-hub/travel/${request.uuid}`}
+              className="font-medium text-primary underline-offset-4 hover:underline">{request.request_number || 'Draft request'}</Link> },
+            { key: 'destination', label: 'Destination', render: request => <span className="block max-w-52 truncate" title={[request.destination_city, request.destination_country].filter(Boolean).join(', ')}>
+              {[request.destination_city, request.destination_country].filter(Boolean).join(', ') || '—'}
+            </span> },
+            { key: 'type', label: 'Trip type', className: 'whitespace-nowrap', render: request => TRIP_OPTIONS.find(option => option.value === request.trip_type)?.label ?? request.trip_type },
+            { key: 'dates', label: 'Travel dates', className: 'whitespace-nowrap', render: request => <span className="text-muted-foreground">{applicationDate(request.start_date)} – {applicationDate(request.end_date)}</span> },
+            { key: 'advance', label: 'Advance', className: 'whitespace-nowrap text-right tabular-nums', render: request => request.advance_amount == null ? '—' : pkr(request.advance_amount) },
+            { key: 'status', label: 'Status', render: request => {
+              const label = STATUS_OPTIONS.find(option => option.value === request.status)?.label ?? request.status;
+              return <span title={label} className={cn('inline-block max-w-36 truncate whitespace-nowrap px-2 py-0.5 align-middle text-xs font-medium ring-1 ring-inset', TONE[request.status])}>{label}</span>;
+            } },
+            { key: 'actions', label: 'Actions', className: 'w-20 text-center', render: request => <ListingActions label={request.request_number || 'draft request'} actions={requestActions(request)} /> },
+          ]}
+        />
+        {!isLoading && !isError && <ListingPagination page={currentPage} pages={Math.max(totalPages, currentPage)} total={totalEntries}
+          count={items.length} size={perPage} onPage={setPage} onSize={size => { setPerPage(size); setPage(1); }} disabled={isFetching} />}
+      </section>
 
       {/* ── View Modal (unchanged) ─────────────────────── */}
       <Dialog open={isViewModalOpen} onOpenChange={setIsViewModalOpen}>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent className="rounded-none font-sidebar sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Travel Request Details</DialogTitle>
             <DialogDescription>Read-only view of the travel request.</DialogDescription>
@@ -714,10 +522,10 @@ export default function TravelListPage() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsViewModalOpen(false)}>Close</Button>
-            {selectedRequest && selectedRequest.status === 'draft' && (
+            {!team && selectedRequest && selectedRequest.status === 'draft' && (
               <Button
                 onClick={() => { setIsViewModalOpen(false); openEdit(selectedRequest); }}
-                className="bg-[#1E1B4B] hover:bg-[#2A2675]"
+                className="bg-primary hover:bg-primary/90"
               >
                 <Pencil className="mr-2 h-4 w-4" /> Edit
               </Button>
@@ -728,7 +536,7 @@ export default function TravelListPage() {
 
       {/* ── Create/Edit Modal (with country & city only) ── */}
       <Dialog open={isFormModalOpen} onOpenChange={(open) => { if (!open) { resetForm(); setIsFormModalOpen(false); } }}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="rounded-none font-sidebar sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{isEditMode ? 'Edit Travel Request' : 'New Travel Request'}</DialogTitle>
             <DialogDescription>
@@ -736,24 +544,13 @@ export default function TravelListPage() {
             </DialogDescription>
           </DialogHeader>
 
+          {isEditMode && !editRequest && (detailError ? <div role="alert" className="space-y-2">
+            <p className="text-sm text-destructive">Could not load travel request details.</p>
+            <Button variant="outline" className={listingButton} onClick={() => void retryDetails()}>Retry</Button>
+          </div> : <AppLoader label="Loading travel request details…" />)}
           <div className="space-y-4 py-4">
-            {/* Employee */}
-            <div>
-              <Label htmlFor="modal-employee" className="mb-2 block">Employee *</Label>
-              <Select
-                value={form.employee_id?.toString() || ''}
-                onValueChange={(val) => setForm({ ...form, employee_id: parseInt(val) })}
-              >
-                <SelectTrigger id="modal-employee" className="w-full">
-                  <SelectValue placeholder="Select employee" />
-                </SelectTrigger>
-                <SelectContent>
-                  {employees.map((emp: any) => (
-                    <SelectItem key={emp.id} value={emp.id.toString()}>{emp.name} ({emp.code})</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {!isEditMode && isFormModalOpen && <ExpenseApplicant scope={scope} enabled={access.onBehalf}
+              value={form.employee_id} onChange={employee_id => setForm(previous => ({ ...previous, employee_id }))} />}
 
             {/* Trip Type */}
             <div>
@@ -880,7 +677,7 @@ export default function TravelListPage() {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <Label>Itinerary</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addItineraryItem} className="gap-1 border-gray-300 text-gray-700 hover:bg-gray-100">
+                <Button type="button" variant="outline" size="sm" onClick={addItineraryItem} className="gap-1 border-gray-300 text-foreground hover:bg-gray-100">
                   <Plus className="h-3.5 w-3.5" /> Add Item
                 </Button>
               </div>
@@ -925,8 +722,8 @@ export default function TravelListPage() {
             <Button variant="outline" onClick={() => { resetForm(); setIsFormModalOpen(false); }}>Cancel</Button>
             <Button
               onClick={handleSave}
-              disabled={!form.employee_id || !form.purpose.trim() || saveMutation.isPending}
-              className="bg-[#1E1B4B] hover:bg-[#2A2675] text-white"
+              disabled={(isEditMode && !editRequest) || (!isEditMode && !access.create) || !form.purpose.trim() || saveMutation.isPending}
+              className="bg-primary hover:bg-primary/90 text-white"
             >
               {saveMutation.isPending ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {isEditMode ? 'Saving...' : 'Creating...'}</>
@@ -940,7 +737,7 @@ export default function TravelListPage() {
 
       {/* ── Settle Modal (unchanged) ──────────────────── */}
       <Dialog open={isSettleModalOpen} onOpenChange={setIsSettleModalOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="rounded-none font-sidebar sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Settle Travel Request</DialogTitle>
             <DialogDescription>Enter settlement details for this trip.</DialogDescription>
@@ -965,7 +762,7 @@ export default function TravelListPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsSettleModalOpen(false)}>Cancel</Button>
-            <Button onClick={handleSettle} disabled={!settleForm.settlement_claim_id || settleMutation.isPending} className="bg-[#1E1B4B] hover:bg-[#2A2675] text-white">
+            <Button onClick={handleSettle} disabled={!settleForm.settlement_claim_id || settleMutation.isPending} className="bg-primary hover:bg-primary/90 text-white">
               {settleMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Settling...</> : 'Settle'}
             </Button>
           </DialogFooter>
@@ -974,7 +771,7 @@ export default function TravelListPage() {
 
       {/* ── Submit Confirmation Modal (new) ──────────── */}
       <AlertDialog open={isSubmitDialogOpen} onOpenChange={setIsSubmitDialogOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Submit Travel Request?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -983,7 +780,7 @@ export default function TravelListPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmSubmit} className="bg-[#1E1B4B] hover:bg-[#2A2675]">
+            <AlertDialogAction onClick={confirmSubmit} className="bg-primary hover:bg-primary/90">
               {submitMutation.isPending ? 'Submitting...' : 'Submit'}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -992,7 +789,7 @@ export default function TravelListPage() {
 
       {/* ── Cancel Confirmation Modal (unchanged) ────── */}
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel Request?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1007,6 +804,6 @@ export default function TravelListPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </ListingPage>
   );
 }

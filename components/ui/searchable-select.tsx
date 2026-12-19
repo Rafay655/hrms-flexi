@@ -27,6 +27,8 @@ type CommonProps = {
   options: Option[]; // The array of options for the select dropdown
   placeholder?: string;
   searchPlaceholder?: string;
+  onSearchChange?: (value: string) => void;
+  footer?: React.ReactNode;
   emptyText?: string;
   groupLabel?: string;
   allowAll?: boolean;
@@ -65,6 +67,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = (props) => {
     options,
     placeholder = "Select…",
     searchPlaceholder = "Search…",
+    onSearchChange,
+    footer,
     emptyText = "No results.",
     groupLabel = "Options",
     allowAll = true,
@@ -144,7 +148,7 @@ const SearchableSelect: React.FC<SearchableSelectProps> = (props) => {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={value => { setOpen(value); if (value) onSearchChange?.(""); }}>
       <PopoverTrigger asChild>
         <Button
           id={id}
@@ -167,8 +171,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = (props) => {
       </PopoverTrigger>
 
       <PopoverContent className={cn(widthClass, "p-0 bg-white", contentClassName)} align="start" style={{ zIndex: 200000, width: widthClass.split(" ").includes("w-full") ? "var(--radix-popover-trigger-width)" : undefined, maxWidth: "calc(100vw - 2rem)" }}>
-        <Command shouldFilter>
-          <CommandInput placeholder={searchPlaceholder} />
+        <Command shouldFilter={!onSearchChange}>
+          <CommandInput placeholder={searchPlaceholder} onValueChange={onSearchChange} />
           <CommandList>
             <CommandEmpty>{emptyText}</CommandEmpty>
 
@@ -219,6 +223,7 @@ const SearchableSelect: React.FC<SearchableSelectProps> = (props) => {
               )}
             </CommandGroup>
           </CommandList>
+          {footer}
         </Command>
       </PopoverContent>
     </Popover>

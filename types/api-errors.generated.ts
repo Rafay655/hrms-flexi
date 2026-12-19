@@ -2,7 +2,7 @@
  * Flexi HRMS — Error Codes (AUTO-GENERATED)
  *
  * Source of truth: config/error-catalog.php
- * Generated:       2026-10-03T16:52:51+05:00
+ * Generated:       2026-12-19T13:06:30+05:00
  * Regenerate:      php artisan errors:export-ts
  *
  * DO NOT EDIT BY HAND — changes will be overwritten.
@@ -10,6 +10,8 @@
 
 /** Every stable error code the API can return in error.code. */
 export const ERROR_CODES = {
+  n_o_t_i_f_y_p_r_o__c_a_r_o_u_s_e_l__s_c_h_e_m_a__o_u_t_d_a_t_e_d: 'NOTIFYPRO_CAROUSEL_SCHEMA_OUTDATED',
+  o_v_e_r_l_a_p_p_i_n_g__r_e_q_u_e_s_t: 'OVERLAPPING_REQUEST',
   c_c__u_s_e_r__i_n_a_c_t_i_v_e: 'CC_USER_INACTIVE',
   c_c__a_c_c_o_u_n_t__l_o_c_k_e_d: 'CC_ACCOUNT_LOCKED',
   c_c__i_n_v_a_l_i_d__c_r_e_d_e_n_t_i_a_l_s: 'CC_INVALID_CREDENTIALS',
@@ -40,6 +42,7 @@ export const ERROR_CODES = {
   p_a_y_e_d_g_e__i_n_v_a_l_i_d__s_t_a_t_u_s__t_r_a_n_s_i_t_i_o_n: 'PAYEDGE_INVALID_STATUS_TRANSITION',
   p_a_y_e_d_g_e__w_o_r_k_f_l_o_w__i_n_v_a_l_i_d__s_t_e_p: 'PAYEDGE_WORKFLOW_INVALID_STEP',
   p_a_y_e_d_g_e__d_u_p_l_i_c_a_t_e__w_o_r_k_f_l_o_w: 'PAYEDGE_DUPLICATE_WORKFLOW',
+  p_a_y_e_d_g_e__p_r_o_c_e_s_s_o_r__n_o_t__a_u_t_h_o_r_i_z_e_d: 'PAYEDGE_PROCESSOR_NOT_AUTHORIZED',
   p_a_y_e_d_g_e__l_i_n_e__i_t_e_m__o_v_e_r_r_i_d_e__f_a_i_l_e_d: 'PAYEDGE_LINE_ITEM_OVERRIDE_FAILED',
   p_a_y_e_d_g_e__c_a_l_c_u_l_a_t_i_o_n__f_a_i_l_e_d: 'PAYEDGE_CALCULATION_FAILED',
   p_a_y_e_d_g_e__f_n_f__c_a_l_c_u_l_a_t_i_o_n__f_a_i_l_e_d: 'PAYEDGE_FNF_CALCULATION_FAILED',
@@ -76,6 +79,7 @@ export const ERROR_CODES = {
   e_x_p_e_n_s_e_h_u_b__d_u_p_l_i_c_a_t_e__r_e_c_e_i_p_t: 'EXPENSEHUB_DUPLICATE_RECEIPT',
   e_x_p_e_n_s_e_h_u_b__p_o_l_i_c_y__v_i_o_l_a_t_i_o_n: 'EXPENSEHUB_POLICY_VIOLATION',
   s_h_a_r_e_d__d_u_p_l_i_c_a_t_e__e_n_t_r_y: 'SHARED_DUPLICATE_ENTRY',
+  w_f__d_e_c_i_s_i_o_n__p_a_y_l_o_a_d__i_n_v_a_l_i_d: 'WF_DECISION_PAYLOAD_INVALID',
   w_f__t_a_s_k__a_l_r_e_a_d_y__d_e_c_i_d_e_d: 'WF_TASK_ALREADY_DECIDED',
   w_f__a_c_t_o_r__n_o_t__c_a_n_d_i_d_a_t_e: 'WF_ACTOR_NOT_CANDIDATE',
   w_f__s_o_d__s_e_l_f__a_p_p_r_o_v_a_l: 'WF_SOD_SELF_APPROVAL',
@@ -106,6 +110,8 @@ export const ERROR_CATALOG: Record<ErrorCode, {
   severity: ErrorSeverity;
   message: string;
 }> = {
+  'NOTIFYPRO_CAROUSEL_SCHEMA_OUTDATED': { module: 'notify-pro', httpStatus: 503, severity: 'error', message: 'Carousel campaigns are temporarily unavailable.' },
+  'OVERLAPPING_REQUEST': { module: 'leave-ease', httpStatus: 422, severity: 'warning', message: 'You already have an approved or pending leave request that overlaps with the selected dates.' },
   'CC_USER_INACTIVE': { module: 'connect-central', httpStatus: 403, severity: 'warning', message: 'Your account is inactive. Please contact your administrator.' },
   'CC_ACCOUNT_LOCKED': { module: 'connect-central', httpStatus: 423, severity: 'warning', message: 'Account locked due to repeated failed logins.' },
   'CC_INVALID_CREDENTIALS': { module: 'connect-central', httpStatus: 401, severity: 'info', message: 'Invalid email or password.' },
@@ -136,6 +142,7 @@ export const ERROR_CATALOG: Record<ErrorCode, {
   'PAYEDGE_INVALID_STATUS_TRANSITION': { module: 'payedge', httpStatus: 422, severity: 'error', message: 'Status transition is not allowed for this payroll record.' },
   'PAYEDGE_WORKFLOW_INVALID_STEP': { module: 'payedge', httpStatus: 422, severity: 'error', message: 'This workflow action is not allowed in the current step.' },
   'PAYEDGE_DUPLICATE_WORKFLOW': { module: 'payedge', httpStatus: 409, severity: 'error', message: 'An active payroll workflow already exists for this period.' },
+  'PAYEDGE_PROCESSOR_NOT_AUTHORIZED': { module: 'payedge', httpStatus: 403, severity: 'error', message: 'You are not authorized to process payroll for this company.' },
   'PAYEDGE_LINE_ITEM_OVERRIDE_FAILED': { module: 'payedge', httpStatus: 422, severity: 'error', message: 'Line item override failed validation.' },
   'PAYEDGE_CALCULATION_FAILED': { module: 'payedge', httpStatus: 422, severity: 'error', message: 'Payroll calculation failed for one or more employees.' },
   'PAYEDGE_FNF_CALCULATION_FAILED': { module: 'payedge', httpStatus: 422, severity: 'error', message: 'F&F settlement calculation failed.' },
@@ -172,6 +179,7 @@ export const ERROR_CATALOG: Record<ErrorCode, {
   'EXPENSEHUB_DUPLICATE_RECEIPT': { module: 'expensehub', httpStatus: 422, severity: 'warning', message: 'A receipt with the same number, date and amount already exists.' },
   'EXPENSEHUB_POLICY_VIOLATION': { module: 'expensehub', httpStatus: 422, severity: 'error', message: 'The claim violates one or more expense policies.' },
   'SHARED_DUPLICATE_ENTRY': { module: 'shared', httpStatus: 409, severity: 'error', message: 'This record already exists — duplicate entry.' },
+  'WF_DECISION_PAYLOAD_INVALID': { module: 'system-flex', httpStatus: 422, severity: 'error', message: 'The decision data payload failed validation.' },
   'WF_TASK_ALREADY_DECIDED': { module: 'system-flex', httpStatus: 409, severity: 'error', message: 'This task has already been decided.' },
   'WF_ACTOR_NOT_CANDIDATE': { module: 'system-flex', httpStatus: 403, severity: 'error', message: 'You are not a candidate approver for this step.' },
   'WF_SOD_SELF_APPROVAL': { module: 'system-flex', httpStatus: 403, severity: 'error', message: 'Self-approval is prohibited on this workflow.' },

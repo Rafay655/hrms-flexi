@@ -38,8 +38,18 @@ export function parseApiError(error: unknown): ParsedApiError {
         : timeout ? "The request took too long. Please try again."
         : err.isAxiosError ? "Unable to connect. Check your connection and try again."
         : error instanceof Error ? error.message : text(error) ?? "Something went wrong. Please try again.");
+  const context = record(detail.context);
+  const rows = code === "LOANHUB_ELIGIBILITY_FAILED" ? context.failed_checks
+    : code === "EXPENSEHUB_POLICY_VIOLATION" ? context.violations : undefined;
+  const reasons = !serverFailure && Array.isArray(rows)
+    ? [...new Set(rows.flatMap((item) => {
+      const row = record(item);
+      const message = text(row.message);
+      return message && row.passed !== true ? [message] : [];
+    }))]
+    : [];
   const severity = detail.severity;
-  return { code, message, status, cancelled, fieldErrors,
+  return { code, message: reasons.length ? [message, ...reasons].join("\n") : message, status, cancelled, fieldErrors,
     hint: serverFailure ? undefined : text(detail.hint),
     requestId: text(detail.request_id) ?? text(headers["x-request-id"]),
     severity: serverFailure ? "critical" : ["info", "warning", "error", "critical"].includes(String(severity)) ? severity as ErrorSeverity : catalog?.severity ?? "error",

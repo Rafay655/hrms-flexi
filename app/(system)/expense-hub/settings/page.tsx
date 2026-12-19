@@ -9,6 +9,9 @@ import { showApiError } from "@/lib/error-toast";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { AppLoader } from "@/components/ui/app-loader";
+import { listingButton } from "@/components/shared/listing-ui";
+import { useModuleScope } from "@/hooks/use-module-visibility";
 import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,8 +28,13 @@ const KNOWN = [
 ];
 
 export default function SettingsPage() {
+  const { scope } = useModuleScope();
+  return <CompanySettings key={scope} scope={scope} />;
+}
+
+function CompanySettings({ scope }: { scope: string }) {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["expense-hub", "settings"], queryFn: () => expenseHubService.getSettings() });
+  const { data, isPending, isError, refetch } = useQuery({ queryKey: ["expense-hub", "settings", scope], queryFn: () => expenseHubService.getSettings() });
 
   // User edits override the server-derived defaults — no effect needed.
   const [edits, setEdits] = useState<Record<string, string | boolean>>({});
@@ -35,7 +43,7 @@ export default function SettingsPage() {
     const map: Record<string, string | boolean> = {};
     for (const k of KNOWN) {
       const found = data?.find((s: ExpenseSetting) => s.key === k.key);
-      map[k.key] = k.type === "boolean" ? Boolean(found?.value) : String(found?.value ?? "");
+      map[k.key] = k.type === "boolean" ? ["true", "1"].includes(String(found?.value).trim().toLowerCase()) : String(found?.value ?? "");
     }
     return map;
   }, [data]);
@@ -62,40 +70,48 @@ export default function SettingsPage() {
   });
 
   return (
-    <div className="flex flex-col gap-5 bg-brand-100/40 p-6">
-      <div>
-        <nav className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">ExpenseHub · Config</nav>
-        <h1 className="text-2xl font-semibold tracking-tight text-brand-900">Module Settings</h1>
-        <p className="text-sm text-gray-500">Approval thresholds and receipt controls for this company.</p>
-      </div>
+    <div className="space-y-4 py-2 font-sidebar">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight text-brand-900">Expense Settings</h1>
+        <p className="text-sm text-muted-foreground">Manage approval thresholds and receipt controls for the selected company.</p>
+      </header>
 
-      <div className="flex max-w-2xl flex-col gap-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-xs">
-        {KNOWN.map((k) => (
-          <div key={k.key} className="flex flex-col gap-1 border-b border-gray-50 pb-4 last:border-0 last:pb-0">
-            <div className="flex items-center justify-between gap-4">
-              <Label htmlFor={`set-${k.key}`} className="text-sm font-medium text-gray-700">{k.label}</Label>
-              {k.type === "boolean" ? (
-                <Switch id={`set-${k.key}`} checked={!!valueOf(k.key)} onCheckedChange={(v) => setValue(k.key, v)} />
-              ) : (
-                <Input
-                  id={`set-${k.key}`}
-                  type="number"
-                  value={String(valueOf(k.key) ?? "")}
-                  onChange={(e) => setValue(k.key, e.target.value)}
-                  className="w-40 text-right"
-                />
-              )}
-            </div>
-            <p className="text-xs text-gray-500">{k.help}</p>
-          </div>
-        ))}
-
-        <div className="flex justify-end pt-2">
-          <Button onClick={() => save.mutate()} disabled={save.isPending} className="gap-1.5 bg-brand-800 text-white hover:bg-brand-900">
-            <Save className="h-4 w-4" /> Save settings
-          </Button>
-        </div>
-      </div>
+      {isPending ? <div className="border border-border p-6"><AppLoader label="Loading expense settings…" /></div>
+        : isError && !data ? <div role="alert" className="space-y-3 border border-border p-5 text-sm">
+          <p className="text-destructive">Could not load expense settings.</p>
+          <Button variant="outline" className={listingButton} onClick={() => void refetch()}>Retry</Button>
+        </div> : (
+          <form className="border border-border bg-background" onSubmit={event => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
+            <fieldset disabled={save.isPending}>
+              {([{ key: "approval", label: "Approval rules" }, { key: "receipts", label: "Receipt validation" }] as const).map(group => (
+                <section key={group.key} aria-labelledby={`settings-${group.key}`}>
+                  <h2 id={`settings-${group.key}`} className="border-b border-border bg-muted/40 px-4 py-3 text-sm font-semibold text-primary">{group.label}</h2>
+                  {KNOWN.filter(setting => setting.group === group.key).map(setting => (
+                    <div key={setting.key} className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4">
+                      <div className="min-w-0 space-y-1">
+                        <Label htmlFor={`set-${setting.key}`}>{setting.label}</Label>
+                        <p id={`help-${setting.key}`} className="text-xs text-muted-foreground">{setting.help}</p>
+                      </div>
+                      {setting.type === "boolean" ? (
+                        <Switch id={`set-${setting.key}`} aria-describedby={`help-${setting.key}`}
+                          checked={valueOf(setting.key) === true} onCheckedChange={value => setValue(setting.key, value)} />
+                      ) : (
+                        <Input id={`set-${setting.key}`} aria-describedby={`help-${setting.key}`} type="number" min="0" step="0.01"
+                          value={String(valueOf(setting.key))} onChange={event => setValue(setting.key, event.target.value)}
+                          className="w-40 rounded-none text-right tabular-nums" />
+                      )}
+                    </div>
+                  ))}
+                </section>
+              ))}
+              <div className="flex justify-end px-4 py-3">
+                <Button type="submit" className={listingButton} disabled={save.isPending}>
+                  <Save className="size-4" /> {save.isPending ? "Saving…" : "Save settings"}
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+        )}
     </div>
   );
 }

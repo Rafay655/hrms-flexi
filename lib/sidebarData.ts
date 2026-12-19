@@ -1530,12 +1530,6 @@ export const modules: ModuleItem[] = [
         pathname: "/expense-hub/claims",
       },
       {
-        id: 380300,
-        icon: "CheckCircle2",
-        title: "Approvals",
-        pathname: "/expense-hub/approvals",
-      },
-      {
         id: 380400,
         icon: "Plane",
         title: "Travel",
@@ -1546,12 +1540,6 @@ export const modules: ModuleItem[] = [
         icon: "Receipt",
         title: "Receipts",
         pathname: "/expense-hub/receipts",
-      },
-      {
-        id: 380600,
-        icon: "BarChart3",
-        title: "Reports",
-        pathname: "/expense-hub/reports",
       },
       {
         id: 380700,

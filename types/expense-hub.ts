@@ -320,7 +320,7 @@ export interface TravelRequest {
 }
 
 export interface TravelRequestPayload {
-  employee_id?: number;
+  employee_id?: number | string;
   department_id?: number | null;
   trip_type?: 'domestic' | 'international';
   destination_city?: string | null;

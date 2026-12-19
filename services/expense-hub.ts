@@ -50,8 +50,20 @@ function paginate(res: { data: { data: any; meta?: PageMeta } }): Paginated<any>
   return { items, meta };
 }
 
+type RequestScope = "mine" | "team";
+
+async function scopedRequests<T>(path: string, scope: RequestScope, params: Record<string, unknown>): Promise<Paginated<T>> {
+  const response = await api.get<{ data: T[]; meta?: PageMeta & { scope?: RequestScope } }>(path, {
+    params: { ...params, scope },
+  });
+  if (response.data.meta?.scope !== scope || !Array.isArray(response.data.data)) {
+    throw new Error("This server does not yet support scoped expense requests.");
+  }
+  return paginate(response);
+}
+
 export interface ClaimPayload {
-  employee_id: number | string;
+  employee_id?: number | string;
   title: string;
   claim_type?: string;
   department_id?: number | null;
@@ -136,6 +148,10 @@ export const expenseHubService = {
   // ── Claims ──────────────────────────────────────────────────────────────────────
   getClaims: (params?: Record<string, unknown>): Promise<Paginated<ExpenseClaim>> =>
     api.get(`${BASE}/claims`, { params }).then(paginate),
+  eligibleEmployees: (params: { search?: string; page: number; per_page: number }, signal?: AbortSignal):
+    Promise<Paginated<{ uuid: string; name: string; employee_code: string }>> =>
+    api.get(`${BASE}/eligible-employees`, { params, signal }).then(paginate),
+  teamClaims: (params: Record<string, unknown>) => scopedRequests<ExpenseClaim>(`${BASE}/claims`, "team", params),
   myClaims: (params?: Record<string, unknown>): Promise<Paginated<ExpenseClaim>> =>
     api.get(`${BASE}/ess/my-claims`, { params }).then(paginate),
   getClaim: (uuid: string): Promise<ExpenseClaim> => api.get(`${BASE}/claims/${uuid}`).then(unwrap),
@@ -175,6 +191,9 @@ export const expenseHubService = {
   // ── Travel requests ─────────────────────────────────────────────────────────────
 getTravelRequests: (params?: any) =>
     api.get<{ data: TravelRequest[]; meta: any }>('/expense-hub/travel-requests', { params }),
+
+  scopedTravelRequests: (scope: RequestScope, params: Record<string, unknown>) =>
+    scopedRequests<TravelRequest>(`${BASE}/travel-requests`, scope, params),
 
   getTravelRequest: (uuid: string) =>
     api.get<{ data: TravelRequest }>(`/expense-hub/travel-requests/${uuid}`),
