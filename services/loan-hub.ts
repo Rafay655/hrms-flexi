@@ -26,6 +26,12 @@ import type {
 } from "@/types/loan-hub";
 
 const BASE = "/loans";
+export type LoanRequestScope = "mine" | "team";
+
+function checkScope<T extends { meta?: { scope?: string } }>(body: T, scope?: LoanRequestScope): T {
+  if (scope && body.meta?.scope !== scope) throw new Error("The API did not confirm the requested loan scope.");
+  return body;
+}
 
 // Unwraps the { success, message, data } envelope. Returns `any` so each method's
 // own Promise<T> return annotation stays the single source of truth for the type
@@ -74,7 +80,7 @@ export const loanHubService = {
 
   // ── Eligibility + EMI calculator ───────────────────────────────────────────
   eligibilityCheck: (params: {
-    employee_id: number | string;
+    employee_id?: number | string;
     loan_type_id: number;
     amount: number;
     tenure: number;
@@ -88,10 +94,16 @@ export const loanHubService = {
   }): Promise<EmiCalcResult> => api.get(`${BASE}/emi-calculator`, { params }).then(unwrap),
 
   // ── Applications ──────────────────────────────────────────────────────────
-  getApplicationPage: (params: {page?:number;status?:string;from?:string;to?:string} = {}, signal?:AbortSignal): Promise<ApplicationListPage> =>
-    api.get(`${BASE}/applications`, {params,signal}).then(response=>normalizeApplicationPage(response.data)),
+  getApplicationPage: (params: {scope?:LoanRequestScope;page?:number;per_page?:number;search?:string;status?:string;from?:string;to?:string;employee_id?:number;loan_type_id?:number} = {}, signal?:AbortSignal): Promise<ApplicationListPage> =>
+    api.get(`${BASE}/applications`, {params,signal}).then(response=>normalizeApplicationPage(checkScope(response.data, params.scope))),
   getPendingApprovalPage: (page=1, signal?:AbortSignal): Promise<ApplicationListPage> =>
     api.get(`${BASE}/approvals/pending`, {params:{page},signal}).then(response=>normalizeApplicationPage(response.data)),
+  eligibleEmployees: async (params: { page: number; per_page: number; search?: string }, signal?: AbortSignal) => {
+    const { data } = await api.get<{ data: { uuid: string; name: string; employee_code: string }[]; meta: { current_page: number; last_page: number } }>(
+      BASE + "/eligible-employees", { params, signal },
+    );
+    return data;
+  },
   getApplications: (params?: Record<string, unknown>): Promise<LoanApplication[]> =>
     api.get(`${BASE}/applications`, { params }).then(unwrap),
   getApplication: (uuid: string): Promise<LoanApplication> =>
@@ -116,8 +128,8 @@ export const loanHubService = {
     api.post(`${BASE}/approvals/${uuid}/revision`, { notes }).then(unwrap),
 
   // ── Active loans ──────────────────────────────────────────────────────────
-  getLoanPage: (params: {page?:number;status?:string;category?:string} = {}, signal?:AbortSignal): Promise<LoanHubPage<Loan>> =>
-    api.get(`${BASE}/active`, {params,signal}).then(response=>normalizeLoanHubPage<Loan>(response.data)),
+  getLoanPage: (params: {scope?:LoanRequestScope;page?:number;per_page?:number;status?:string;category?:string;employee_id?:number;loan_type_id?:number} = {}, signal?:AbortSignal): Promise<LoanHubPage<Loan>> =>
+    api.get(`${BASE}/active`, {params,signal}).then(response=>normalizeLoanHubPage<Loan>(checkScope(response.data, params.scope))),
   getLoans: (params?: Record<string, unknown>): Promise<Loan[]> =>
     api.get(`${BASE}/active`, { params }).then(unwrap),
   getMine: async (signal?: AbortSignal): Promise<{ loans: Loan[]; applications: LoanApplication[] }> => {

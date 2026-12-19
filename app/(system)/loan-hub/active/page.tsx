@@ -3,6 +3,7 @@
 import {useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
+import {usePermissions} from "@/hooks/use-permissions";
 import {useQuery} from "@tanstack/react-query";
 import {ArrowRight,ChevronDown,ListFilter,RefreshCw,SlidersHorizontal} from "lucide-react";
 import {Button} from "@/components/ui/button";
@@ -25,15 +26,18 @@ const statuses:LoanStatus[]=["approved","disbursed","active","on_hold","closed",
 const pageSize=25;
 export default function ActiveLoansList(){const {scope}=useModuleScope();return <LoanRegister key={scope} scope={scope}/>;}
 function LoanRegister({scope}:{scope:string}){
- const router=useRouter();const [page,setPage]=useState(1);const [search,setSearch]=useState("");
+ const router=useRouter();const {can}=usePermissions();const team=can("loanhub.loan.view-team")||can("loanhub.loan.view-all");
+ const [selectedScope,setLoanScope]=useState<"mine"|"team">(()=>team&&!can("loanhub.loan.view-own")?"team":"mine");
+ const loanScope=team?selectedScope:"mine";const [page,setPage]=useState(1);const [search,setSearch]=useState("");
  const [filters,setFilters]=useState<Filters>(defaults);const [draft,setDraft]=useState<Filters>(defaults);const [filterOpen,setFilterOpen]=useState(false);const [selected,setSelected]=useState<Loan|null>(null);
- const query=useQuery({queryKey:["loan-hub","loans",scope,{page,status:filters.status,category:filters.category}],queryFn:({signal})=>loanHubService.getLoanPage({page,...(filters.status!=="all"?{status:filters.status}:{}),...(filters.category!=="all"?{category:filters.category}:{})},signal),retry:false,gcTime:0});
+ const query=useQuery({queryKey:["loan-hub","loans",scope,loanScope,{page,status:filters.status,category:filters.category}],queryFn:({signal})=>loanHubService.getLoanPage({scope:loanScope,page,...(filters.status!=="all"?{status:filters.status}:{}),...(filters.category!=="all"?{category:filters.category}:{})},signal),retry:false,gcTime:0});
  const loaded=query.data?.items??[];const rows=sortLoanPage(filterLoanPage(loaded,search),filters.sort);
  const meta=query.data?.meta,current=meta?.current_page??page,perPage=meta?.per_page??pageSize;
  const hasNext=query.data?.hasNext??loaded.length>=pageSize;const pages=meta?.last_page??current+(hasNext?1:0);
  const activeFilters=[filters.status!=="all",filters.category!=="all",filters.sort!=="original"].filter(Boolean).length;
  const error=query.isError?parseApiError(query.error):null;
  return <ListingPage title="Loans" search={search} onSearch={setSearch} searchPlaceholder="Search this page…">
+ {team&&<nav aria-label="Loan scope" className="flex gap-1 border-b border-border">{(["mine","team"] as const).map(value=><button key={value} type="button" aria-pressed={loanScope===value} className="border-b-2 border-transparent px-4 py-2 text-sm aria-pressed:border-primary aria-pressed:bg-primary/5" onClick={()=>{setLoanScope(value);setPage(1);setSearch("");}}>{value==="mine"?"My loans":"Team loans"}</button>)}</nav>}
  <p className="text-sm leading-6 text-muted-foreground">Track loan balances, monthly installments and repayment progress across approved, active and historical accounts.</p>
  <section className="border border-border bg-background">
  <ListingToolbar filters={<><Popover open={filterOpen} onOpenChange={open=>{setFilterOpen(open);if(open)setDraft(filters);}}><PopoverTrigger asChild><Button variant="outline" className={listingButton+" border-brand-500 bg-brand-500/30"}><SlidersHorizontal className="size-3.5"/>Filter{activeFilters>0&&` (${activeFilters})`}<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-80 rounded-none font-sidebar"><form className="space-y-4" onSubmit={event=>{event.preventDefault();setFilters(draft);setPage(1);setFilterOpen(false);}}><h2 className="text-sm font-semibold text-primary">Filter loans</h2>

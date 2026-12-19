@@ -1,35 +1,36 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Users } from "lucide-react";
 import { Modal } from "../../connect-central/access/permissions/permission-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AppLoader } from "@/components/ui/app-loader";
+
 import SearchableSelect from "@/components/ui/searchable-select";
 import { listingButton } from "@/components/shared/listing-ui";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useModuleScope } from "@/hooks/use-module-visibility";
 import { parseApiError } from "@/lib/api-error";
-import { essProfileService } from "@/services/ess-profile.service";
-import { listEmployeeOptions } from "@/services/letterforge-employee-search";
+import { useDebouncedValue } from "@/lib/use-expense-list";
+
 import { loanHubService } from "@/services/loan-hub";
 
-export function NewLoanApplicationButton() {
+export function NewLoanApplicationButton({ selfOnly = false }: { selfOnly?: boolean }) {
   const { can } = usePermissions();
-  const delegated = can("loanhub.application.create");
+  const delegated = !selfOnly && can("loanhub.application.create");
+  const self = can("loanhub.loan.apply");
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
-  if (!delegated && !can("loanhub.loan.apply")) return null;
+  if (!delegated && !self) return null;
 
   return <>
     <Button className={listingButton} onClick={() => setOpen(true)}>
       <Plus className="size-3.5" />New application
     </Button>
-    {open && <ApplicationModal delegated={delegated} onClose={() => setOpen(false)}
+    {open && <ApplicationModal delegated={delegated} self={self} onClose={() => setOpen(false)}
       onSaved={() => { setOpen(false); setSaved(true); }} />}
     {saved && <Modal title="Application created" description="You can review the new application from the listing."
       onClose={() => setSaved(false)} footer={<Button onClick={() => setSaved(false)}>Done</Button>}>{null}</Modal>}
@@ -38,7 +39,7 @@ export function NewLoanApplicationButton() {
 
 const purposes = ["personal", "medical", "education", "housing", "marriage", "emergency", "festival", "vehicle", "other"];
 
-function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean; onClose: () => void; onSaved: () => void }) {
+function ApplicationModal({ delegated, self, onClose, onSaved }: { delegated: boolean; self: boolean; onClose: () => void; onSaved: () => void }) {
   const client = useQueryClient();
   const { scope } = useModuleScope();
   const [employeeIdSelection, setEmployeeIdSelection] = useState("");
@@ -50,26 +51,30 @@ function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean;
     queryFn: ({ signal }) => loanHubService.getTypes({ is_active: true }, signal),
     retry: false,
   });
-  const profile = useQuery({
-    queryKey: ["loan-hub", "applicant", scope],
-    queryFn: ({ signal }) => essProfileService.profile(signal),
-    enabled: !delegated,
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<{value:string;label:string}>();
+  const term = useDebouncedValue(search.trim());
+  const ready = term === search.trim();
+  const people = useInfiniteQuery({
+    queryKey: ["loan-hub", "eligible-employees", scope, term],
+    queryFn: ({ signal, pageParam }) => loanHubService.eligibleEmployees({ page: pageParam, per_page: 20, search: term || undefined }, signal),
+    initialPageParam: 1,
+    getNextPageParam: ({ meta }) => meta.current_page < meta.last_page ? meta.current_page + 1 : undefined,
+    enabled: delegated && ready,
     gcTime: 0,
     retry: false,
   });
-  const people = useQuery({
-    queryKey: ["loan-hub", "employee-options", scope],
-    queryFn: ({ signal }) => listEmployeeOptions(signal),
-    enabled: delegated,
-    gcTime: 0,
-    retry: false,
-  });
-  const employeeId = delegated ? employeeIdSelection : profile.data?.employee.uuid;
+  const options = new Map<string, {value:string;label:string}>();
+  if (selected) options.set(selected.value, selected);
+  if (ready) for (const page of people.data?.pages ?? []) for (const person of page.data) {
+    options.set(person.uuid, { value: person.uuid, label: [person.name, person.employee_code].filter(Boolean).join(" · ") });
+  }
+  const employeeId = delegated ? employeeIdSelection : "";
   const amount = Number(form.requested_amount);
   const months = Number(form.requested_tenure_months);
   const save = useMutation({
     mutationFn: (id: string) => loanHubService.createApplication({
-      employee_id: id,
+      ...(id ? { employee_id: id } : {}),
       loan_type_id: Number(form.loan_type_id),
       requested_amount: amount,
       requested_tenure_months: months,
@@ -86,9 +91,9 @@ function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean;
     onSettled: () => { lock.current = false; },
   });
   const error = save.error ? parseApiError(save.error) : null;
-  const blocked = !employeeId || !types.data?.some(type => type.is_active && String(type.id) === form.loan_type_id)
+  const blocked = (!employeeId && !self) || !types.data?.some(type => type.is_active && String(type.id) === form.loan_type_id)
     || !Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(months) || months < 1 || save.isPending;
-  const lookupError = types.error ?? (!delegated ? profile.error : null);
+  const lookupError = types.error;
 
   return <Modal title="New loan application" description="Create an application. You can submit it for approval from the application record."
     busy={save.isPending} onClose={onClose} footer={<>
@@ -97,7 +102,7 @@ function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean;
     </>}>
     <form id="new-loan-application" className="space-y-4" onSubmit={event => {
       event.preventDefault();
-      if (blocked || !employeeId || lock.current) return;
+      if (blocked || lock.current) return;
       lock.current = true;
       save.mutate(employeeId);
     }}>
@@ -105,7 +110,6 @@ function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean;
         <p>{parseApiError(lookupError).message}</p>
         <Button type="button" variant="outline" onClick={() => {
           if (types.isError) void types.refetch();
-          if (!delegated && profile.isError) void profile.refetch();
         }}>Retry</Button>
       </div>}
       <fieldset disabled={save.isPending} className="space-y-4">
@@ -113,21 +117,21 @@ function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean;
           <Label htmlFor="loan-applicant">Employee</Label>
           {delegated ? <>
             <SearchableSelect id="loan-applicant" aria-label="Employee" widthClass="w-full"
-              icon={Users} allowAll={false} disabled={save.isPending} value={employeeIdSelection}
+              icon={Users} allowAll={self} allLabel="Myself" disabled={save.isPending} value={employeeIdSelection}
               placeholder={people.isPending ? "Loading employees…" : "Select an employee"}
               searchPlaceholder="Search by name or employee code…"
               emptyText={people.isPending ? "Loading employees…" : people.isError ? "Unable to load employees." : "No matching employees."}
-              options={(people.data ?? []).map(person => ({
-                value: person.uuid,
-                label: person.employee_code ? person.name + " · " + person.employee_code : person.name,
-              }))}
-              onChange={setEmployeeIdSelection} />
+              options={[...options.values()]} onSearchChange={setSearch}
+              onChange={value => { setSelected(options.get(value)); setEmployeeIdSelection(value); }}
+              footer={ready && people.hasNextPage ? <Button type="button" variant="ghost" className="w-full rounded-none border-t border-border"
+                disabled={people.isFetching} onClick={() => void people.fetchNextPage()}>
+                {people.isFetchingNextPage ? "Loading more…" : "Load more employees"}
+              </Button> : undefined} />
             {people.isError && <div className="space-y-2">
               <p role="alert" className="text-sm text-destructive">{parseApiError(people.error).message}</p>
               <Button type="button" variant="outline" onClick={() => void people.refetch()}>Retry employee list</Button>
             </div>}
-          </> : profile.isPending ? <AppLoader variant="inline" label="Loading your employee profile…" />
-            : <Input id="loan-applicant" readOnly value={profile.data?.employee.name ?? ""} />}
+          </> : <p id="loan-applicant" className="text-sm text-muted-foreground">Myself</p>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -163,7 +167,7 @@ function ApplicationModal({ delegated, onClose, onSaved }: { delegated: boolean;
           <Textarea id="application-remarks" value={form.remarks} onChange={event => setForm({ ...form, remarks: event.target.value })} />
         </div>
       </fieldset>
-      {error && <div role="alert" className="space-y-1 text-sm text-destructive">
+      {error && <div role="alert" className="space-y-1 whitespace-pre-line text-sm text-destructive">
         <p>{error.message}</p>
         {Object.entries(error.fieldErrors).map(([field, messages]) => <p key={field}>{messages.join(" ")}</p>)}
       </div>}

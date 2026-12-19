@@ -15,6 +15,8 @@ import { AppLoader } from "@/components/ui/app-loader";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { usePermissions } from "@/hooks/use-permissions";
+import { decideLoanApproval, findLoanApprovalTask } from "@/services/loan-workflow.service";
 import { useModuleScope } from "@/hooks/use-module-visibility";
 import { parseApiError } from "@/lib/api-error";
 import { applicationDate, applicationEmployeeLabel, applicationMoney } from "@/lib/loan-application-list";
@@ -29,6 +31,7 @@ const actions = {
   cancel: { label: "Cancel application", success: "Application cancelled.", run: loanHubService.cancelApplication },
 };
 type Action = keyof typeof actions;
+const workflowDecisions = { approve: "approve", reject: "reject", revise: "return" } as const;
 
 export default function LoanApplicationDetail() {
   const { uuid } = useParams<{ uuid: string }>();
@@ -38,6 +41,7 @@ export default function LoanApplicationDetail() {
 
 function ApplicationDetail({ uuid, scope }: { uuid: string; scope: string }) {
   const client = useQueryClient();
+  const { can } = usePermissions();
   const [decision, setDecision] = useState<Action | null>(null);
   const [reason, setReason] = useState("");
   const query = useQuery({
@@ -45,8 +49,23 @@ function ApplicationDetail({ uuid, scope }: { uuid: string; scope: string }) {
     queryFn: () => loanHubService.getApplication(uuid),
     retry: false,
   });
+  const app = query.data;
+  const managed = app?.approval_owner === "system_flex";
+  const pending = app?.status === "pending_l1" || app?.status === "pending_l2";
+  const task = useQuery({
+    queryKey: ["loan-hub", "workflow-task", uuid, scope],
+    queryFn: ({ signal }) => findLoanApprovalTask(uuid, signal),
+    enabled: managed && (pending || app?.status === "submitted"),
+    retry: false,
+  });
+  const [reviewedTask, setReviewedTask] = useState<typeof task.data>(null);
   const act = useMutation({
-    mutationFn: ({ action, note }: { action: Action; note: string }) => {
+    mutationFn: async ({ action, note }: { action: Action; note: string }): Promise<unknown> => {
+      if (managed && action in workflowDecisions) {
+        const decision = workflowDecisions[action as keyof typeof workflowDecisions];
+        if (!reviewedTask?.etag || !reviewedTask.allowed_decisions.includes(decision)) throw new Error("This workflow decision is unavailable.");
+        return decideLoanApproval(reviewedTask, decision, note);
+      }
       if (action === "reject" || action === "revise") return actions[action].run(uuid, note);
       return actions[action].run(uuid);
     },
@@ -59,16 +78,28 @@ function ApplicationDetail({ uuid, scope }: { uuid: string; scope: string }) {
         client.invalidateQueries({ queryKey: ["loan-hub", "applications"] }),
         client.invalidateQueries({ queryKey: ["loan-hub", "approvals"] }),
         client.invalidateQueries({ queryKey: ["loan-hub", "my"] }),
+        client.invalidateQueries({ queryKey: ["loan-hub", "workflow-task", uuid] }),
       ]);
     },
+    onError: error => {
+      if (parseApiError(error).status === 409) {
+        setReviewedTask(null);
+        void query.refetch();
+        if (managed) void task.refetch();
+      }
+    },
   });
-
-  const app = query.data;
-  const pending = app?.status === "pending_l1" || app?.status === "pending_l2";
   const available: Action[] = [];
   if (app?.status === "draft" || app?.status === "revision_requested") available.push("submit");
-  if (pending) available.push("approve", "revise", "reject");
+  if (!managed && pending && can(app?.status === "pending_l1" ? "loanhub.approval.l1" : "loanhub.approval.l2")) available.push("approve", "revise", "reject");
+  if (managed && task.data?.etag) {
+    for (const action of ["approve", "revise", "reject"] as const) {
+      const decision = workflowDecisions[action];
+      if (task.data.allowed_decisions.includes(decision) && !task.data.needs_data?.some(input => input.decision === decision && input.fields.some(field => field.required))) available.push(action);
+    }
+  }
   if (app && ["draft", "submitted", "pending_l1", "pending_l2", "approved"].includes(app.status)) available.push("cancel");
+  const workflowConflict = managed && !!act.error && parseApiError(act.error).status === 409;
   const noteRequired = decision === "reject" || decision === "revise";
 
   return (
@@ -124,7 +155,7 @@ function ApplicationDetail({ uuid, scope }: { uuid: string; scope: string }) {
                 <div className="flex flex-wrap gap-2">
                   {available.map(action => <Button key={action} type="button" className={listingButton}
                     variant={action === "submit" || action === "approve" ? "default" : "outline"}
-                    disabled={act.isPending || query.isFetching} onClick={() => { act.reset(); setReason(""); setDecision(action); }}>
+                    disabled={act.isPending || query.isFetching} onClick={() => { act.reset(); setReason(""); setReviewedTask(task.data); setDecision(action); }}>
                     {actions[action].label}
                   </Button>)}
                   {app.loan && <Button asChild variant="outline" className={listingButton}>
@@ -134,7 +165,13 @@ function ApplicationDetail({ uuid, scope }: { uuid: string; scope: string }) {
               </Panel>}
             </div>
             <div className="min-w-0 space-y-4">
-              <Panel title="Approval timeline"><ApprovalTimeline approvals={app.approvals ?? []} /></Panel>
+              <Panel title="Approval timeline">
+                <ApprovalTimeline approvals={app.approvals ?? []} />
+                {managed && task.isFetching && <AppLoader variant="inline" label="Checking assigned workflow actions…" />}
+                {managed && task.isError && <Button variant="outline" className={listingButton} onClick={() => void task.refetch()}>Retry workflow lookup</Button>}
+                {managed && task.data?.needs_data?.some(input => input.fields.some(field => field.required)) &&
+                  <p className="mt-3 text-xs text-muted-foreground">Some decisions require additional workflow inputs.</p>}
+              </Panel>
               {app.eligibility_snapshot && <EligibilityCheckPanel result={app.eligibility_snapshot} />}
             </div>
           </div>
@@ -145,19 +182,19 @@ function ApplicationDetail({ uuid, scope }: { uuid: string; scope: string }) {
         footer={<>
           <Button variant="outline" disabled={act.isPending} onClick={() => setDecision(null)}>Close</Button>
           <Button variant={decision === "cancel" || decision === "reject" ? "destructive" : "default"}
-            type="submit" form="loan-application-decision" disabled={act.isPending || (noteRequired && !reason.trim())}>
+            type="submit" form="loan-application-decision" disabled={act.isPending || workflowConflict || (noteRequired && !reason.trim())}>
             {act.isPending ? "Saving…" : actions[decision].label}
           </Button>
         </>}>
         <form id="loan-application-decision" className="space-y-3" onSubmit={event => {
           event.preventDefault();
-          if (!act.isPending && (!noteRequired || reason.trim())) act.mutate({ action: decision, note: reason.trim() });
+          if (!act.isPending && !workflowConflict && (!noteRequired || reason.trim())) act.mutate({ action: decision, note: reason.trim() });
         }}>
           {noteRequired ? <div className="space-y-2">
             <Label htmlFor="loan-action-note">{decision === "reject" ? "Reason for rejection" : "Revision notes"}</Label>
             <Textarea id="loan-action-note" required value={reason} onChange={event => setReason(event.target.value)} disabled={act.isPending} />
           </div> : <p className="text-sm text-muted-foreground">Confirm that you want to {actions[decision].label.toLowerCase()}.</p>}
-          {act.isError && <p role="alert" className="whitespace-pre-line text-sm text-destructive">{parseApiError(act.error).message}</p>}
+          {act.isError && <p role="alert" className="whitespace-pre-line text-sm text-destructive">{parseApiError(act.error).message}{workflowConflict && " Close this dialog and review the refreshed task before confirming again."}</p>}
         </form>
       </Modal>}
     </div>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { NewLoanApplicationButton } from "../_components/NewLoanApplication";
 import { useQuery } from "@tanstack/react-query";
 import { ListFilter, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ function PersonalList<T extends {uuid: string; status: string}>({ rows, searched
         options={[{value:"all",label:"All statuses"}, ...statuses.map(value => ({value,label:statusLabel(value)}))]}
         onChange={value => { setStatus(value); setPage(1); }} className={listingButton}/>
       <Button variant="outline" size="icon" className={listingButton} aria-label="Refresh My Loans" disabled={fetching} onClick={refresh}><RefreshCw className="size-4"/></Button>
-    </>} actions={<Link href={"/loan-hub/apply"} className={listingButton}>Apply for a loan</Link>}/>
+    </>} actions={<NewLoanApplicationButton selfOnly />}/>
     <ListingTable rows={visible} rowKey={row => row.uuid}
       empty={rows.length ? "No records match your search or filter." : empty}
       columns={[{key:"sr",label:"Sr.",className:"w-16",render:(_, index) => offset + index + 1}, ...columns]}/>
