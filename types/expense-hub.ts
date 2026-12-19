@@ -129,6 +129,7 @@ export interface ExpenseClaimApproval {
 }
 
 export interface ExpenseClaim {
+  approval_owner?: string | null;
   uuid: string;
   claim_number: string | null;
   title: string;
@@ -176,7 +177,7 @@ export interface ClaimLinePayload {
   amount_claimed?: number;
   currency_id?: number;
   payment_method?: PaymentMethod;
-  expense_receipt_id?: number;
+  expense_receipt_id?: number | string;
   has_receipt?: boolean;
   per_diem_rate_id?: number | string;
   per_diem_days?: number;

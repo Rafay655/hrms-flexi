@@ -9,6 +9,11 @@
 import { showApiError } from "@/lib/error-toast";
 import { use, useState } from "react";
 import Link from "next/link";
+import { SubmitClaimDialog } from "../submit-claim-dialog";
+import { useExpenseRequestAccess } from "../../components/request-controls";
+import { essProfileService } from "@/services/ess-profile.service";
+import { useModuleScope } from "@/hooks/use-module-visibility";
+import { AppLoader } from "@/components/ui/app-loader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
@@ -17,13 +22,30 @@ import { CLAIM_STATUS_LABEL, claimStatusTone, pkr } from "@/lib/expense-hub";
 
 export default function ClaimDetailPage({ params }: { params: Promise<{ uuid: string }> }) {
   const { uuid } = use(params);
+  const { scope } = useModuleScope();
+  return <ClaimDetail key={JSON.stringify([scope, uuid])} scope={scope} uuid={uuid} />;
+}
+
+function ClaimDetail({ scope, uuid }: { scope: string; uuid: string }) {
   const qc = useQueryClient();
+  const access = useExpenseRequestAccess("expense.claim");
+  const [submitting, setSubmitting] = useState(false);
   const [payrollMonth, setPayrollMonth] = useState(new Date().toISOString().slice(0, 7));
 
-  const { data: claim, isLoading } = useQuery({
-    queryKey: ["expense-hub", "claim", uuid],
+  const { data: claim, isLoading, isError, refetch } = useQuery({
+    queryKey: ["expense-hub", "claim", uuid, scope],
     queryFn: () => expenseHubService.getClaim(uuid),
   });
+
+  const editable = claim?.status === "draft" || claim?.status === "revision_requested";
+  const profile = useQuery({
+    queryKey: ["expense-hub", "claim-owner-profile", scope],
+    queryFn: ({ signal }) => essProfileService.profile(signal),
+    enabled: editable && access.self && !access.onBehalf && Boolean(claim?.employee?.uuid),
+    retry: false,
+  });
+  const canSubmit = editable && (access.onBehalf || (access.self &&
+    (!claim?.employee?.uuid || profile.isError || profile.data?.employee.uuid === claim.employee.uuid)));
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["expense-hub", "claim", uuid] });
 
@@ -36,9 +58,8 @@ export default function ClaimDetailPage({ params }: { params: Promise<{ uuid: st
     onError: (apiFailure) => showApiError(apiFailure, { fallbackMessage: "Action failed — you may not have permission, or the claim is in the wrong state." }),
   });
 
-  if (isLoading || !claim) {
-    return <div className="p-6 text-sm text-gray-500">Loading…</div>;
-  }
+  if (isLoading) return <AppLoader label="Loading claim…" />;
+  if (isError || !claim) return <div role="alert" className="p-6 text-sm">Could not load this claim. <button className="underline" onClick={() => void refetch()}>Retry</button></div>;
 
   const run = (fn: () => Promise<unknown>) => action.mutate(fn);
 
@@ -56,9 +77,11 @@ export default function ClaimDetailPage({ params }: { params: Promise<{ uuid: st
           </p>
         </div>
         <span className={`inline-flex rounded-full px-3 py-1 text-sm font-medium ring-1 ring-inset ${claimStatusTone(claim.status)}`}>
-          {CLAIM_STATUS_LABEL[claim.status]}
+          {claim.approval_owner === "system_flex" && claim.status === "under_review" ? "Pending approval" : CLAIM_STATUS_LABEL[claim.status]}
         </span>
       </div>
+
+      {submitting && <SubmitClaimDialog uuid={uuid} label={claim.claim_number || claim.title} close={() => setSubmitting(false)} />}
 
       {/* Totals */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -111,9 +134,9 @@ export default function ClaimDetailPage({ params }: { params: Promise<{ uuid: st
 
       {/* Actions by status */}
       <div className="flex flex-wrap items-center gap-2">
-        {(claim.status === "draft" || claim.status === "revision_requested") && (
+        {canSubmit && (
           <>
-            <button onClick={() => run(() => expenseHubService.submitClaim(uuid))} className="rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
+            <button onClick={() => setSubmitting(true)} disabled={action.isPending} className="rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700">
               Submit for approval
             </button>
             <button onClick={() => run(() => expenseHubService.cancelClaim(uuid))} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">

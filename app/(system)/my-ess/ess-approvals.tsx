@@ -67,6 +67,8 @@ export function EssApprovals({ user, company }: { user?: string; company?: strin
         setSelected(undefined);
         void client.invalidateQueries({ queryKey: keys });
         void client.invalidateQueries({ queryKey: ["ess-request-tracker", user, company] });
+        void client.invalidateQueries({ queryKey: ["expense-hub", "claims"] });
+        void client.invalidateQueries({ queryKey: ["expense-hub", "claim"] });
       }} />}
   </ListingPage>;
 }

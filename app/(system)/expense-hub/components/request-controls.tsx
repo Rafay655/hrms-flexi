@@ -15,6 +15,7 @@ export function useExpenseRequestAccess(createPermission: "expense.claim" | "tra
   const onBehalf = can("expense.claim-on-behalf");
   return {
     onBehalf,
+    self: can(createPermission),
     create: onBehalf || can(createPermission),
     team: can("expense.view-team") || can("expense.view-all"),
     approve: can("expense.approve"),

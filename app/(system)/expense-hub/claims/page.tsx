@@ -1,7 +1,9 @@
 'use client';
 
+import { parseApiError } from "@/lib/api-error";
 import { showApiError } from "@/lib/error-toast";
 import Link from 'next/link';
+import { SubmitClaimDialog } from './submit-claim-dialog';
 import { useModuleScope } from '@/hooks/use-module-visibility';
 import { applicationDate } from '@/lib/loan-application-list';
 import { Modal } from '../../connect-central/access/permissions/permission-dialog';
@@ -74,6 +76,13 @@ const TYPE_OPTIONS = [
 
 // ── Draft line type ──────────────────────────────────
 interface DraftLine {
+  line_type: NonNullable<ClaimLinePayload["line_type"]>;
+  vendor: string;
+  receipt: string | number | null;
+  rate: string;
+  quantity: string;
+  route: string;
+  file?: File;
   category_id: string;
   expense_date: string;
   description: string;
@@ -82,6 +91,7 @@ interface DraftLine {
 }
 
 const emptyLine = (): DraftLine => ({
+  line_type: 'expense', vendor: '', receipt: null, rate: '', quantity: '', route: '',
   category_id: '',
   expense_date: new Date().toISOString().slice(0, 10),
   description: '',
@@ -135,12 +145,12 @@ function ClaimsContent({ scope }: { scope: string }) {
   });
 
   // ── Categories ───────────────────────────────────
-  const { data: catData } = useQuery({
-    queryKey: ['expense-hub', 'categories', 'active'],
+  const { data: catData, error: categoryError, isPending: categoriesLoading, refetch: reloadCategories } = useQuery({
+    queryKey: ['expense-hub', 'categories', scope, 'active'],
     queryFn: () => expenseHubService.getCategories({ active_only: 1, per_page: 200 }),
     staleTime: 60_000,
   });
-  const categories = catData?.items ?? [];
+  const categories = (catData?.items ?? []).filter(category => category.status === 'active');
 
   // ── Modal states ────────────────────────────────
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -163,15 +173,23 @@ function ClaimsContent({ scope }: { scope: string }) {
   // Schedule month state
   const [scheduleMonth, setScheduleMonth] = useState(new Date().toISOString().slice(0, 7));
 
+  const perDiem = useQuery({ queryKey: ['expense-hub', 'claim-per-diem', scope],
+    queryFn: () => expenseHubService.getPerDiemRates({ is_active: 1, per_page: 100 }),
+    enabled: isFormModalOpen && formLines.some(line => line.line_type === 'per_diem'), retry: false });
+  const mileage = useQuery({ queryKey: ['expense-hub', 'claim-mileage', scope],
+    queryFn: () => expenseHubService.getMileageRates({ is_active: 1, per_page: 100 }),
+    enabled: isFormModalOpen && formLines.some(line => line.line_type === 'mileage'), retry: false });
+  const [lineErrors, setLineErrors] = useState<Record<number, string>>({});
+
   // Total claimed amount
   const totalClaimed = useMemo(
-    () => formLines.reduce((sum, l) => sum + (parseFloat(l.amount_claimed) || 0), 0),
+    () => formLines.reduce((sum, l) => sum + (l.line_type === 'expense' ? Number(l.amount_claimed) || 0 : 0), 0),
     [formLines],
   );
 
   // ── Fetch claim detail for edit/view ────────────
   const { data: editClaim, isError: detailError, refetch: retryDetails } = useQuery({
-    queryKey: ['expense-hub', 'claim', selectedClaim?.uuid],
+    queryKey: ['expense-hub', 'claim', selectedClaim?.uuid, scope],
     queryFn: () => expenseHubService.getClaim(selectedClaim!.uuid),
     enabled: !!selectedClaim?.uuid && (isEditMode || isViewModalOpen),
   });
@@ -191,6 +209,8 @@ function ClaimsContent({ scope }: { scope: string }) {
 
       setFormLines(
         editClaim.line_items?.map((li) => ({
+          ...emptyLine(), line_type: li.line_type, vendor: li.vendor ?? '', receipt: li.expense_receipt_id,
+          rate: String(li.per_diem_rate_id ?? li.mileage_rate_id ?? ''), quantity: String(li.per_diem_days ?? li.distance_km ?? ''), route: li.route ?? '',
           // The Select options use category UUIDs as their value, but
           // li.category_id is the numeric DB id — use li.category.uuid instead
           // so the dropdown can actually match and pre-select the category.
@@ -210,6 +230,7 @@ function ClaimsContent({ scope }: { scope: string }) {
     setFormType('regular');
     setFormEmployeeUuid('');
     setFormLines([emptyLine()]);
+    setLineErrors({});
     setIsEditMode(false);
     setSelectedClaim(null);
   };
@@ -235,27 +256,61 @@ function ClaimsContent({ scope }: { scope: string }) {
     onError: error => showApiError(error, { fallbackMessage: 'Could not save the decision.' }),
   });
 
+  async function prepareLines(): Promise<ClaimLinePayload[]> {
+    const errors: Record<number, string> = {};
+    if (!formLines.length) throw new Error("Add at least one claim line.");
+    for (const [index, line] of formLines.entries()) {
+      if (!line.category_id || !line.expense_date) errors[index] = "Choose a category and expense date.";
+      else if (line.line_type === 'expense' && !(Number(line.amount_claimed) > 0)) errors[index] = "Enter a positive amount.";
+      else if (line.line_type !== 'expense' && (!line.rate || !(Number(line.quantity) > 0)
+        || (line.line_type === 'per_diem' && !Number.isInteger(Number(line.quantity))))) errors[index] = "Choose a rate and enter valid days or distance.";
+      else if (line.file && (line.file.size > 10 * 1024 * 1024 || !/\.(jpe?g|png|pdf|webp)$/i.test(line.file.name))) errors[index] = "Choose a JPG, PNG, PDF or WEBP file up to 10 MB.";
+    }
+    setLineErrors(errors);
+    if (Object.keys(errors).length) throw new Error("Check the highlighted claim lines.");
+    const items: ClaimLinePayload[] = [];
+    for (const [index, line] of formLines.entries()) {
+      let receipt = line.receipt;
+      if (line.file) {
+        try {
+          const form = new FormData();
+          form.append("file", line.file);
+          if (access.onBehalf && formEmployeeUuid) form.append("employee_id", formEmployeeUuid);
+          if (line.vendor.trim()) form.append("vendor", line.vendor.trim());
+          const uploaded = await expenseHubService.uploadReceipt(form);
+          if (uploaded.is_duplicate || uploaded.status === "flagged_duplicate") throw new Error("This receipt was flagged as a duplicate.");
+          if (!uploaded.uuid) throw new Error("The receipt upload did not return a reference.");
+          receipt = uploaded.uuid;
+          updateLine(index, { receipt, file: undefined });
+        } catch (error) {
+          setLineErrors(previous => ({ ...previous, [index]: parseApiError(error).message }));
+          throw new Error("Could not attach the receipt on line " + (index + 1) + ".");
+        }
+      }
+      items.push({
+        category_id: line.category_id, expense_date: line.expense_date, line_type: line.line_type,
+        description: line.description.trim() || undefined, vendor: line.vendor.trim() || undefined,
+        payment_method: line.payment_method,
+        ...(receipt != null && { expense_receipt_id: receipt }),
+        ...(line.line_type === 'expense' ? { amount_claimed: Number(line.amount_claimed) }
+          : line.line_type === 'per_diem' ? { per_diem_rate_id: line.rate, per_diem_days: Number(line.quantity) }
+          : { mileage_rate_id: line.rate, distance_km: Number(line.quantity), route: line.route.trim() || undefined }),
+      });
+    }
+    return items;
+  }
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const payload = {
         title: formTitle,
         claim_type: formType,
         ...(access.onBehalf && formEmployeeUuid ? { employee_id: formEmployeeUuid } : {}),
-        line_items: formLines
-          .filter((l) => l.category_id && l.amount_claimed)
-          .map<ClaimLinePayload>((l) => ({
-            category_id: l.category_id,
-            line_type: 'expense',
-            expense_date: l.expense_date,
-            description: l.description || undefined,
-            amount_claimed: parseFloat(l.amount_claimed),
-            payment_method: l.payment_method,
-          })),
+        line_items: await prepareLines(),
       };
       return expenseHubService.createClaim(payload);
     },
     onSuccess: () => { toast.success('Draft created.'); invalidate(); setIsFormModalOpen(false); resetForm(); },
-    onError: (apiFailure) => showApiError(apiFailure, { fallbackMessage: 'Could not create claim.' }),
   });
 
   const updateMutation = useMutation({
@@ -264,28 +319,13 @@ function ClaimsContent({ scope }: { scope: string }) {
       const payload = {
         title: formTitle,
         claim_type: formType,
-        line_items: formLines
-          .filter((l) => l.category_id && l.amount_claimed)
-          .map<ClaimLinePayload>((l) => ({
-            category_id: l.category_id,
-            line_type: 'expense',
-            expense_date: l.expense_date,
-            description: l.description || undefined,
-            amount_claimed: parseFloat(l.amount_claimed),
-            payment_method: l.payment_method,
-          })),
+        line_items: await prepareLines(),
       };
       return expenseHubService.updateClaim(selectedClaim.uuid, payload);
     },
     onSuccess: () => { toast.success('Claim updated.'); invalidate(); setIsFormModalOpen(false); resetForm(); },
-    onError: (apiFailure) => showApiError(apiFailure, { fallbackMessage: 'Could not update claim.' }),
   });
 
-  const submitMutation = useMutation({
-    mutationFn: (uuid: string) => expenseHubService.submitClaim(uuid),
-    onSuccess: () => { toast.success('Claim submitted.'); invalidate(); setIsSubmitDialogOpen(false); },
-    onError: (apiFailure) => showApiError(apiFailure, { fallbackMessage: 'Could not submit claim.' }),
-  });
   const cancelMutation = useMutation({
     mutationFn: (uuid: string) => expenseHubService.cancelClaim(uuid),
     onSuccess: () => { toast.success('Claim cancelled.'); invalidate(); setIsDeleteDialogOpen(false); },
@@ -314,12 +354,15 @@ function ClaimsContent({ scope }: { scope: string }) {
     setFormLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
 
   // ── Handlers ───────────────────────────────────
-  const openCreate = () => { resetForm(); setIsFormModalOpen(true); };
-  const openEdit = (claim: ExpenseClaim) => { setSelectedClaim(claim); setIsEditMode(true); setIsFormModalOpen(true); };
+  const openCreate = () => { createMutation.reset(); resetForm(); setIsFormModalOpen(true); };
+  const openEdit = (claim: ExpenseClaim) => { updateMutation.reset(); setSelectedClaim(claim); setIsEditMode(true); setIsFormModalOpen(true); };
   const openView = (claim: ExpenseClaim) => { setSelectedClaim(claim); setIsViewModalOpen(true); };
   const openSchedule = (claim: ExpenseClaim) => { setSelectedClaim(claim); setIsScheduleModalOpen(true); };
 
+  const savingDraft = createMutation.isPending || updateMutation.isPending;
+  const draftError = isEditMode ? updateMutation.error : createMutation.error;
   const handleSave = () => {
+    if (savingDraft) return;
     if (!isEditMode && !access.create) return;
     if (!formTitle.trim()) { toast.error('Title is required.'); return; }
     if (isEditMode) updateMutation.mutate();
@@ -329,7 +372,7 @@ function ClaimsContent({ scope }: { scope: string }) {
   const page = meta?.current_page ?? 1;
   const total = meta?.total ?? claims.length;
   const refresh = () => void invalidate();
-  const pendingIds = new Set((approvals.data ?? []).map(claim => claim.uuid));
+  const pendingIds = new Set((approvals.data ?? []).filter(claim => claim.approval_owner == null || claim.approval_owner === 'legacy').map(claim => claim.uuid));
   const activeFilters = Number(Boolean(statusFilter)) + Number(Boolean(typeFilter));
   const numberStyle = 'whitespace-nowrap text-right tabular-nums';
   const detailState = detailError ? (
@@ -342,7 +385,7 @@ function ClaimsContent({ scope }: { scope: string }) {
   const claimActions = (claim: ExpenseClaim) => {
     const actions = [{ label: 'View details', icon: <Eye className="size-4" />, onSelect: () => openView(claim) }];
     if (team) {
-      for (const action of access.approve && pendingIds.has(claim.uuid) ? (['approve', 'reject'] as const) : []) {
+      for (const action of access.approve && pendingIds.has(claim.uuid) && (claim.approval_owner == null || claim.approval_owner === "legacy") ? (['approve', 'reject'] as const) : []) {
         actions.push({
           label: action === 'approve' ? 'Approve' : 'Reject',
           icon: action === 'approve' ? <CheckCircle className="size-4" /> : <Ban className="size-4" />,
@@ -350,7 +393,7 @@ function ClaimsContent({ scope }: { scope: string }) {
         });
       }
     }
-    if (!team && (claim.status === 'draft' || claim.status === 'revision_requested')) {
+    if ((access.onBehalf || (!team && access.self)) && (claim.status === 'draft' || claim.status === 'revision_requested')) {
       actions.push(
         { label: 'Edit', icon: <Pencil className="size-4" />, onSelect: () => openEdit(claim) },
         { label: 'Submit for approval', icon: <Send className="size-4" />, onSelect: () => { setSelectedClaim(claim); setIsSubmitDialogOpen(true); } },
@@ -428,7 +471,7 @@ function ClaimsContent({ scope }: { scope: string }) {
             { key: 'claimed', label: 'Claimed', className: numberStyle, render: claim => pkr(claim.total_amount_pkr) },
             { key: 'approved', label: 'Approved', className: numberStyle, render: claim => claim.total_amount_approved == null ? '—' : pkr(claim.total_amount_approved) },
             { key: 'status', label: 'Status', render: claim => {
-              const label = CLAIM_STATUS_LABEL[claim.status] ?? claim.status;
+              const label = claim.approval_owner === "system_flex" && claim.status === "under_review" ? "Pending approval" : CLAIM_STATUS_LABEL[claim.status] ?? claim.status;
               return <span title={label} className={`inline-block max-w-36 truncate whitespace-nowrap px-2 py-0.5 align-middle text-xs font-medium ring-1 ring-inset ${claimStatusTone(claim.status)}`}>{label}</span>;
             } },
             { key: 'actions', label: 'Actions', className: 'w-16 text-right', render: claim => <ListingActions label={claim.claim_number || claim.title} actions={claimActions(claim)} /> },
@@ -457,14 +500,14 @@ function ClaimsContent({ scope }: { scope: string }) {
       </Modal>}
 
       {/* ── Create/Edit Claim Modal ──────────────────────── */}
-      <Dialog open={isFormModalOpen} onOpenChange={(open) => { if (!open) { resetForm(); setIsFormModalOpen(false); } }}>
+      <Dialog open={isFormModalOpen} onOpenChange={(open) => { if (!open && !savingDraft) { resetForm(); setIsFormModalOpen(false); } }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto rounded-none font-sidebar sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold">{isEditMode ? 'Edit Claim' : 'New Expense Claim'}</DialogTitle>
             <DialogDescription>{isEditMode ? 'Update claim details and line items.' : 'Build a new expense claim.'}</DialogDescription>
           </DialogHeader>
 
-          {isEditMode && !editClaim ? detailState : <div className="space-y-6 py-2">
+          {isEditMode && !editClaim ? detailState : <fieldset disabled={createMutation.isPending || updateMutation.isPending} className="space-y-6 py-2">
             {/* Title & Type */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -499,81 +542,80 @@ function ClaimsContent({ scope }: { scope: string }) {
                   <Plus className="h-3.5 w-3.5" /> Add line
                 </Button>
               </div>
-              <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                {formLines.map((line, idx) => (
-                  <div key={idx} className="grid items-center gap-2 rounded-none border border-border bg-gray-50/40 p-3 transition-colors hover:border-gray-300 sm:grid-cols-12">
-                    <div className="sm:col-span-3">
-                      <Select value={line.category_id} onValueChange={(val) => updateLine(idx, { category_id: val })}>
-                        <SelectTrigger className="w-full rounded-none border-border bg-background"><SelectValue placeholder="Category…" /></SelectTrigger>
-                        <SelectContent>
-                          {categories.map(cat => (
-                            <SelectItem key={cat.uuid} value={cat.uuid}>{cat.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+              {categoriesLoading && <AppLoader variant="inline" label="Loading expense categories…" />}
+              {categoryError && <div role="alert" className="space-y-2 text-sm text-destructive">
+                <p>{parseApiError(categoryError).message} Ask your administrator to check expense category access.</p>
+                <Button type="button" variant="outline" onClick={() => void reloadCategories()}>Retry categories</Button>
+              </div>}
+              {!categoriesLoading && !categoryError && !categories.length && <p className="text-sm text-muted-foreground">No active categories are configured.</p>}
+              <div className="space-y-3">
+                {formLines.map((line, index) => {
+                  const category = categories.find(item => item.uuid === line.category_id);
+                  const rateQuery = line.line_type === 'per_diem' ? perDiem : mileage;
+                  const rates = rateQuery.data?.items.filter(rate => rate.is_active) ?? [];
+                  return <fieldset key={index} className="grid gap-3 border border-border bg-muted/20 p-3 sm:grid-cols-2">
+                    <legend className="px-1 text-xs font-semibold">Line {index + 1}</legend>
+                    <label className="grid gap-1 text-xs">Line type
+                      <select className="h-9 border border-border bg-background px-2" value={line.line_type}
+                        onChange={event => updateLine(index, { line_type: event.target.value as DraftLine['line_type'], rate: '', quantity: '' })}>
+                        <option value="expense">Expense</option><option value="per_diem">Per diem</option><option value="mileage">Mileage</option>
+                      </select>
+                    </label>
+                    <div className="space-y-1">
+                      <Label htmlFor={'claim-category-' + index}>Category</Label>
+                      <SearchableSelect id={'claim-category-' + index} widthClass="w-full" allowAll={false}
+                        value={line.category_id} onChange={value => updateLine(index, { category_id: value })}
+                        options={categories.map(item => ({ value: item.uuid, label: item.name }))} />
                     </div>
-                    <input
-                      type="date"
-                      value={line.expense_date}
-                      onChange={(e) => updateLine(idx, { expense_date: e.target.value })}
-                      className="col-span-2 rounded-none border border-border bg-background px-2 py-1.5 text-sm"
-                    />
-                    <input
-                      value={line.description}
-                      onChange={(e) => updateLine(idx, { description: e.target.value })}
-                      placeholder="Description"
-                      className="col-span-3 rounded-none border border-border bg-background px-2 py-1.5 text-sm"
-                    />
-                    <div className="sm:col-span-2">
-                      <Select value={line.payment_method} onValueChange={(val) => updateLine(idx, { payment_method: val as DraftLine["payment_method"] })}>
-                        <SelectTrigger className="w-full rounded-none border-border bg-background"><SelectValue placeholder="Method" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="cash">Cash</SelectItem>
-                          <SelectItem value="corporate_card">Corporate card</SelectItem>
-                          <SelectItem value="personal_card">Personal card</SelectItem>
-                          <SelectItem value="bank_transfer">Bank transfer</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="col-span-2 flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.amount_claimed}
-                        onChange={(e) => updateLine(idx, { amount_claimed: e.target.value })}
-                        placeholder="Amount"
-                        className="w-full rounded-none border border-border bg-background px-2 py-1.5 text-right text-sm tabular-nums"
-                      />
-                      {formLines.length > 1 && (
-                        <button
-                          onClick={() => removeLine(idx)}
-                          className="shrink-0 rounded-md p-1 text-gray-300 transition-colors hover:bg-red-50 hover:text-red-500"
-                          aria-label="Remove line"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                    <label className="grid gap-1 text-xs">Expense date<Input type="date" value={line.expense_date} onChange={event => updateLine(index, { expense_date: event.target.value })} /></label>
+                    {line.line_type === 'expense' ? <label className="grid gap-1 text-xs">Amount<Input type="number" min="0.01" step="0.01" value={line.amount_claimed} onChange={event => updateLine(index, { amount_claimed: event.target.value })} /></label> : <>
+                      <div className="space-y-1">
+                        <Label htmlFor={'claim-rate-' + index}>Configured rate</Label>
+                        <SearchableSelect id={'claim-rate-' + index} widthClass="w-full" allowAll={false} value={line.rate}
+                          disabled={rateQuery.isPending || rateQuery.isError} onChange={value => updateLine(index, { rate: value })}
+                          options={rates.map(rate => ({ value: rate.uuid, label: 'name' in rate ? rate.name : rate.label || rate.vehicle_type }))} />
+                        {rateQuery.isError && <p role="alert" className="text-xs text-destructive">{parseApiError(rateQuery.error).message} <button type="button" className="underline" onClick={() => void rateQuery.refetch()}>Retry rates</button></p>}
+                        {rateQuery.isSuccess && !rates.length && <p className="text-xs text-muted-foreground">No active rates are configured.</p>}
+                      </div>
+                      <label className="grid gap-1 text-xs">{line.line_type === 'per_diem' ? 'Days' : 'Distance (km)'}<Input type="number" min="0" step={line.line_type === 'per_diem' ? '1' : 'any'} value={line.quantity} onChange={event => updateLine(index, { quantity: event.target.value })} /></label>
+                      {line.line_type === 'mileage' && <label className="grid gap-1 text-xs">Route<Input value={line.route} onChange={event => updateLine(index, { route: event.target.value })} /></label>}
+                    </>}
+                    <label className="grid gap-1 text-xs">Description<Input value={line.description} onChange={event => updateLine(index, { description: event.target.value })} /></label>
+                    <label className="grid gap-1 text-xs">Vendor<Input value={line.vendor} onChange={event => updateLine(index, { vendor: event.target.value })} /></label>
+                    <label className="grid gap-1 text-xs">Payment method
+                      <select className="h-9 border border-border bg-background px-2" value={line.payment_method} onChange={event => updateLine(index, { payment_method: event.target.value as DraftLine['payment_method'] })}>
+                        <option value="cash">Cash</option><option value="corporate_card">Corporate card</option><option value="personal_card">Personal card</option><option value="bank_transfer">Bank transfer</option>
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-xs">Receipt {category?.receipt_required ? '(required for submission)' : ''}
+                      <Input key={String(line.receipt)} type="file" accept=".jpg,.jpeg,.png,.pdf,.webp" onChange={event => updateLine(index, { file: event.target.files?.[0] })} />
+                      {line.receipt != null && <span className="text-muted-foreground">Receipt attached</span>}
+                    </label>
+                    {lineErrors[index] && <p role="alert" className="whitespace-pre-line text-xs text-destructive sm:col-span-2">{lineErrors[index]}</p>}
+                    {formLines.length > 1 && <Button type="button" variant="ghost" className="justify-self-start text-destructive" onClick={() => { removeLine(index); setLineErrors({}); }}><Trash2 className="size-4" />Remove line</Button>}
+                  </fieldset>;
+                })}
               </div>
               <div className="mt-4 flex items-center justify-between rounded-none bg-primary/5 px-4 py-2.5">
                 <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <Receipt className="h-4 w-4 text-primary" /> Total claimed
+                  <Receipt className="h-4 w-4 text-primary" /> Entered expense subtotal
                 </span>
                 <span className="text-lg font-semibold text-foreground">{pkr(totalClaimed)}</span>
               </div>
             </div>
-          </div>}
+          </fieldset>}
 
+          {draftError && <div role="alert" className="space-y-1 whitespace-pre-line text-sm text-destructive">
+            <p>{parseApiError(draftError).message}</p>
+            {Object.entries(parseApiError(draftError).fieldErrors).map(([key, messages]) => <p key={key}>{key}: {messages.join(" ")}</p>)}
+          </div>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { resetForm(); setIsFormModalOpen(false); }} className="rounded-none border-border">
+            <Button variant="outline" disabled={savingDraft} onClick={() => { resetForm(); setIsFormModalOpen(false); }} className="rounded-none border-border">
               Cancel
             </Button>
             <Button
               onClick={handleSave}
-              disabled={(isEditMode && !editClaim) || (!isEditMode && !access.create) || !formTitle.trim() || createMutation.isPending || updateMutation.isPending}
+              disabled={!!categoryError || categoriesLoading || (isEditMode && !editClaim) || (!isEditMode && !access.create) || !formTitle.trim() || createMutation.isPending || updateMutation.isPending}
               className="rounded-none bg-primary hover:bg-primary/90"
             >
               {createMutation.isPending || updateMutation.isPending ? (
@@ -712,29 +754,14 @@ function ClaimsContent({ scope }: { scope: string }) {
       </Dialog>
 
       {/* ── Confirmation Dialogs (Submit, Cancel, Verify, Reimburse) ── */}
-      <AlertDialog open={isSubmitDialogOpen} onOpenChange={setIsSubmitDialogOpen}>
-        <AlertDialogContent className="rounded-none font-sidebar">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Submit Claim?</AlertDialogTitle>
-            <AlertDialogDescription>{selectedClaim?.claim_number} will be submitted for approval.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-none">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => selectedClaim && submitMutation.mutate(selectedClaim.uuid)}
-              className="rounded-none bg-primary hover:bg-primary/90"
-            >
-              {submitMutation.isPending ? 'Submitting...' : 'Submit'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {isSubmitDialogOpen && selectedClaim && <SubmitClaimDialog uuid={selectedClaim.uuid}
+        label={selectedClaim.claim_number || selectedClaim.title} close={() => setIsSubmitDialogOpen(false)} />}
 
       <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
         <AlertDialogContent className="rounded-none font-sidebar">
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel Claim?</AlertDialogTitle>
-            <AlertDialogDescription>{selectedClaim?.claim_number} will be cancelled. This can't be undone.</AlertDialogDescription>
+            <AlertDialogDescription>{selectedClaim?.claim_number} will be cancelled. This action is permanent.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-none">Keep claim</AlertDialogCancel>
