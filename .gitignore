@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 branch_structure.json
+
+# Host-local PostCSS configuration
+/postcss.config.mjs
