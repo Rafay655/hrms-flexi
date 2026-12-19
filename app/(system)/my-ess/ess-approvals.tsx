@@ -1,5 +1,6 @@
 "use client";
 
+import { LegacyLoanApprovals } from "./legacy-loan-approvals";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
@@ -41,7 +42,8 @@ export function EssApprovals({ user, company }: { user?: string; company?: strin
   const refresh = () => capabilities.isSuccess ? void inbox.refetch() : void capabilities.refetch();
 
   return <ListingPage title="Approvals" search={search} onSearch={setSearch} searchPlaceholder="Search loaded tasks…">
-    <section className="border border-border bg-background">
+    <section aria-label="SystemFlex workflow approvals" className="border border-border bg-background">
+      <h2 className="border-b border-border px-4 py-3 font-semibold text-primary">SystemFlex workflow approvals</h2>
       <ListingToolbar filters={<>
         <SearchableSelect aria-label="Approval module" options={options} value={module} onChange={setModule} allLabel="All modules" />
         <Button variant="outline" size="icon" className={listingButton} aria-label="Refresh approvals"
@@ -59,6 +61,7 @@ export function EssApprovals({ user, company }: { user?: string; company?: strin
             { key: "review", label: "Action", render: task => <Button variant="outline" className={listingButton} onClick={() => setSelected(task.task_id)}>Review</Button> },
           ]} />}
     </section>
+    <LegacyLoanApprovals user={user} company={company} />
     {selected !== undefined && <Review key={selected} id={selected} keys={keys} close={() => setSelected(undefined)}
       saved={() => {
         setSelected(undefined);
