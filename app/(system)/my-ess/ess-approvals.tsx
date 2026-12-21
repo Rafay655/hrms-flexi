@@ -1,12 +1,18 @@
 "use client";
 
-import { LegacyLoanApprovals } from "./legacy-loan-approvals";
+import { LegacyLoanReview } from "./legacy-loan-approvals";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
-import { ListingPage, ListingTable, ListingToolbar, listingButton } from "@/components/shared/listing-ui";
+import { RefreshCw, SlidersHorizontal, ChevronDown } from "lucide-react";
+import { ListingPage, ListingTable, ListingToolbar, ListingPagination, listingButton } from "@/components/shared/listing-ui";
 import { AppLoader } from "@/components/ui/app-loader";
 import { Button } from "@/components/ui/button";
+import { loanHubService } from "@/services/loan-hub";
+import type { LoanApplication } from "@/types/loan-hub";
+import { applicationStatusMeta } from "@/lib/loan-hub";
+import { applicationMoney } from "@/lib/loan-application-list";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,42 +32,124 @@ function due(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function EssApprovals({ user, company }: { user?: string; company?: string }) {
-  const [search, setSearch] = useState("");
+type ApprovalRow = { id: string; task?: EssTask; loan?: LoanApplication };
+
+export function EssApprovals({ user, company, embedded = false, search: sharedSearch, onSearch }: {
+  user?: string; company?: string; embedded?: boolean; search?: string; onSearch?: (value: string) => void;
+}) {
+  const { can } = usePermissions();
+  const legacyAccess = can("loanhub.approval.l1") || can("loanhub.approval.l2");
+  const [localSearch, setLocalSearch] = useState("");
+  const search = sharedSearch ?? localSearch;
   const [module, setModule] = useState("");
+  const [pageState, setPageState] = useState({ page: 1, size: 20, search: "", module: "" });
   const [selected, setSelected] = useState<number>();
+  const [loanReview, setLoanReview] = useState<LoanApplication>();
+  const [filterOpen, setFilterOpen] = useState(false);
   const client = useQueryClient();
   const keys = ["ess-approvals", user, company];
   const capabilities = useQuery({ queryKey: [...keys, "capabilities"], queryFn: ({ signal }) => essWorkflow.capabilities(signal), enabled: !!user && !!company, retry: false });
   const inbox = useQuery({ queryKey: [...keys, "inbox"], queryFn: ({ signal }) => essWorkflow.tasks(signal), enabled: capabilities.isSuccess, retry: false });
-  const tasks = inbox.data ?? [];
-  const options = [...new Set(tasks.map(label))].sort().map(value => ({ value, label: value }));
-  const rows = tasks.filter(task => (!module || label(task) === module) &&
-    [title(task), label(task), task.redacted ? "" : task.source?.employee_name].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
-  const error = capabilities.error ?? inbox.error;
-  const refresh = () => capabilities.isSuccess ? void inbox.refetch() : void capabilities.refetch();
-
-  return <ListingPage title="Approvals" search={search} onSearch={setSearch} searchPlaceholder="Search loaded tasks…">
-    <section aria-label="SystemFlex workflow approvals" className="border border-border bg-background">
-      <h2 className="border-b border-border px-4 py-3 font-semibold text-primary">SystemFlex workflow approvals</h2>
+  const loans = useQuery({
+    queryKey: ["ess-legacy-loan-approvals", user, company],
+    queryFn: async ({ signal }) => {
+      const records = new Map<string, LoanApplication>();
+      let page = 1;
+      for (;;) {
+        const result = await loanHubService.getPendingApprovalPage(page, signal);
+        for (const row of result.items) {
+          if (row.approval_owner == null || row.approval_owner === "legacy") records.set(row.uuid, row);
+        }
+        if (result.hasNext === false) return [...records.values()];
+        if (result.hasNext === null) throw new Error("The loan approval API must return pagination metadata to load the full inbox.");
+        if (result.meta && result.meta.current_page !== page) throw new Error("The loan approval API returned an unexpected page.");
+        page++;
+      }
+    },
+    enabled: !!user && !!company && legacyAccess,
+    retry: false,
+    gcTime: 0,
+  });
+  const all: ApprovalRow[] = [
+    ...(inbox.data ?? []).map(task => ({ id: "workflow:" + task.task_id, task })),
+    ...(legacyAccess ? loans.data ?? [] : []).map(loan => ({ id: "legacy:" + loan.uuid, loan })),
+  ];
+  const rowModule = (row: ApprovalRow) => row.task ? label(row.task) : "Loan Hub";
+  const options = [...new Set(all.map(rowModule))].sort().map(value => ({ value, label: value }));
+  const filtered = all.filter(row => (!module || rowModule(row) === module) &&
+    (row.task ? [title(row.task), label(row.task), row.task.redacted ? "" : row.task.source?.employee_name]
+      : [row.loan?.application_number, row.loan?.employee?.name, row.loan?.employee?.code, row.loan?.loan_type?.name, "Loan Hub"])
+      .some(value => value?.toLowerCase().includes(search.trim().toLowerCase())));
+  const pages = Math.max(1, Math.ceil(filtered.length / pageState.size));
+  const page = pageState.search === search && pageState.module === module ? Math.min(pageState.page, pages) : 1;
+  const rows = filtered.slice((page - 1) * pageState.size, page * pageState.size);
+  const fetching = capabilities.isFetching || inbox.isFetching || loans.isFetching;
+  const loading = capabilities.isPending || (capabilities.isSuccess && inbox.isPending) || (legacyAccess && loans.isPending);
+  const errors = [
+    ...(capabilities.error || inbox.error ? [{ label: "Workflow approvals", error: capabilities.error ?? inbox.error }] : []),
+    ...(legacyAccess && loans.error && parseApiError(loans.error).status !== 403 ? [{ label: "Loan approvals", error: loans.error }] : []),
+  ];
+  function refresh() {
+    void capabilities.refetch();
+    if (capabilities.isSuccess) void inbox.refetch();
+    if (legacyAccess) void loans.refetch();
+  }
+  const content = <>
+    <section aria-label="Assigned approvals" className="min-w-0 overflow-hidden border border-border bg-background">
       <ListingToolbar filters={<>
-        <SearchableSelect aria-label="Approval module" options={options} value={module} onChange={setModule} allLabel="All modules" />
-        <Button variant="outline" size="icon" className={listingButton} aria-label="Refresh approvals"
-          disabled={capabilities.isFetching || inbox.isFetching} onClick={refresh}><RefreshCw className="size-4" /></Button>
-      </>} actions={<span className="text-xs text-muted-foreground">Filters apply to loaded tasks.</span>} />
-      {error ? <div className="p-5"><ErrorNotice error={error} /><Button variant="outline" onClick={refresh}>Retry</Button></div> :
-        <ListingTable rows={rows} rowKey={task => String(task.task_id)} empty={tasks.length ? "No loaded tasks match your filters." : "No workflow tasks are assigned to you."}
-          loading={capabilities.isPending || inbox.isPending ? <AppLoader label="Loading approvals…" /> : undefined}
-          columns={[
-            { key: "title", label: "Request", render: title },
-            { key: "module", label: "Module", render: label },
-            { key: "employee", label: "Employee", render: task => task.redacted ? "—" : task.source?.employee_name ?? "—" },
-            { key: "status", label: "Status", render: task => readable((task.redacted ? task.state : task.source?.status ?? task.state) || "Unknown") },
-            { key: "due", label: "Due", render: task => due(task.due_at) },
-            { key: "review", label: "Action", render: task => <Button variant="outline" className={listingButton} onClick={() => setSelected(task.task_id)}>Review</Button> },
-          ]} />}
+        <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="outline" className={listingButton + " border-accent bg-accent text-accent-foreground"}>
+              <SlidersHorizontal className="size-3.5" />Filter{module ? " (active)" : ""}<ChevronDown className="size-3.5" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-80 space-y-4 rounded-none font-sidebar">
+            <h2 className="text-sm font-semibold">Filter approvals</h2>
+            <div className="space-y-2"><Label htmlFor="approval-module">Module</Label>
+              <SearchableSelect id="approval-module" widthClass="w-full" allLabel="All modules" options={options} value={module} onChange={setModule} />
+            </div>
+            <Button variant="outline" className={listingButton} onClick={() => setModule("")}>Clear filters</Button>
+          </PopoverContent>
+        </Popover>
+        <Button variant="ghost" size="icon" className={listingButton} aria-label="Refresh approvals" disabled={fetching} onClick={refresh}>
+          <RefreshCw className="size-3.5" />
+        </Button>
+      </>} actions={<span className="text-xs text-muted-foreground">Assigned to you</span>} />
+      {errors.length > 0 && <div role="alert" className="border-b border-border px-4 py-3 text-sm text-destructive">
+        {all.length ? "Some approvals could not be loaded. Use Refresh to check again." :
+          errors.every(source => parseApiError(source.error).status === 403)
+            ? "Approval access is unavailable for this account."
+            : "Could not load all approvals. Use Refresh to try again."}
+      </div>}
+      <ListingTable rows={rows} rowKey={row => row.id}
+        empty={errors.length ? "No approvals loaded from the available sources." : search.trim() || module ? "No approvals match your search or filters." : "No approvals are assigned to you."}
+        loading={loading && !all.length ? <AppLoader label="Loading approvals…" /> : undefined}
+        columns={[
+          { key: "sr", label: "Sr.", className: "w-14 tabular-nums", render: (_, index) => (page - 1) * pageState.size + index + 1 },
+          { key: "request", label: "Request", render: row => {
+            const text = row.task ? title(row.task) : row.loan?.application_number || "Loan application";
+            return <div className="max-w-64"><p title={text} className="truncate font-medium">{text}</p>
+              {row.loan && <p className="mt-1 truncate text-xs text-muted-foreground">{row.loan.loan_type?.name} · {applicationMoney(row.loan.requested_amount)}</p>}
+            </div>;
+          } },
+          { key: "employee", label: "Employee", render: row => <div className="max-w-48 truncate">
+            {row.task ? row.task.redacted ? "—" : row.task.source?.employee_name ?? "—" : row.loan?.employee?.name || row.loan?.employee?.code || "—"}
+          </div> },
+          { key: "module", label: "Module", className: "whitespace-nowrap", render: rowModule },
+          { key: "status", label: "Status", className: "w-44", render: row => {
+            const status = row.task ? readable((row.task.redacted ? row.task.state : row.task.source?.status ?? row.task.state) || "Unknown") : row.loan ? applicationStatusMeta(row.loan.status).label : "—";
+            return <span title={status} className="inline-block max-w-40 truncate whitespace-nowrap border border-brand-500/40 bg-brand-500/20 px-2 py-1 align-middle text-xs text-brand-900">{status}</span>;
+          } },
+          { key: "source", label: "Approval flow", className: "whitespace-nowrap", render: row => row.task ? "Workflow" : "LoanHub legacy" },
+          { key: "due", label: "Due", className: "whitespace-nowrap", render: row => row.task ? due(row.task.due_at) : "—" },
+          { key: "review", label: "Action", className: "w-24 text-center", render: row => <Button variant="outline" className={listingButton}
+            onClick={() => { if (row.task) setSelected(row.task.task_id); else if (row.loan) setLoanReview(row.loan); }}>Review</Button> },
+        ]} />
+      {!loading && <ListingPagination page={page} pages={pages} count={rows.length}
+        total={errors.length ? undefined : filtered.length} size={pageState.size} disabled={fetching}
+        onPage={value => setPageState(previous => ({ ...previous, page: value, search, module }))}
+        onSize={size => setPageState({ size, page: 1, search, module })} />}
     </section>
-    <LegacyLoanApprovals user={user} company={company} />
     {selected !== undefined && <Review key={selected} id={selected} keys={keys} close={() => setSelected(undefined)}
       saved={() => {
         setSelected(undefined);
@@ -70,7 +158,10 @@ export function EssApprovals({ user, company }: { user?: string; company?: strin
         void client.invalidateQueries({ queryKey: ["expense-hub", "claims"] });
         void client.invalidateQueries({ queryKey: ["expense-hub", "claim"] });
       }} />}
-  </ListingPage>;
+    {loanReview && <LegacyLoanReview key={loanReview.uuid} review={loanReview} user={user} company={company} close={() => setLoanReview(undefined)} />}
+  </>;
+  return embedded ? <div className="min-w-0 [&_button:not([role=switch])]:rounded-none">{content}</div>
+    : <ListingPage title="Approvals" search={search} onSearch={onSearch ?? setLocalSearch} searchPlaceholder="Search approvals…">{content}</ListingPage>;
 }
 
 function ErrorNotice({ error }: { error: unknown }) {

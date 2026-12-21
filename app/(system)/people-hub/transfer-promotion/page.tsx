@@ -112,6 +112,9 @@ type CareerEventItem = {
   salary_impact: boolean;
   reason: string | null;
   status: CareerEventStatus;
+  completion_state?: string | null;
+  approval_owner?: string | null;
+  revision?: number;
   employee: CareerEventEmployee | null;
   current_assignment: {
     designation: AssignmentValue;

@@ -1,7 +1,9 @@
 "use client";
 
-import { showApiError } from "@/lib/error-toast";
-import React, { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useModuleScope } from "@/hooks/use-module-visibility";
+import { parseApiError } from "@/lib/api-error";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -72,7 +74,7 @@ type ApiProbationEmployee = {
     name?: string;
     title?: string;
   } | null;
-  probation: any; // not needed
+  probation: unknown; // not needed
 };
 
 type MetaItem = {
@@ -83,11 +85,6 @@ type MetaItem = {
   code?: string;
 };
 
-type ApiListResponse<T> = {
-  data?: T[];
-  records?: T[];
-  items?: T[];
-};
 
 type FormState = {
   employee_id: string;
@@ -100,7 +97,9 @@ type FormState = {
 
   requested_department_id: string;
   requested_designation_id: string;
-  requested_location_id: string;
+  requested_branch_id: string;
+  requested_grade_id: string;
+  requested_manager_id: string;
 
   effective_date: string;
   reason: string;
@@ -109,6 +108,10 @@ type FormState = {
 
 const EVENT_TYPES = [
   { value: "promotion", label: "Promotion" },
+  { value: "demotion", label: "Demotion" },
+  { value: "transfer_branch", label: "Transfer (Branch)" },
+  { value: "grade_change", label: "Grade change" },
+  { value: "reporting_change", label: "Reporting change" },
   { value: "transfer_dept", label: "Transfer (Department)" },
   { value: "redesignation", label: "Redesignation" },
 ] as const;
@@ -122,15 +125,23 @@ const initialForm: FormState = {
   event_type: "",
   requested_department_id: "",
   requested_designation_id: "",
-  requested_location_id: "",
+  requested_branch_id: "",
+  requested_grade_id: "",
+  requested_manager_id: "",
   effective_date: new Date().toISOString().split("T")[0],
   reason: "",
   remarks: "",
 };
 
-function getList<T>(response: ApiListResponse<T> | T[]): T[] {
-  if (Array.isArray(response)) return response;
-  return response?.data ?? response?.records ?? response?.items ?? [];
+function getList<T>(response: unknown): T[] {
+  if (Array.isArray(response)) return response as T[];
+  if (!response || typeof response !== "object") throw new Error("The lookup API returned an invalid response.");
+  const body = response as { success?: boolean; data?: unknown; records?: unknown; items?: unknown };
+  if (body.success === false) throw response;
+  const result = body.data ?? body.records ?? body.items;
+  if (Array.isArray(result)) return result as T[];
+  if (result && typeof result === "object" && "data" in result && Array.isArray(result.data)) return result.data as T[];
+  throw new Error("The lookup API did not return a supported list.");
 }
 
 function getEmployeeName(employee: ApiProbationEmployee) {
@@ -163,23 +174,30 @@ function formatStatus(value?: string | null) {
     .join(" ");
 }
 
-function getLocationName(location: ApiProbationEmployee["location"]) {
-  if (!location) return "—";
-  return location.name || location.title || "—";
-}
 
 /* -------------------------------------------------------------------------- */
 /*  Component                                                                  */
 /* -------------------------------------------------------------------------- */
 
 export default function CareerEventForm() {
+  const { scope } = useModuleScope();
+  return <ScopedCareerEventForm key={scope} scope={scope} />;
+}
+
+function ScopedCareerEventForm({ scope }: { scope: string }) {
   const router = useRouter();
+  const client = useQueryClient();
 
   const [form, setForm] = useState<FormState>(initialForm);
   const [employees, setEmployees] = useState<ApiProbationEmployee[]>([]);
   const [departments, setDepartments] = useState<MetaItem[]>([]);
   const [designations, setDesignations] = useState<MetaItem[]>([]);
-  const [locations, setLocations] = useState<MetaItem[]>([]);
+  const [branches, setBranches] = useState<MetaItem[]>([]);
+  const [grades, setGrades] = useState<MetaItem[]>([]);
+  const submitting = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [savedId, setSavedId] = useState<string>();
+  const [submitError, setSubmitError] = useState<string>();
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -190,26 +208,40 @@ export default function CareerEventForm() {
     [employees, form.employee_id]
   );
 
+  const employeeDetail = useQuery({
+    queryKey: ["career-event-employee", scope, form.employee_id],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get("/people-hub/onboarding/" + encodeURIComponent(form.employee_id), { signal });
+      if (data.success === false) throw data;
+      return data.data as Record<string, unknown>;
+    },
+    enabled: Boolean(form.employee_id),
+    retry: false,
+    gcTime: 0,
+  });
+  const current: Record<string, { id: number | string; name: string }> = {};
+  const raw = employeeDetail.data;
+  const profile = raw?.profile as { steps?: { fields?: Record<string, { label?: string; value?: unknown }> }[] } | undefined;
+  for (const step of profile?.steps ?? []) for (const [key, field] of Object.entries(step.fields ?? {})) {
+    const name = ({field_dp1:"department",field_dsg:"designation",field_grade:"grade",field_branch:"branch"} as Record<string,string>)[key]
+      ?? ({department:"department",designation:"designation",grade:"grade",branch:"branch"} as Record<string,string>)[field.label?.trim().toLowerCase() ?? ""];
+    if (!name || !field.value || typeof field.value !== "object") continue;
+    const value = field.value as {id?:unknown;name?:unknown;label?:unknown};
+    if ((typeof value.id === "number" || typeof value.id === "string") && value.id !== "") {
+      current[name] = {id:value.id,name:String(value.label ?? value.name ?? value.id)};
+    }
+  }
+  for (const name of ["department","designation","branch","grade"]) {
+    const value = raw?.[name] as {id?:unknown;name?:unknown} | undefined;
+    if (value && (typeof value.id === "number" || typeof value.id === "string")) current[name] = {id:value.id,name:String(value.name ?? value.id)};
+  }
+
   // Options for SearchableSelect
   const employeeOptions = useMemo(() => employees.map(makeEmployeeOption), [employees]);
   const departmentOptions = useMemo(() => departments.map(makeMetaOption), [departments]);
   const designationOptions = useMemo(() => designations.map(makeMetaOption), [designations]);
-  const locationOptions = useMemo(() => locations.map(makeMetaOption), [locations]);
-
-  // Set form fields from selected employee
-  useEffect(() => {
-    if (!selectedEmployee) return;
-
-    setForm((prev) => ({
-      ...prev,
-      employee_name: getEmployeeName(selectedEmployee),
-      employee_code: selectedEmployee.employee_code || "",
-      employment_status: selectedEmployee.employment_status || "",
-      manager: selectedEmployee.manager
-        ? `${selectedEmployee.manager.name} • ${selectedEmployee.manager.employee_code}`
-        : "—",
-    }));
-  }, [selectedEmployee]);
+  const branchOptions = useMemo(() => branches.map(makeMetaOption), [branches]);
+  const gradeOptions = useMemo(() => grades.map(makeMetaOption), [grades]);
 
   // Load dropdown data
   useEffect(() => {
@@ -223,12 +255,14 @@ export default function CareerEventForm() {
           empRes,
           deptRes,
           desigRes,
-          locRes,
+          branchRes,
+          gradeRes,
         ] = await Promise.all([
           api.get("/probation/employees?per_page=100"),
           api.get("/flexi-meta/company/departments?per_page=100"),
           api.get("/flexi-meta/company/designations?per_page=100"),
-          api.get("/flexi-meta/company/locations?per_page=100"),
+          api.get("/flexi-meta/company/branches?per_page=100"),
+          api.get("/flexi-meta/company/grade-bands?per_page=100"),
         ]);
 
         if (ignore) return;
@@ -236,13 +270,11 @@ export default function CareerEventForm() {
         setEmployees(getList<ApiProbationEmployee>(empRes.data));
         setDepartments(getList<MetaItem>(deptRes.data));
         setDesignations(getList<MetaItem>(desigRes.data));
-        setLocations(getList<MetaItem>(locRes.data));
-      } catch (error: any) {
+        setBranches(getList<MetaItem>(branchRes.data));
+        setGrades(getList<MetaItem>(gradeRes.data));
+      } catch (error) {
         if (ignore) return;
-        showApiError(error, { ...({
-          description:
-            error?.response?.data?.message || "Something went wrong while loading dropdowns.",
-        }), fallbackMessage: "Unable to load form data" });
+        setSubmitError(parseApiError(error).message);
       } finally {
         if (!ignore) setIsLoading(false);
       }
@@ -272,21 +304,19 @@ export default function CareerEventForm() {
       changes.push(`Designation: ${currentDesig || "—"} → ${reqDesig}`);
     }
 
-    const currentLoc = getLocationName(selectedEmployee.location);
-    const reqLoc = locations.find((l) => String(l.id) === form.requested_location_id)?.name;
-    if (reqLoc && currentLoc !== reqLoc) {
-      changes.push(`Location: ${currentLoc || "—"} → ${reqLoc}`);
-    }
-
     return changes;
-  }, [selectedEmployee, departments, designations, locations, form]);
+  }, [selectedEmployee, departments, designations, form]);
 
   // Handlers
   const handleEmployeeChange = (value: string) => {
     setForm((prev) => ({
       ...prev,
       employee_id: value,
-      // Reset requested fields when employee changes? Keep for now.
+      employee_name: employees.find(employee => employee.uuid === value)?.name ?? "",
+      employee_code: employees.find(employee => employee.uuid === value)?.employee_code ?? "",
+      employment_status: employees.find(employee => employee.uuid === value)?.employment_status ?? "",
+      manager: employees.find(employee => employee.uuid === value)?.manager?.name ?? "—",
+      requested_department_id: "", requested_designation_id: "", requested_branch_id: "", requested_grade_id: "", requested_manager_id: "",
     }));
   };
 
@@ -308,39 +338,61 @@ export default function CareerEventForm() {
       toast.error("Event type required", { description: "Please select an event type." });
       return;
     }
-    if (!form.requested_department_id || !form.requested_designation_id || !form.requested_location_id) {
-      toast.error("Assignment required", {
-        description: "Please choose requested department, designation, and location.",
-      });
-      return;
+    if (savedId || uncertain || submitting.current || isSubmitting) return;
+    if (employeeDetail.isPending || employeeDetail.isError) { setSubmitError("Load the current employee details before saving."); return; }
+    setSubmitError(undefined);
+    const targets: Record<string, number | string> = {};
+    const mappings = [
+      ["new_department_id", form.requested_department_id],
+      ["new_designation_id", form.requested_designation_id],
+      ["new_branch_id", form.requested_branch_id],
+      ["new_grade_id", form.requested_grade_id],
+    ] as const;
+    for (const [key, value] of mappings) {
+      if (!value) continue;
+      const id = Number(value);
+      if (!Number.isSafeInteger(id) || id <= 0) { setSubmitError("Select a valid numeric assignment ID."); return; }
+      const name = key.replace(/^new_/, "").replace(/_id$/, "");
+      if (String(current[name]?.id) !== String(id)) targets[key] = id;
     }
-
-    const payload = {
-      employee_id: form.employee_id,
-      event_type: form.event_type,
-      requested_department_id: Number(form.requested_department_id),
-      requested_designation_id: Number(form.requested_designation_id),
-      requested_location_id: Number(form.requested_location_id),
-      effective_date: form.effective_date || null,
-      reason: form.reason || null,
-      remarks: form.remarks || null,
-      salary_impact: false,
-    };
+    if (form.requested_manager_id && form.requested_manager_id !== selectedEmployee?.manager?.uuid) targets.new_reporting_manager_id = form.requested_manager_id;
+    const required = form.event_type === "promotion" || form.event_type === "demotion"
+      ? Boolean(targets.new_designation_id || targets.new_grade_id)
+      : Boolean(targets[{ transfer_dept: "new_department_id", transfer_branch: "new_branch_id",
+          redesignation: "new_designation_id", grade_change: "new_grade_id", reporting_change: "new_reporting_manager_id" }[form.event_type] ?? ""]);
+    if (!required) { setSubmitError("Choose the target assignment required for this event type."); return; }
+    if (!form.effective_date || !form.reason.trim()) { setSubmitError("Enter the effective date and reason."); return; }
 
     try {
+      submitting.current = true;
       setIsSubmitting(true);
-      await api.post("/career-events", payload);
-      toast.success("Career event submitted", {
-        description: "Transfer / promotion request has been sent for approval.",
+      const response = await api.post("/career-events", {
+        employee_id: form.employee_id, event_type: form.event_type, effective_date: form.effective_date,
+        reason: form.reason.trim(), salary_impact: false, ...targets,
+        ...Object.fromEntries(Object.entries(current).filter(([,value]) => Number.isSafeInteger(Number(value.id)) && Number(value.id)>0).map(([name,value]) => ["current_" + name + "_id",Number(value.id)])),
       });
-      resetForm();
+      if (response.data.success === false) throw response.data;
+      setUncertain(true);
+      const id = response.data.data?.id;
+      if (typeof id !== "string" || !id) throw new Error("The server did not return the saved career event UUID. Check history before creating another request.");
+      setSavedId(id);
+      const detail = await api.get("/career-events/" + encodeURIComponent(id));
+      if (detail.data.success === false) throw detail.data;
+      const assignment = detail.data.data?.new_assignment;
+      for (const [key, target] of Object.entries(targets)) {
+        const name = key.replace(/^new_/, "").replace(/_id$/, "");
+        const actual = name === "reporting_manager" ? assignment?.[name]?.uuid ?? assignment?.[name]?.id : assignment?.[name]?.id;
+        if (String(actual) !== String(target)) throw new Error("The saved " + name.replaceAll("_", " ") + " differs from your selection. Review this event in history before proceeding.");
+      }
+      await client.invalidateQueries({ queryKey: ["career-events"] });
+      toast.success("Career event saved and assignments verified.");
       router.push("/people-hub/transfer-promotion");
-    } catch (error: any) {
-      showApiError(error, { ...({
-        description:
-          error?.response?.data?.message || "Unable to submit career event. Please check required fields.",
-      }), fallbackMessage: "Submission failed" });
+    } catch (error) {
+      const failure = parseApiError(error);
+      if (failure.status == null) setUncertain(true);
+      setSubmitError(failure.message + (Object.keys(failure.fieldErrors).length ? "\n" + Object.values(failure.fieldErrors).flat().join("\n") : ""));
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -348,6 +400,9 @@ export default function CareerEventForm() {
   return (
     <div className="min-h-screen bg-white p-3">
       <form onSubmit={handleSubmit}>
+        {submitError && <div role="alert" className="mb-4 whitespace-pre-line border border-destructive/30 p-3 text-sm text-destructive">{submitError}{savedId && <p className="mt-2">Saved event {savedId}. Review its persisted targets before creating another request.</p>}</div>}
+        {uncertain && <div className="mb-4 space-y-2 text-sm text-muted-foreground"><p>Check the saved event in history before attempting another creation.</p><a href="/people-hub/transfer-promotion" className="font-medium text-primary underline">Open career event history</a></div>}
+        <fieldset disabled={isSubmitting || Boolean(savedId) || uncertain}>
         <div className="space-y-4">
           {/* Hero Card */}
           <Card className="overflow-hidden border border-gray-200 bg-gradient-to-r from-brand-900 via-[#3D355D] to-[#8379ad] shadow-sm">
@@ -493,6 +548,8 @@ export default function CareerEventForm() {
 
               {/* Current & Requested Assignment cards side by side */}
               <div className="grid gap-4 lg:grid-cols-2">
+                {employeeDetail.isPending && form.employee_id && <p className="text-sm text-muted-foreground">Loading current assignment…</p>}
+                {employeeDetail.isError && <div role="alert" className="text-sm text-destructive">{parseApiError(employeeDetail.error).message}<Button type="button" onClick={() => void employeeDetail.refetch()}>Retry employee details</Button></div>}
                 {/* Current Assignment */}
                 <Card className="border border-gray-200 shadow-sm">
                   <CardHeader className="border-b border-gray-200">
@@ -504,17 +561,17 @@ export default function CareerEventForm() {
                   <CardContent className="space-y-4 p-6">
                     <ReadOnlyField
                       label="Department"
-                      value={selectedEmployee?.department?.name}
+                      value={current.department?.name ?? selectedEmployee?.department?.name}
                       icon={Building2}
                     />
                     <ReadOnlyField
                       label="Designation"
-                      value={selectedEmployee?.designation?.name}
+                      value={current.designation?.name ?? selectedEmployee?.designation?.name}
                       icon={Briefcase}
                     />
                     <ReadOnlyField
-                      label="Location"
-                      value={getLocationName(selectedEmployee?.location || {})}
+                      label="Branch"
+                      value={current.branch?.name}
                       icon={MapPin}
                     />
                   </CardContent>
@@ -569,16 +626,16 @@ export default function CareerEventForm() {
 
                     <div className="space-y-2">
                       <label className="text-sm font-medium text-brand-800">
-                        Requested Location
+                        Requested Branch
                       </label>
                       <SearchableSelect
-                        options={locationOptions}
-                        value={form.requested_location_id}
-                        onChange={(v) => updateForm("requested_location_id", v)}
-                        placeholder="Select location"
-                        searchPlaceholder="Search location..."
-                        emptyText="No location found."
-                        groupLabel="Locations"
+                        options={branchOptions}
+                        value={form.requested_branch_id}
+                        onChange={(v) => updateForm("requested_branch_id", v)}
+                        placeholder="Select branch"
+                        searchPlaceholder="Search branch..."
+                        emptyText="No branch found."
+                        groupLabel="Branches"
                         allowAll={false}
                         icon={MapPin}
                         widthClass="w-full"
@@ -588,6 +645,11 @@ export default function CareerEventForm() {
                   </CardContent>
                 </Card>
               </div>
+
+              <Card><CardHeader><CardTitle>Additional assignment</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2"><label>New grade</label><SearchableSelect widthClass="w-full" options={gradeOptions} value={form.requested_grade_id} onChange={value => updateForm("requested_grade_id", value)} allLabel="Unchanged" /></div>
+                <div className="space-y-2"><label>New reporting manager</label><SearchableSelect widthClass="w-full" options={employeeOptions.filter(option => option.value !== form.employee_id)} value={form.requested_manager_id} onChange={value => updateForm("requested_manager_id", value)} allLabel="Unchanged" /></div>
+              </CardContent></Card>
 
               {/* Reason & Date Card */}
               <Card className="border border-gray-200 shadow-sm">
@@ -798,6 +860,7 @@ export default function CareerEventForm() {
             </div>
           </div>
         </div>
+      </fieldset>
       </form>
     </div>
   );
