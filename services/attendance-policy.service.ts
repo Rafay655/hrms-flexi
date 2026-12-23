@@ -17,8 +17,8 @@ export interface PolicySimulation {
   result: { status: string; work_minutes: number; late_minutes: number; early_out_minutes: number; note?: string };
 }
 export const attendancePolicyService = {
-  async getAll(params?: { page?: number; per_page?: number; search?: string }): Promise<PaginatedAttendancePoliciesResponse> {
-    const response = checked((await api.get<Envelope<AttendancePolicy[] | PaginatedAttendancePoliciesResponse['data']> & { meta?: PaginatedAttendancePoliciesResponse['data']['meta'] }>(ROOT, { params })).data);
+  async getAll(params?: { page?: number; per_page?: number; search?: string }, signal?: AbortSignal): Promise<PaginatedAttendancePoliciesResponse> {
+    const response = checked((await api.get<Envelope<AttendancePolicy[] | PaginatedAttendancePoliciesResponse['data']> & { meta?: PaginatedAttendancePoliciesResponse['data']['meta'] }>(ROOT, { params, signal })).data);
     const rows = Array.isArray(response.data) ? response.data : response.data?.data;
     const meta = Array.isArray(response.data) ? response.meta : response.data?.meta;
     if (!Array.isArray(rows) || !meta) throw new Error('Unexpected attendance policy listing response.');

@@ -56,7 +56,7 @@ it('aligns leap February and keeps an empty filtered calendar visible without in
   const original = vi.mocked(api.get).getMockImplementation()!;
   vi.mocked(api.get).mockImplementation(async (url, config) => url === '/time-sync/attendance/my' ? { data: { success: true, data: [], meta: { current_page: 1, per_page: 50, total: 0, last_page: 1 } } } : original(url, config));
   await click('Calendar'); await input('[aria-label="Attendance month"]', '2024-02');
-  await click('Filters'); await input('[aria-label="Attendance status"]', 'absent');
+  await click('Filter'); await input('[aria-label="Attendance status"]', 'absent');
   const grid = document.querySelector('[aria-label="Calendar days"]')!;
   expect(grid.children).toHaveLength(35);
   expect(grid.children[0].getAttribute('aria-hidden')).toBe('true');
@@ -75,12 +75,12 @@ it('keeps today independent when changing month and requests the new month summa
 it('filters server history and resets pagination without narrowing monthly totals', async () => {
   await render(); const summaryCalls = vi.mocked(api.get).mock.calls.filter(([url]) => url === '/time-sync/attendance/my/summary').length;
   const next = document.querySelector('[aria-label="Next page"]') as HTMLButtonElement; await act(async () => next.click()); await act(async () => { await vi.advanceTimersByTimeAsync(20); });
-  await click('Filters'); await input('[aria-label="Attendance status"]', 'out_missing');
+  await click('Filter'); await input('[aria-label="Attendance status"]', 'out_missing');
   expect(api.get).toHaveBeenCalledWith('/time-sync/attendance/my', expect.objectContaining({ params: { month: '2026-10', page: 1, per_page: 10, status: 'out_missing' } }));
   expect(vi.mocked(api.get).mock.calls.filter(([url]) => url === '/time-sync/attendance/my/summary')).toHaveLength(summaryCalls);
 });
 it('rejects inverted custom dates without sending an invalid request', async () => {
-  await render(); await click('Filters'); await input('#timeline-from', '2026-10-20'); await input('#timeline-to', '2026-10-10'); const count = vi.mocked(api.get).mock.calls.length;
+  await render(); await click('Filter'); await input('#timeline-from', '2026-10-20'); await input('#timeline-to', '2026-10-10'); const count = vi.mocked(api.get).mock.calls.length;
   await click('Apply dates'); expect(document.body.textContent).toContain('start date must be on or before'); expect(api.get).toHaveBeenCalledTimes(count);
 });
 it('opens a day in a modal with recorded endpoints and no invented break punches', async () => {

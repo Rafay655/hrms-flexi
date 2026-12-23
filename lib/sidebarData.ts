@@ -39,6 +39,7 @@ export const modules: ModuleItem[] = [
       {id: 400107, icon: "FileText", title: "My documents", pathname: "/my-ess/documents"},
       {id: 400108, icon: "Package", title: "My assets", pathname: "/my-ess/assets"},
       {id: 400109, icon: "Headphones", title: "My tickets", pathname: "/my-ess/tickets"},
+      {id: 400113, icon: "LogOut", title: "My exit / resignation", pathname: "/my-ess/exit"},
       {id: 400110, icon: "LayoutGrid", title: "My services", disabled: true, pathname: "/my-ess/services"},
       {id: 400111, icon: "Sparkles", title: "Ask Flexi", disabled: true, pathname: "/my-ess/assistant"},
       {id: 400112, icon: "LifeBuoy", title: "Help desk", disabled: true, pathname: "/my-ess/help"}

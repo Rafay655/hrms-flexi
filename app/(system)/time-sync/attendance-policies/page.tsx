@@ -1,47 +1,136 @@
-'use client';
-import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
-import { Search, Plus, RefreshCw, FileCog, MoreVertical, Pencil, Trash2, FlaskConical, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import SearchableSelect from '@/components/ui/searchable-select';
-import { AppLoader } from '@/components/ui/app-loader';
-import { ApiErrorState } from '@/components/ui/api-error-state';
-import { attendancePolicyService as service } from '@/services/attendance-policy.service';
-import type { AttendancePolicy } from '@/types/attendance-policy';
-import { useAppSelector } from '@/store/hooks';
-import { showApiError } from '@/lib/error-toast';
-import { PolicyFormModal } from './components/policy-form-modal';
-import { PolicySimulationModal } from './components/policy-simulation-modal';
+"use client";
+
+import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, RefreshCw, SlidersHorizontal, ChevronDown, ListFilter } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import SearchableSelect from "@/components/ui/searchable-select";
+import { AppLoader } from "@/components/ui/app-loader";
+import { ApiErrorState } from "@/components/ui/api-error-state";
+import { ListingPage, ListingTable, ListingToolbar, ListingActions, ListingPagination, listingButton } from "@/components/shared/listing-ui";
+import { Modal } from "../../connect-central/access/permissions/permission-dialog";
+import { attendancePolicyService as service } from "@/services/attendance-policy.service";
+import type { AttendancePolicy } from "@/types/attendance-policy";
+import { useModuleScope } from "@/hooks/use-module-visibility";
+import { usePermissions } from "@/hooks/use-permissions";
+import { useDebouncedValue } from "@/lib/use-expense-list";
+import { parseApiError } from "@/lib/api-error";
+import { PolicyFormModal } from "./components/policy-form-modal";
+import { PolicySimulationModal } from "./components/policy-simulation-modal";
+
+function policyDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value.slice(0, 10) + "T00:00:00");
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 export default function AttendancePoliciesPage() {
-  const company = useAppSelector(state => state.auth.company?.id);
-  return <PolicyDirectory key={company} company={company} />;
+  const { scope } = useModuleScope();
+  return <PolicyDirectory key={scope} scope={scope} />;
 }
-function PolicyDirectory({ company }: { company?: string }) {
-  const [page, setPage] = useState(1), [perPage, setPerPage] = useState(10);
-  const [search, setSearch] = useState(''), [term, setTerm] = useState('');
+
+function PolicyDirectory({ scope }: { scope: string }) {
+  const { can } = usePermissions();
+  const manage = can("policy.manage");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(20);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
   const [editor, setEditor] = useState<string | null>(null);
   const [simulate, setSimulate] = useState<AttendancePolicy | null>(null);
   const [remove, setRemove] = useState<AttendancePolicy | null>(null);
-  useEffect(() => { const timer = setTimeout(() => { setTerm(search.trim()); setPage(1); }, 350); return () => clearTimeout(timer); }, [search]);
+  const [deleted, setDeleted] = useState(false);
+  const lock = useRef(false);
+  const term = useDebouncedValue(search.trim(), 350);
   const client = useQueryClient();
-  const query = useQuery({ queryKey: ['attendance-policies', company, 'list', page, perPage, term], queryFn: () => service.getAll({ page, per_page: perPage, search: term || undefined }), retry: false });
-  const deletion = useMutation({ mutationFn: service.delete, retry: false, onError: error => showApiError(error), onSuccess: () => { toast.success('Policy deleted successfully'); setRemove(null); if (rows.length === 1 && page > 1) setPage(page - 1); void client.invalidateQueries({ queryKey: ['attendance-policies'] }); } });
-  const rows = query.data?.data.data ?? [], meta = query.data?.data.meta;
-  const pages = Math.max(1, meta?.last_page ?? 1), total = meta?.total ?? 0;
-  const from = rows.length ? (page - 1) * perPage + 1 : 0, to = rows.length ? from + rows.length - 1 : 0;
-  const numbers = Array.from({ length: Math.min(5, pages) }, (_, i) => Math.max(1, Math.min(page - 2, pages - 4)) + i);
-  const busy = !meta || query.isFetching || search.trim() !== term;
-  const pageButton = (label: string, target: number, Icon: typeof ChevronLeft, disabled: boolean) => <Button variant="outline" size="sm" aria-label={label} disabled={busy || disabled} onClick={() => setPage(target)}><Icon className="h-4 w-4" /></Button>;
-  return <div className="p-3"><Card className="border border-gray-100 shadow-sm"><CardHeader className="border-b"><div className="flex flex-col justify-between gap-4 md:flex-row md:items-center"><div><CardTitle className="text-2xl font-semibold text-gray-900">Attendance Policies Directory</CardTitle><p className="mt-1 text-sm text-gray-500">{total.toLocaleString()} policies • Real-time data</p></div><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className={`mr-2 h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`} />Refresh</Button><Button permission="policy.manage" size="sm" className="bg-[#1E1B4B] hover:bg-[#2A2675]" onClick={() => setEditor('new')}><Plus className="mr-2 h-4 w-4" />Create policy</Button></div></div></CardHeader><CardContent className="space-y-4 p-6">
-    <div className="flex flex-wrap items-center gap-3"><div className="relative min-w-[240px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search policies" placeholder="Search policies…" value={search} onChange={event => setSearch(event.target.value)} className="pl-10" /></div><div className="flex items-center gap-2 text-sm text-gray-600"><span>Show</span><SearchableSelect aria-label="Policies per page" allowAll={false} widthClass="w-28" value={String(perPage)} options={[10, 25, 50, 100].map(value => ({ value: String(value), label: String(value) }))} onChange={value => { setPerPage(Number(value)); setPage(1); }} /><span>entries</span></div>{search && <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setTerm(''); setPage(1); }}>Clear search</Button>}</div>
-    <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-gray-600"><span>Showing <strong className="text-gray-900">{from}</strong> to <strong className="text-gray-900">{to}</strong> of <strong className="text-gray-900">{total.toLocaleString()}</strong> entries</span>{query.isFetching && <AppLoader variant="inline" label="Loading…" />}</div>
-    <div className="overflow-hidden rounded-lg border border-gray-200" aria-busy={query.isFetching}><div className="overflow-x-auto"><table className="w-full min-w-[1100px]"><caption className="sr-only">Attendance policies</caption><thead className="border-b border-gray-200 bg-gray-50"><tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-700">{['SR. NO.', 'Policy', 'Applicability', 'Grace', 'Effective dates', 'Status', 'Actions'].map(title => <th key={title} scope="col" className={`px-6 py-3 ${title === 'Actions' ? 'text-right' : ''}`}>{title}</th>)}</tr></thead><tbody className="divide-y divide-gray-100 bg-white">{query.isPending ? <tr><td colSpan={7} className="py-12"><AppLoader label="Loading policies…" /></td></tr> : query.isError ? <tr><td colSpan={7} className="p-6"><ApiErrorState error={query.error} onRetry={() => void query.refetch()} /></td></tr> : !rows.length ? <tr><td colSpan={7} className="py-12 text-center"><FileCog className="mx-auto h-8 w-8 text-muted-foreground" /><p className="mt-2 font-medium">No policies found</p><p className="text-sm text-muted-foreground">{term ? 'Try another search.' : 'Create your first attendance policy to get started.'}</p></td></tr> : rows.map((policy, index) => <tr key={policy.id} className="group text-sm transition-colors hover:bg-gray-50"><td className="px-6 py-4 font-medium text-muted-foreground">{from + index}</td><td className="px-6 py-4"><div className="flex items-center gap-2"><FileCog className="h-4 w-4 shrink-0 text-muted-foreground" /><div><button className="max-w-[240px] truncate text-left font-semibold text-gray-900 hover:underline" onClick={() => setEditor(policy.id)}>{policy.policy_name}</button>{policy.is_default && <p className="mt-0.5 text-xs text-muted-foreground">Default policy</p>}</div></div></td><td className="px-6 py-4 text-xs text-muted-foreground"><p>{policy.branch_ids?.length ? `${policy.branch_ids.length} branches` : 'All branches'}</p><p className="mt-1">{policy.department_ids?.length ? `${policy.department_ids.length} departments` : 'All departments'}</p><p className="mt-1">{policy.employment_types?.length ? `${policy.employment_types.length} employment types` : 'All employment types'}</p></td><td className="whitespace-nowrap px-6 py-4 text-muted-foreground"><p>In: {policy.grace_in_minutes ?? '—'} min</p><p className="mt-0.5 text-xs">Out: {policy.grace_out_minutes ?? '—'} min</p></td><td className="whitespace-nowrap px-6 py-4 text-muted-foreground"><p>{policy.effective_from?.slice(0, 10) || '—'}</p><p className="mt-0.5 text-xs">to {policy.effective_to?.slice(0, 10) || 'No end date'}</p></td><td className="px-6 py-4"><span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${policy.is_active ? 'border-emerald-200 bg-emerald-100 text-emerald-800' : 'border-red-200 bg-red-100 text-red-800'}`}>{policy.is_active ? 'Active' : 'Inactive'}</span></td><td className="px-6 py-4 text-right"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${policy.policy_name}`}><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-44"><DropdownMenuItem permission="policy.manage" onSelect={() => setEditor(policy.id)}><Pencil className="mr-2 h-4 w-4" />Edit</DropdownMenuItem><DropdownMenuItem onSelect={() => setSimulate(policy)}><FlaskConical className="mr-2 h-4 w-4" />Simulate</DropdownMenuItem><DropdownMenuItem permission="policy.manage" className="text-destructive" onSelect={() => setRemove(policy)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu></td></tr>)}</tbody></table></div></div>
-    <div className="flex flex-col items-center justify-between gap-4 rounded-b-lg border-t border-gray-200 bg-gray-50 px-6 py-4 md:flex-row"><p className="text-sm text-gray-600">Page <strong className="text-gray-900">{page}</strong> of <strong className="text-gray-900">{pages}</strong></p><nav aria-label="Policy pagination" className="flex flex-wrap items-center justify-center gap-2">{pageButton('First page', 1, ChevronsLeft, page <= 1)}{pageButton('Previous page', page - 1, ChevronLeft, page <= 1)}{numbers.map(number => <Button key={number} size="sm" variant={number === page ? 'default' : 'outline'} aria-label={`Page ${number}`} aria-current={number === page ? 'page' : undefined} disabled={busy} className={number === page ? 'bg-[#1E1B4B] hover:bg-[#2A2675]' : 'border-gray-300 hover:bg-gray-100'} onClick={() => setPage(number)}>{number}</Button>)}{pageButton('Next page', page + 1, ChevronRight, page >= pages)}{pageButton('Last page', pages, ChevronsRight, page >= pages)}</nav><p className="text-sm text-gray-600">{from} – {to} of {total.toLocaleString()} entries</p></div>
-  </CardContent></Card>{editor && <PolicyFormModal uuid={editor === 'new' ? undefined : editor} onClose={() => setEditor(null)} />}{simulate && <PolicySimulationModal policy={simulate} onClose={() => setSimulate(null)} />}<Dialog open={Boolean(remove)} onOpenChange={open => { if (!open && !deletion.isPending) setRemove(null); }}><DialogContent><DialogHeader><DialogTitle>Delete attendance policy?</DialogTitle><DialogDescription>Delete “{remove?.policy_name}”? This action cannot be undone.</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={deletion.isPending} onClick={() => setRemove(null)}>Cancel</Button><Button className="bg-red-600 hover:bg-red-700" disabled={deletion.isPending} onClick={() => remove && deletion.mutate(remove.id)}>{deletion.isPending ? <AppLoader variant="inline" label="Deleting…" /> : 'Delete policy'}</Button></DialogFooter></DialogContent></Dialog></div>;
+  const query = useQuery({
+    queryKey: ["attendance-policies", scope, "list", page, perPage, term],
+    queryFn: ({ signal }) => service.getAll({ page, per_page: perPage, search: term || undefined }, signal),
+    retry: false,
+  });
+  const loaded = query.data?.data.data ?? [];
+  const rows = loaded.filter(policy => !status || (status === "active" ? policy.is_active : !policy.is_active));
+  const meta = query.data?.data.meta;
+  const current = meta?.current_page ?? page;
+  const deletion = useMutation({
+    mutationFn: service.delete,
+    retry: false,
+    onSuccess: async () => {
+      setRemove(null);
+      setDeleted(true);
+      if (loaded.length === 1 && page > 1) setPage(page - 1);
+      await client.invalidateQueries({ queryKey: ["attendance-policies"] });
+    },
+    onSettled: () => { lock.current = false; },
+  });
+  const busy = query.isFetching || search.trim() !== term;
+  const openDelete = (policy: AttendancePolicy) => { deletion.reset(); setRemove(policy); };
+
+  return <ListingPage title="Attendance Policies" search={search} onSearch={value => { setSearch(value); setPage(1); }} searchPlaceholder="Search policies…">
+    <p className="text-sm text-muted-foreground">Manage attendance rules, applicability and effective dates.</p>
+    <section className="min-w-0 overflow-hidden border border-border bg-background" aria-label="Attendance policies">
+      <ListingToolbar filters={<>
+        <Popover>
+          <PopoverTrigger asChild><Button variant="outline" className={listingButton + " border-brand-500 bg-brand-500/30"}>
+            <SlidersHorizontal className="size-3.5" />Filter{status ? " (1)" : ""}<ChevronDown className="size-3.5" />
+          </Button></PopoverTrigger>
+          <PopoverContent align="start" className="w-72 space-y-4 rounded-none font-sidebar">
+            <h2 className="text-sm font-semibold text-primary">Filter policies</h2>
+            <div className="space-y-2">
+              <Label htmlFor="policy-status">Status (this page)</Label>
+              <SearchableSelect id="policy-status" widthClass="w-full" icon={ListFilter} allLabel="All statuses" value={status} onChange={setStatus}
+                options={[{value:"active",label:"Active"},{value:"inactive",label:"Inactive"}]} />
+            </div>
+            <Button variant="outline" className={listingButton} onClick={() => setStatus("")}>Clear filters</Button>
+          </PopoverContent>
+        </Popover>
+        <Button variant="outline" size="icon" className={listingButton} aria-label="Refresh policies" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw className="size-3.5" /></Button>
+      </>} actions={manage && <Button className={listingButton} onClick={() => setEditor("new")}><Plus className="size-4" />Create policy</Button>} />
+      {query.isError ? <div className="p-5"><ApiErrorState error={query.error} onRetry={() => void query.refetch()} /></div> :
+        <ListingTable rows={rows} rowKey={row => row.id}
+          loading={query.isPending ? <AppLoader label="Loading attendance policies…" /> : undefined}
+          empty={term || status ? "No policies match your search or selected status." : "No attendance policies yet."}
+          columns={[
+            {key:"sr",label:"Sr.",className:"w-14 tabular-nums",render:row => (current - 1) * perPage + loaded.indexOf(row) + 1},
+            {key:"policy",label:"Policy",render:policy => <div className="max-w-64">
+              {manage ? <button type="button" className="block max-w-full truncate text-left font-medium text-primary hover:underline" title={policy.policy_name} onClick={() => setEditor(policy.id)}>{policy.policy_name}</button>
+                : <p className="truncate font-medium" title={policy.policy_name}>{policy.policy_name}</p>}
+              {policy.is_default && <p className="mt-1 text-xs text-muted-foreground">Default policy</p>}
+            </div>},
+            {key:"scope",label:"Applicability",render:policy => <div className="space-y-1 whitespace-nowrap text-xs text-muted-foreground">
+              <p>{policy.branch_ids?.length ? policy.branch_ids.length + " branches" : "All branches"}</p>
+              <p>{policy.department_ids?.length ? policy.department_ids.length + " departments" : "All departments"}</p>
+              <p>{policy.employment_types?.length ? policy.employment_types.length + " employment types" : "All employment types"}</p>
+            </div>},
+            {key:"in",label:"Clock-in grace",className:"whitespace-nowrap text-right tabular-nums",render:policy => policy.grace_in_minutes == null ? "—" : policy.grace_in_minutes + " min"},
+            {key:"out",label:"Clock-out grace",className:"whitespace-nowrap text-right tabular-nums",render:policy => policy.grace_out_minutes == null ? "—" : policy.grace_out_minutes + " min"},
+            {key:"dates",label:"Effective dates",className:"whitespace-nowrap",render:policy => <div><p>{policyDate(policy.effective_from)}</p><p className="mt-1 text-xs text-muted-foreground">{policy.effective_to ? "Until " + policyDate(policy.effective_to) : "No end date"}</p></div>},
+            {key:"status",label:"Status",className:"w-28",render:policy => <span className={"inline-block whitespace-nowrap border px-2 py-1 text-xs " + (policy.is_active ? "border-primary/15 bg-primary/5 text-primary" : "border-destructive/20 bg-destructive/5 text-destructive")}>{policy.is_active ? "Active" : "Inactive"}</span>},
+            {key:"actions",label:"Actions",className:"w-20 text-center",render:policy => <ListingActions label={policy.policy_name} actions={[
+              ...(manage ? [{label:"Edit",onSelect:()=>setEditor(policy.id)}] : []),
+              {label:"Simulate",onSelect:()=>setSimulate(policy)},
+              ...(manage ? [{label:"Delete",onSelect:()=>openDelete(policy)}] : []),
+            ]}/>},
+          ]} />}
+      {!query.isPending && !query.isError && meta && <ListingPagination page={current} pages={Math.max(current, meta.last_page)}
+        total={meta.total} count={loaded.length} size={perPage} onPage={setPage} onSize={value => {setPerPage(value);setPage(1);}} disabled={busy}/>}
+    </section>
+    {editor && <PolicyFormModal uuid={editor === "new" ? undefined : editor} onClose={() => setEditor(null)} />}
+    {simulate && <PolicySimulationModal policy={simulate} onClose={() => setSimulate(null)} />}
+    {remove && <Modal title="Delete attendance policy" description="This action permanently removes the selected policy."
+      busy={deletion.isPending} onClose={() => setRemove(null)} footer={<>
+        <Button variant="outline" disabled={deletion.isPending} onClick={() => setRemove(null)}>Cancel</Button>
+        <Button variant="destructive" disabled={deletion.isPending} onClick={() => {if(lock.current)return;lock.current=true;deletion.mutate(remove.id);}}>{deletion.isPending ? "Deleting…" : "Delete policy"}</Button>
+      </>}>
+      <p className="text-sm">Delete <strong>{remove.policy_name}</strong>?</p>
+      {deletion.error && <div role="alert" className="space-y-1 text-sm text-destructive">
+        <p>{parseApiError(deletion.error).message}</p>
+        {Object.entries(parseApiError(deletion.error).fieldErrors).map(([key,messages])=><p key={key}>{messages.join(" ")}</p>)}
+      </div>}
+    </Modal>}
+    {deleted && <Modal title="Policy deleted" description="The attendance policy list has been refreshed." onClose={() => setDeleted(false)}
+      footer={<Button onClick={() => setDeleted(false)}>Done</Button>}>{null}</Modal>}
+  </ListingPage>;
 }
