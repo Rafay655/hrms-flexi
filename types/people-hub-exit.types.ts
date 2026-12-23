@@ -59,6 +59,13 @@ export interface ClearanceReadResponse {
 }
 
 export interface EmployeeExit {
+  approval_owner?: string | null;
+  revision?: number;
+  approved_by?: {id?:string|number|null;name?:string|null}|number|null;
+  approved_at?: string|null;
+  rejected_by?: {id?:string|number|null;name?:string|null}|number|null;
+  rejected_at?: string|null;
+  activity_logs?: import("@/services/ess-exit.service").ExitLog[];
   id: string;
   exit_type: string;
   initiated_by: string;

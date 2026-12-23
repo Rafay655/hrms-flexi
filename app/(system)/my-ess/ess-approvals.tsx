@@ -22,7 +22,7 @@ import { essWorkflow, type EssTask, type TaskDecision } from "@/services/ess-wor
 import { Modal } from "../connect-central/access/permissions/permission-dialog";
 
 const modules: Record<string, string> = {
-  leave_request: "LeaveEase", loan_application: "Loan Hub", expense_claim: "Expense Hub", attendance_regularization: "TimeSync",
+  leave_request: "LeaveEase", loan_application: "Loan Hub", expense_claim: "Expense Hub", attendance_regularization: "TimeSync", employee_exit: "Exit Horizon", exit_clearance_item: "Exit Horizon",
 };
 const readable = (value: string) => value.replace(/[_-]+/g, " ").replace(/^./, first => first.toUpperCase());
 const label = (task: EssTask) => task.redacted ? "Restricted" : modules[task.source?.type ?? ""] ?? readable(task.source?.type || "Workflow");
@@ -206,6 +206,7 @@ function Review({ id, keys, close, saved }: { id: number; keys: unknown[]; close
   const ready = !detail.isFetching && !detail.isError && !task?.redacted && !!task?.etag?.startsWith('"') &&
     Number.isSafeInteger(task?.source?.revision) && !!decision && task?.allowed_decisions.includes(decision);
   const reasonRequired = decision === "reject" || decision === "return";
+  const exitTask = ["employee_exit","exit_clearance_item"].includes(task?.source?.type ?? "");
 
   return <Modal title={task ? title(task) : "Review workflow task"} description="Review the current task before submitting a decision."
     busy={save.isPending} onClose={close} footer={<>
@@ -215,7 +216,7 @@ function Review({ id, keys, close, saved }: { id: number; keys: unknown[]; close
     {detail.isFetching ? <AppLoader label="Loading task details…" /> : detail.error ? <><ErrorNotice error={detail.error} /><Button variant="outline" onClick={() => void detail.refetch()}>Retry</Button></> : task && (
       <form id="ess-approval-decision" className="space-y-4" onSubmit={event => {
         event.preventDefault();
-        if (!ready || !task?.source || !task.etag || locked.current || (!attempt && reasonRequired && !reason.trim())) return;
+        if (!ready || !task?.source || !task.etag || locked.current || (!attempt && reasonRequired && (!reason.trim() || (exitTask && (reason.trim().length < 5 || reason.length > 1000))))) return;
         const data: NonNullable<TaskDecision["data"]> = {};
         for (const field of fields) {
           const value = values[field.field]?.trim();
@@ -249,7 +250,7 @@ function Review({ id, keys, close, saved }: { id: number; keys: unknown[]; close
               {task.allowed_decisions.map(value => <option key={value} value={value}>{readable(value)}</option>)}
             </select>
             {reasonRequired && <div className="space-y-1"><Label htmlFor="ess-task-reason">Reason</Label>
-              <Textarea id="ess-task-reason" required value={reason} onChange={event => setReason(event.target.value)} /></div>}
+              <Textarea id="ess-task-reason" required minLength={exitTask?5:undefined} maxLength={exitTask?1000:undefined} value={reason} onChange={event => setReason(event.target.value)} /></div>}
             {fields.map(field => {
               const numeric = ["integer", "number", "numeric", "decimal", "float"].includes(field.type);
               const options = field.options ?? (["boolean", "bool"].includes(field.type) ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] : undefined);

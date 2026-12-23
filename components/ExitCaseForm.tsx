@@ -1,38 +1,26 @@
-// components/people-hub/exit-case-form.tsx
 "use client";
 
-import { showApiError } from "@/lib/error-toast";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import {
-  LogOut,
-  FileCheck,
-  Wallet,
-  Loader2,
-  Search,
-  Check,
-  ChevronsUpDown,
-} from "lucide-react";
-
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { api } from "@/lib/api";
+import { parseApiError } from "@/lib/api-error";
+import { usePermissions } from "@/hooks/use-permissions";
+import { Modal } from "@/app/(system)/connect-central/access/permissions/permission-dialog";
+import { ExitEvidence } from "@/components/exit-evidence";
+import { essExitService } from "@/services/ess-exit.service";
+import { useModuleScope } from "@/hooks/use-module-visibility";
+import SearchableSelect from "@/components/ui/searchable-select";
+import { AppLoader } from "@/components/ui/app-loader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-
-import { api } from "@/lib/api";
-
-/* -------------------------------------------------------------------------- */
-/*  Constants                                                                  */
-/* -------------------------------------------------------------------------- */
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { listingButton } from "@/components/shared/listing-ui";
 
 export const EXIT_TYPES = [
   "Resignation",
@@ -164,91 +152,16 @@ type ExitCaseFormProps = {
   exitId?: string;
 };
 
-/* -------------------------------------------------------------------------- */
-/*  Helpers                                                                    */
-/* -------------------------------------------------------------------------- */
 
-function todayInputValue() {
-  return new Date().toISOString().split("T")[0];
+function todayInputValue() { return new Date().toISOString().slice(0, 10); }
+function addDays(value: string, days: number) {
+  if (!value || !Number.isFinite(days)) return "";
+  const date = new Date(value + "T00:00:00Z");
+  if (Number.isNaN(date.getTime())) return "";
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
-
-function addDays(dateString: string, days: number) {
-  if (!dateString) return "";
-  const d = new Date(dateString);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split("T")[0];
-}
-
-function toApiValue(value: string) {
-  return value.toLowerCase().replaceAll("-", "_").replaceAll(" ", "_");
-}
-
-function getExitTypeClass(type: ExitType) {
-  switch (type) {
-    case "Resignation":
-      return "bg-brand-800 text-white border-transparent hover:bg-brand-800";
-    case "Termination":
-      return "bg-brand-600 text-white border-transparent hover:bg-brand-600";
-    case "Retirement":
-      return "bg-brand-700 text-white border-transparent hover:bg-brand-700";
-    case "Contract-End":
-      return "bg-brand-500 text-white border-transparent hover:bg-brand-500";
-    case "Death":
-      return "bg-brand-900 text-white border-transparent hover:bg-brand-900";
-    case "Absconding":
-      return "bg-brand-600 text-white border-transparent hover:bg-brand-600";
-    default:
-      return "bg-brand-700 text-white border-transparent";
-  }
-}
-
-function getStageClass(stage: ProcessStage) {
-  switch (stage) {
-    case "Notice Period":
-      return "bg-brand-800 text-white border-transparent hover:bg-brand-800";
-    case "Clearance":
-      return "bg-brand-700 text-white border-transparent hover:bg-brand-700";
-    case "FnF":
-      return "bg-brand-500 text-white border-transparent hover:bg-brand-500";
-    case "Completed":
-      return "bg-brand-700 text-white border-transparent hover:bg-brand-700";
-    default:
-      return "bg-brand-700 text-white border-transparent";
-  }
-}
-
-function getClearanceClass(status: ClearanceStatus) {
-  switch (status) {
-    case "Not Started":
-      return "bg-brand-500 text-white border-transparent hover:bg-brand-500";
-    case "In Progress":
-      return "bg-brand-800 text-white border-transparent hover:bg-brand-800";
-    case "Completed":
-      return "bg-brand-700 text-white border-transparent hover:bg-brand-700";
-    case "Waived":
-      return "bg-brand-600 text-white border-transparent hover:bg-brand-600";
-    default:
-      return "bg-brand-700 text-white border-transparent";
-  }
-}
-
-function getFnFClass(status: FnFStatus) {
-  switch (status) {
-    case "Pending":
-      return "bg-brand-800 text-white border-transparent hover:bg-brand-800";
-    case "Calculated":
-      return "bg-brand-500 text-white border-transparent hover:bg-brand-500";
-    case "Approved":
-      return "bg-brand-700 text-white border-transparent hover:bg-brand-700";
-    case "Paid":
-      return "bg-brand-700 text-white border-transparent hover:bg-brand-700";
-    case "Disputed":
-      return "bg-brand-600 text-white border-transparent hover:bg-brand-600";
-    default:
-      return "bg-brand-700 text-white border-transparent";
-  }
-}
-
+function toApiValue(value: string) { return value.toLowerCase().replaceAll("-", "_").replaceAll(" ", "_"); }
 function getDefaultValues(): ExitCaseFormValues {
   return {
     employee_id: "",
@@ -286,1050 +199,276 @@ function getDefaultValues(): ExitCaseFormValues {
   };
 }
 
-function normalizeEmployeesResponse(response: unknown): ApiEmployee[] {
-  const res = response as {
-    data?: {
-      data?: ApiEmployee[] | { items?: ApiEmployee[] };
-    };
-  };
 
-  const payload = res?.data?.data;
-
-  if (Array.isArray(payload)) return payload;
-  if (payload && "items" in payload && Array.isArray(payload.items)) return payload.items;
-
-  return [];
+function normalizeEmployees(body: unknown): ApiEmployee[] {
+  if (Array.isArray(body)) return body;
+  if (!body || typeof body !== "object") throw new Error("The employee list response is unavailable.");
+  const envelope = body as { success?: boolean; data?: unknown };
+  if (envelope.success === false) throw body;
+  if (Array.isArray(envelope.data)) return envelope.data;
+  const content = envelope.data as { data?: unknown; items?: unknown } | undefined;
+  const rows = content?.data ?? content?.items;
+  if (!Array.isArray(rows)) throw new Error("The employee list response has an unsupported format.");
+  return rows;
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Component                                                                  */
-/* -------------------------------------------------------------------------- */
+export default function ExitCaseForm(props: ExitCaseFormProps) {
+  const { scope } = useModuleScope();
+  return <CompanyExitForm key={JSON.stringify([scope, props.mode, props.exitId])} {...props} scope={scope} />;
+}
 
-const ExitCaseForm = ({ mode, initialValues, exitId }: ExitCaseFormProps) => {
+function CompanyExitForm({ mode, initialValues, exitId, scope }: ExitCaseFormProps & { scope: string }) {
   const router = useRouter();
-
-  const employeeDropdownRef = useRef<HTMLDivElement | null>(null);
-
-  const [form, setForm] = useState<ExitCaseFormValues>({
-    ...getDefaultValues(),
-    ...initialValues,
-  });
-
-  const [employees, setEmployees] = useState<ApiEmployee[]>([]);
-  const [employeeSearch, setEmployeeSearch] = useState("");
-  const [employeeDropdownOpen, setEmployeeDropdownOpen] = useState(false);
-  const [employeesLoading, setEmployeesLoading] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const selectedEmployee = useMemo(
-    () => employees.find((emp) => emp.uuid === form.employee_id),
-    [employees, form.employee_id]
-  );
-
-  const filteredEmployees = useMemo(() => {
-    const keyword = employeeSearch.trim().toLowerCase();
-
-    if (!keyword) return employees;
-
-    return employees.filter((employee) => {
-      const searchText = [
-        employee.name,
-        employee.employee_code,
-        employee.department?.name,
-        employee.designation?.name,
-        employee.location?.name,
-        employee.manager?.name,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      return searchText.includes(keyword);
-    });
-  }, [employees, employeeSearch]);
-
-  useEffect(() => {
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (!employeeDropdownRef.current) return;
-
-      if (!employeeDropdownRef.current.contains(event.target as Node)) {
-        setEmployeeDropdownOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutsideClick);
-
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-    };
-  }, []);
-
-  useEffect(() => {
-    const fetchEmployees = async () => {
-      setEmployeesLoading(true);
-
-      try {
-        const response = await api.get("/probation/employees");
-        const list = normalizeEmployeesResponse(response);
-
-        setEmployees(list);
-      } catch (error) {
-        console.error(error);
-        showApiError(error, { ...({
-          description: "Please check probation employees API.",
-        }), fallbackMessage: "Unable to load employees" });
-      } finally {
-        setEmployeesLoading(false);
-      }
-    };
-
-    fetchEmployees();
-  }, []);
-
-  useEffect(() => {
-    if (!selectedEmployee) return;
-
-    setForm((prev) => ({
-      ...prev,
-      employee_id: selectedEmployee.uuid,
-      employee_name: selectedEmployee.name || "",
-      employee_code: selectedEmployee.employee_code || "",
-      designation: selectedEmployee.designation?.name || "",
-      department: selectedEmployee.department?.name || "",
-      location: selectedEmployee.location?.name || "",
-      manager: selectedEmployee.manager
-        ? `${selectedEmployee.manager.name} (${selectedEmployee.manager.employee_code})`
-        : "",
-    }));
-  }, [selectedEmployee]);
-
-  useEffect(() => {
-    const forcedZeroNotice =
-      form.exit_type === "Termination" ||
-      form.exit_type === "Absconding" ||
-      form.exit_type === "Death";
-
-    if (forcedZeroNotice && form.notice_period_days !== 0) {
-      setForm((prev) => ({
-        ...prev,
-        notice_period_days: 0,
-        last_working_date: addDays(prev.resignation_date, 0),
-      }));
-      return;
+  const { can } = usePermissions();
+  const permittedTypes = EXIT_TYPES.filter(type => can("exits.initiate." + toApiValue(type)));
+  const client = useQueryClient();
+  const [form, setForm] = useState<ExitCaseFormValues>(() => {
+    const result = { ...getDefaultValues(), ...(mode === "create" ? { exit_type: permittedTypes[0] ?? "Resignation", exit_initiated_by: "HR" as const } : {}), ...initialValues };
+    if (mode === "create" && ["Termination","Absconding","Death"].includes(result.exit_type)) {
+      result.notice_period_days = 0;
+      result.last_working_date = result.resignation_date;
     }
+    return result;
+  });
+  const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const [failure, setFailure] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const lock = useRef(false);
+  const [confirmation, setConfirmation] = useState(false);
+  const [savedId, setSavedId] = useState<string>();
+  const [uncertain, setUncertain] = useState(false);
+  const evidence = useQuery({
+    queryKey: ["exit-initiation-evidence", scope, savedId],
+    queryFn: ({signal}) => essExitService.detail(savedId!, signal),
+    enabled: Boolean(savedId),
+    retry: false,
+    gcTime: 0,
+  });
+  const employees = useQuery({
+    queryKey: ["people-hub", "exit-employee-options", scope],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get("/probation/employees", { signal });
+      return normalizeEmployees(data);
+    },
+    retry: false,
+  });
+  const options = (employees.data ?? []).map(employee => ({
+    value: employee.uuid, label: [employee.name, employee.employee_code].filter(Boolean).join(" · "),
+  }));
+  if (form.employee_id && !options.some(option => option.value === form.employee_id)) {
+    options.unshift({ value: form.employee_id, label: [form.employee_name, form.employee_code].filter(Boolean).join(" · ") || "Selected employee" });
+  }
+  const immediate = ["Termination", "Absconding", "Death"].includes(form.exit_type);
 
-    setForm((prev) => ({
-      ...prev,
-      last_working_date: addDays(prev.resignation_date, prev.notice_period_days),
-    }));
-  }, [form.exit_type, form.resignation_date, form.notice_period_days]);
-
-  useEffect(() => {
-    setForm((prev) => {
-      const next = { ...prev };
-
-      if (prev.process_stage === "Notice Period") {
-        next.clearance_status = "Not Started";
-        next.clearance_progress = 0;
-        next.fnf_status = "Pending";
-        next.fnf_progress = 0;
+  function change<K extends keyof ExitCaseFormValues>(key: K, value: ExitCaseFormValues[K]) {
+    setForm(previous => {
+      const next = { ...previous, [key]: value };
+      if (["exit_type", "resignation_date", "notice_period_days"].includes(key)) {
+        if (["Termination", "Absconding", "Death"].includes(next.exit_type)) next.notice_period_days = 0;
+        next.last_working_date = addDays(next.resignation_date, next.notice_period_days);
       }
-
-      if (prev.process_stage === "Clearance") {
-        if (next.clearance_status === "Not Started") next.clearance_status = "In Progress";
-        if (next.clearance_progress === 0) next.clearance_progress = 45;
-        next.fnf_status = "Pending";
-        next.fnf_progress = 0;
-      }
-
-      if (prev.process_stage === "FnF") {
-        next.clearance_status = "Completed";
-        next.clearance_progress = 100;
-        if (next.fnf_status === "Pending") next.fnf_status = "Calculated";
-        if (next.fnf_progress === 0) next.fnf_progress = 55;
-      }
-
-      if (prev.process_stage === "Completed") {
-        next.clearance_status = "Completed";
-        next.clearance_progress = 100;
-        next.fnf_status = "Paid";
-        next.fnf_progress = 100;
-      }
-
       return next;
     });
-  }, [form.process_stage]);
+  }
 
-  const handleChange = <K extends keyof ExitCaseFormValues>(
-    key: K,
-    value: ExitCaseFormValues[K]
-  ) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleEmployeeSelect = (employee: ApiEmployee) => {
-    setForm((prev) => ({
-      ...prev,
-      employee_id: employee.uuid,
-      employee_name: employee.name || "",
-      employee_code: employee.employee_code || "",
-      designation: employee.designation?.name || "",
-      department: employee.department?.name || "",
-      location: employee.location?.name || "",
-      manager: employee.manager
-        ? `${employee.manager.name} (${employee.manager.employee_code})`
-        : "",
+  function selectEmployee(uuid: string) {
+    const employee = employees.data?.find(item => item.uuid === uuid);
+    if (!employee) return;
+    setForm(previous => ({
+      ...previous, employee_id: employee.uuid, employee_name: employee.name, employee_code: employee.employee_code,
+      designation: employee.designation?.name ?? "", department: employee.department?.name ?? "",
+      location: employee.location?.name ?? "", manager: employee.manager?.name ?? "",
     }));
+  }
 
-    setEmployeeSearch("");
-    setEmployeeDropdownOpen(false);
-  };
+  const errorFor = (key: string) => errors[key]?.length
+    ? <p id={"exit-error-" + key} className="text-xs text-destructive">{errors[key].join(" ")}</p> : null;
 
-  const validateForm = () => {
-    if (!form.employee_id) {
-      toast.error("Employee is required", {
-        description: "Please select an employee first.",
-      });
-      return false;
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (lock.current || savedId || uncertain) return;
+    if (mode === "create" && !can("exits.initiate." + toApiValue(form.exit_type))) { setFailure("You do not have permission to initiate this exit type."); return; }
+    const validation: Record<string, string[]> = {};
+    if (!form.employee_id) validation.employee_id = ["Select an employee."];
+    if (!form.resignation_date) validation.resignation_date = ["Enter the initiation date."];
+    if (!form.last_working_date) validation.last_working_date = ["Enter the last working date."];
+    if (form.last_working_date && form.resignation_date && form.last_working_date < form.resignation_date) validation.last_working_date = ["Last working date must be on or after the initiation date."];
+    if (!Number.isInteger(form.notice_period_days) || form.notice_period_days < 0) validation.notice_period_days = ["Enter a whole number of days, zero or greater."];
+    if (!form.notes.trim() || form.notes.length > 1000) validation.exit_reason_detail = ["Enter reason details up to 1000 characters."];
+    if (form.notice_period_waived && (!form.notice_waiver_reason.trim() || form.notice_waiver_reason.length > 500)) validation.notice_waiver_reason = ["Enter the notice waiver reason."];
+    if (form.blacklist_flag && (!form.blacklist_reason.trim() || form.blacklist_reason.length > 500)) validation.blacklist_reason = ["Enter the blacklist reason."];
+    setErrors(validation);
+    setFailure(undefined);
+    if (Object.keys(validation).length) return;
+    if (mode === "create") { setConfirmation(true); return; }
+    await performSave();
+  }
+
+  async function performSave() {
+    if (lock.current || savedId || uncertain) return;
+    if (mode === "create" && !can("exits.initiate." + toApiValue(form.exit_type))) {
+      setConfirmation(false); setFailure("Your permission to initiate this exit type is unavailable."); return;
     }
-
-    if (!form.exit_type) {
-      toast.error("Exit type is required", {
-        description: "Please select the exit type.",
-      });
-      return false;
-    }
-
-    if (!form.exit_initiated_by) {
-      toast.error("Initiated by is required", {
-        description: "Please select who initiated this exit.",
-      });
-      return false;
-    }
-
-    if (!form.resignation_date) {
-      toast.error("Exit date is required", {
-        description: "Please select the initiation / resignation date.",
-      });
-      return false;
-    }
-
-    if (!form.last_working_date) {
-      toast.error("Last working date is required", {
-        description: "Please select the last working date.",
-      });
-      return false;
-    }
-
-    if (!form.exit_reason_primary) {
-      toast.error("Reason is required", {
-        description: "Please select the primary reason.",
-      });
-      return false;
-    }
-
-    if (!form.notes.trim()) {
-      toast.error("Reason detail is required", {
-        description: "Please add brief reason detail / HR remarks.",
-      });
-      return false;
-    }
-
-    if (form.notice_period_waived && !form.notice_waiver_reason.trim()) {
-      toast.error("Waiver reason is required", {
-        description: "Please enter notice waiver reason.",
-      });
-      return false;
-    }
-
-    if (form.blacklist_flag && !form.blacklist_reason.trim()) {
-      toast.error("Blacklist reason is required", {
-        description: "Please enter blacklist reason.",
-      });
-      return false;
-    }
-
-    return true;
-  };
-
-  const buildPayload = () => {
-    return {
-      employee_id: form.employee_id,
-      exit_type: toApiValue(form.exit_type),
-      initiated_by: toApiValue(form.exit_initiated_by),
-      resignation_date: form.resignation_date || null,
-      notice_period_days: Number(form.notice_period_days || 0),
-      notice_period_waived: Boolean(form.notice_period_waived),
-      notice_waiver_reason: form.notice_period_waived
-        ? form.notice_waiver_reason.trim()
-        : null,
-      last_working_date: form.last_working_date || null,
-      exit_reason: toApiValue(form.exit_reason_primary),
-      exit_reason_detail: form.notes.trim(),
-      rehire_eligible: Boolean(form.rehire_eligible),
-      blacklisted: Boolean(form.blacklist_flag),
-      blacklist_reason: form.blacklist_flag ? form.blacklist_reason.trim() : null,
-    };
-  };
-
-  const handleSave = async () => {
-    if (isSubmitting) return;
-    if (!validateForm()) return;
-
-    setIsSubmitting(true);
-
+    lock.current = true;
+    setSaving(true);
     try {
-      const payload = buildPayload();
-
-      if (mode === "edit" && exitId) {
-        await api.put(`/people-hub/exits/${exitId}`, payload);
-      } else {
-        await api.post("/people-hub/exits", payload);
+      const payload = {
+        employee_id: form.employee_id, exit_type: toApiValue(form.exit_type),
+        initiated_by: toApiValue(form.exit_initiated_by), resignation_date: form.resignation_date,
+        notice_period_days: form.notice_period_days, notice_period_waived: form.notice_period_waived,
+        notice_waiver_reason: form.notice_period_waived ? form.notice_waiver_reason.trim() : null,
+        last_working_date: form.last_working_date, exit_reason: toApiValue(form.exit_reason_primary),
+        exit_reason_detail: form.notes.trim(), rehire_eligible: form.rehire_eligible,
+        blacklisted: form.blacklist_flag, blacklist_reason: form.blacklist_flag ? form.blacklist_reason.trim() : null,
+      };
+      if (mode === "edit" && !exitId) throw new Error("The exit case reference is missing.");
+      const response = mode === "edit" ? await api.put("/people-hub/exits/" + exitId, payload) : await api.post("/people-hub/exits", payload);
+      if (response.data.success === false) throw response.data;
+      await client.invalidateQueries({ queryKey: ["exits"] });
+      setConfirmation(false);
+      if (typeof response.data.data?.id !== "string") {
+        setUncertain(true);
+        setFailure("The exit was saved without a readable reference. Check exit history before creating another request.");
+        return;
       }
-
-      toast.success(mode === "create" ? "Exit case created" : "Exit case updated", {
-        description:
-          mode === "create"
-            ? "Employee exit case has been submitted."
-            : "Employee exit case has been updated.",
-      });
-
-      router.push("/people-hub/exits");
-    } catch (error: any) {
-      console.error(error);
-
-      const message =
-        error?.response?.data?.message ||
-        error?.response?.data?.error ||
-        "Something went wrong while saving exit case.";
-
-      showApiError(error, { ...({
-        description: message,
-      }), fallbackMessage: "Unable to save exit case" });
+      setSavedId(response.data.data.id);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["ess-exits"] }),
+        client.invalidateQueries({ queryKey: ["ess-request-tracker"] }),
+      ]);
+      toast.success(mode === "create" ? "Exit case created." : "Exit case updated.");
+    } catch (error) {
+      setConfirmation(false);
+      const parsed = parseApiError(error);
+      if (parsed.status == null) setUncertain(true);
+      setFailure(parsed.message + (parsed.requestId ? "\nRequest reference " + parsed.requestId : ""));
+      setErrors(parsed.fieldErrors);
     } finally {
-      setIsSubmitting(false);
+      lock.current = false;
+      setSaving(false);
     }
-  };
+  }
 
-  const heroTitle = mode === "create" ? "Create Exit Case" : "Edit Exit Case";
-  const heroDesc =
-    mode === "create"
-      ? "Create a new employee exit case and start the separation process."
-      : "Update the selected employee exit case.";
-
-  const rehireLabel = form.rehire_eligible ? "Rehire Eligible" : "Rehire Blocked";
-
-  return (
-    <div className="p-3 bg-white min-h-screen">
-      <div className="space-y-4">
-        <Card className="bg-linear-to-r from-brand-900 via-[#3D355D] to-[#8379ad] border border-gray-200 shadow-sm overflow-hidden">
-          <div className="p-6">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              <div className="flex items-start gap-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-sm">
-                  <LogOut className="h-6 w-6 text-white" />
-                </div>
-
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-2xl font-bold text-white">{heroTitle}</h1>
-                    <Badge className="border-white/20 bg-white/10 text-white hover:bg-white/10">
-                      People hub
-                    </Badge>
-                    {exitId ? (
-                      <Badge className="border-white/20 bg-white/10 text-white hover:bg-white/10">
-                        ID: {exitId}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="mt-1 text-sm text-white/80">{heroDesc}</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  className="gap-2 border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-                  onClick={() => router.push("/people-hub/exits")}
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-
-                <Button
-                  type="button"
-                  className="bg-white text-brand-900 hover:bg-white/90 gap-2 disabled:opacity-70"
-                  onClick={handleSave}
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Saving...
-                    </>
-                  ) : mode === "create" ? (
-                    "Submit Exit Case"
-                  ) : (
-                    "Save Changes"
-                  )}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
-          <div className="space-y-4">
-            <Card className="border border-gray-200 shadow-sm">
-              <CardHeader className="border-b border-gray-200">
-                <CardTitle className="text-xl font-bold text-brand-900">
-                  Employee & Exit Information
-                </CardTitle>
-                <CardDescription className="text-brand-700">
-                  Select employee, exit type, and core separation details.
-                </CardDescription>
-              </CardHeader>
-
-              <CardContent className="p-6 grid gap-4 md:grid-cols-2">
-                <div className="space-y-2 md:col-span-2" ref={employeeDropdownRef}>
-                  <label className="text-sm font-medium text-brand-800">Employee</label>
-
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setEmployeeDropdownOpen((prev) => !prev)}
-                      className="flex min-h-10 w-full items-center justify-between rounded-md border border-gray-200 bg-white px-3 py-2 text-left text-sm text-brand-900 outline-none transition-colors hover:bg-gray-50"
-                    >
-                      {form.employee_id ? (
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {form.employee_name} • {form.employee_code}
-                          </span>
-                          <span className="text-xs text-brand-700">
-                            {form.designation || "No designation"} •{" "}
-                            {form.department || "No department"}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-brand-500">Search and select employee</span>
-                      )}
-
-                      <ChevronsUpDown className="h-4 w-4 text-brand-600" />
-                    </button>
-
-                    {employeeDropdownOpen ? (
-                      <div className="absolute z-50 mt-2 w-full rounded-xl border border-gray-200 bg-white shadow-lg">
-                        <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2">
-                          <Search className="h-4 w-4 text-brand-600" />
-                          <input
-                            value={employeeSearch}
-                            onChange={(e) => setEmployeeSearch(e.target.value)}
-                            placeholder="Search by name, code, department..."
-                            className="h-9 w-full bg-transparent text-sm text-brand-900 outline-none placeholder:text-brand-500"
-                            autoFocus
-                          />
-                        </div>
-
-                        <div className="max-h-72 overflow-y-auto p-1">
-                          {employeesLoading ? (
-                            <div className="flex items-center justify-center gap-2 px-3 py-8 text-sm text-brand-700">
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                              Loading employees...
-                            </div>
-                          ) : filteredEmployees.length > 0 ? (
-                            filteredEmployees.map((employee) => {
-                              const isSelected = form.employee_id === employee.uuid;
-
-                              return (
-                                <button
-                                  type="button"
-                                  key={employee.uuid}
-                                  onClick={() => handleEmployeeSelect(employee)}
-                                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-brand-100/60"
-                                >
-                                  <div className="flex items-center gap-3">
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">
-                                      {employee.avatar_initials || employee.name?.slice(0, 2)}
-                                    </div>
-
-                                    <div>
-                                      <div className="text-sm font-semibold text-brand-900">
-                                        {employee.name}
-                                      </div>
-                                      <div className="text-xs text-brand-700">
-                                        {employee.employee_code} •{" "}
-                                        {employee.designation?.name || "No designation"} •{" "}
-                                        {employee.department?.name || "No department"}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {isSelected ? (
-                                    <Check className="h-4 w-4 text-brand-800" />
-                                  ) : null}
-                                </button>
-                              );
-                            })
-                          ) : (
-                            <div className="px-3 py-8 text-center text-sm text-brand-700">
-                              No employee found.
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Employee Code</label>
-                  <Input
-                    value={form.employee_code}
-                    readOnly
-                    placeholder="Auto-filled"
-                    className="border-gray-200 text-brand-900 bg-brand-100/50"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Manager</label>
-                  <Input
-                    value={form.manager}
-                    readOnly
-                    placeholder="Auto-filled"
-                    className="border-gray-200 text-brand-900 bg-brand-100/50"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Department</label>
-                  <Input
-                    value={form.department}
-                    readOnly
-                    placeholder="Auto-filled"
-                    className="border-gray-200 text-brand-900 bg-brand-100/50"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Designation</label>
-                  <Input
-                    value={form.designation}
-                    readOnly
-                    placeholder="Auto-filled"
-                    className="border-gray-200 text-brand-900 bg-brand-100/50"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Location</label>
-                  <Input
-                    value={form.location}
-                    readOnly
-                    placeholder="Auto-filled"
-                    className="border-gray-200 text-brand-900 bg-brand-100/50"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Exit Type</label>
-                  <Select
-                    value={form.exit_type}
-                    onValueChange={(v) => handleChange("exit_type", v as ExitType)}
-                  >
-                    <SelectTrigger className="border-gray-200 text-brand-800 w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="bg-white">
-                      {EXIT_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>
-                          {type}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Initiated By</label>
-                  <Select
-                    value={form.exit_initiated_by}
-                    onValueChange={(v) =>
-                      handleChange("exit_initiated_by", v as ExitInitiatedBy)
-                    }
-                  >
-                    <SelectTrigger className="border-gray-200 text-brand-800 w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="bg-white">
-                      {EXIT_INITIATED_BY.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Primary Reason</label>
-                  <Select
-                    value={form.exit_reason_primary}
-                    onValueChange={(v) =>
-                      handleChange("exit_reason_primary", v as ExitReason)
-                    }
-                  >
-                    <SelectTrigger className="border-gray-200 text-brand-800 w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent className="bg-white">
-                      {EXIT_REASONS.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">
-                    Resignation / Initiation Date
-                  </label>
-                  <Input
-                    type="date"
-                    value={form.resignation_date}
-                    onChange={(e) => handleChange("resignation_date", e.target.value)}
-                    className="border-gray-200 text-brand-900"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">Last Working Date</label>
-                  <Input
-                    type="date"
-                    value={form.last_working_date}
-                    onChange={(e) => handleChange("last_working_date", e.target.value)}
-                    className="border-gray-200 text-brand-900"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-brand-800">
-                    Notice Period (Days)
-                  </label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={form.notice_period_days}
-                    onChange={(e) =>
-                      handleChange("notice_period_days", Number(e.target.value))
-                    }
-                    className="border-gray-200 text-brand-900"
-                    disabled={
-                      form.exit_type === "Termination" ||
-                      form.exit_type === "Absconding" ||
-                      form.exit_type === "Death"
-                    }
-                  />
-                </div>
-
-                <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.notice_period_waived}
-                    onChange={(e) =>
-                      handleChange("notice_period_waived", e.target.checked)
-                    }
-                    className="h-4 w-4 accent-[#443763]"
-                  />
-                  <div>
-                    <div className="text-sm font-medium text-brand-900">
-                      Notice Period Waived
-                    </div>
-                    <div className="text-xs text-brand-700">
-                      Mark if notice period is waived.
-                    </div>
-                  </div>
-                </label>
-
-                {form.notice_period_waived ? (
-                  <div className="md:col-span-2 space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Notice Waiver Reason
-                    </label>
-                    <textarea
-                      value={form.notice_waiver_reason}
-                      onChange={(e) =>
-                        handleChange("notice_waiver_reason", e.target.value)
-                      }
-                      rows={3}
-                      placeholder="Write notice waiver reason..."
-                      className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-brand-900 outline-none transition-colors placeholder:text-brand-500 focus:border-brand-800"
-                    />
-                  </div>
-                ) : null}
-
-                <div className="md:col-span-2 space-y-2">
-                  <label className="text-sm font-medium text-brand-800">
-                    Exit Reason Detail / Notes
-                  </label>
-                  <textarea
-                    value={form.notes}
-                    onChange={(e) => handleChange("notes", e.target.value)}
-                    rows={5}
-                    placeholder="Write exit reason detail, summary, or HR remarks..."
-                    className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-brand-900 outline-none transition-colors placeholder:text-brand-500 focus:border-brand-800"
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="border border-gray-200 shadow-sm">
-                <CardHeader className="border-b border-gray-200">
-                  <CardTitle className="text-lg font-bold text-brand-900 flex items-center gap-2">
-                    <FileCheck className="h-4 w-4 text-brand-800" />
-                    Clearance & Process
-                  </CardTitle>
-                </CardHeader>
-
-                <CardContent className="p-6 space-y-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Process Stage
-                    </label>
-                    <Select
-                      value={form.process_stage}
-                      onValueChange={(v) =>
-                        handleChange("process_stage", v as ProcessStage)
-                      }
-                    >
-                      <SelectTrigger className="border-gray-200 text-brand-800 w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white">
-                        {PROCESS_STAGES.map((stage) => (
-                          <SelectItem key={stage} value={stage}>
-                            {stage}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Clearance Status
-                    </label>
-                    <Select
-                      value={form.clearance_status}
-                      onValueChange={(v) =>
-                        handleChange("clearance_status", v as ClearanceStatus)
-                      }
-                    >
-                      <SelectTrigger className="border-gray-200 text-brand-800 w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white">
-                        {CLEARANCE_STATUSES.map((status) => (
-                          <SelectItem key={status} value={status}>
-                            {status}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Clearance Progress (%)
-                    </label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={form.clearance_progress}
-                      onChange={(e) =>
-                        handleChange("clearance_progress", Number(e.target.value))
-                      }
-                      className="border-gray-200 text-brand-900"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-sm">
-                      <span className="text-brand-700">Current Progress</span>
-                      <span className="font-semibold text-brand-900">
-                        {form.clearance_progress}%
-                      </span>
-                    </div>
-                    <Progress value={form.clearance_progress} className="h-2" />
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="border border-gray-200 shadow-sm">
-                <CardHeader className="border-b border-gray-200">
-                  <CardTitle className="text-lg font-bold text-brand-900 flex items-center gap-2">
-                    <Wallet className="h-4 w-4 text-brand-800" />
-                    FnF & Flags
-                  </CardTitle>
-                </CardHeader>
-
-                <CardContent className="p-6 space-y-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">FnF Status</label>
-                    <Select
-                      value={form.fnf_status}
-                      onValueChange={(v) => handleChange("fnf_status", v as FnFStatus)}
-                    >
-                      <SelectTrigger className="border-gray-200 text-brand-800 w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white">
-                        {FNF_STATUSES.map((status) => (
-                          <SelectItem key={status} value={status}>
-                            {status}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      FnF Progress (%)
-                    </label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={form.fnf_progress}
-                      onChange={(e) =>
-                        handleChange("fnf_progress", Number(e.target.value))
-                      }
-                      className="border-gray-200 text-brand-900"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-sm">
-                      <span className="text-brand-700">Current Progress</span>
-                      <span className="font-semibold text-brand-900">
-                        {form.fnf_progress}%
-                      </span>
-                    </div>
-                    <Progress value={form.fnf_progress} className="h-2" />
-                  </div>
-
-                  <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.rehire_eligible}
-                      onChange={(e) =>
-                        handleChange("rehire_eligible", e.target.checked)
-                      }
-                      className="h-4 w-4 accent-[#443763]"
-                    />
-                    <div>
-                      <div className="text-sm font-medium text-brand-900">
-                        Rehire Eligible
-                      </div>
-                      <div className="text-xs text-brand-700">
-                        Allow future rehire for this employee.
-                      </div>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.blacklist_flag}
-                      onChange={(e) =>
-                        handleChange("blacklist_flag", e.target.checked)
-                      }
-                      className="h-4 w-4 accent-[#443763]"
-                    />
-                    <div>
-                      <div className="text-sm font-medium text-brand-900">
-                        Blacklist Employee
-                      </div>
-                      <div className="text-xs text-brand-700">
-                        Block rehire and flag this record.
-                      </div>
-                    </div>
-                  </label>
-
-                  {form.blacklist_flag ? (
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-brand-800">
-                        Blacklist Reason
-                      </label>
-                      <textarea
-                        value={form.blacklist_reason}
-                        onChange={(e) =>
-                          handleChange("blacklist_reason", e.target.value)
-                        }
-                        rows={3}
-                        placeholder="Write blacklist reason..."
-                        className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-brand-900 outline-none transition-colors placeholder:text-brand-500 focus:border-brand-800"
-                      />
-                    </div>
-                  ) : null}
-
-                  <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.experience_letter_issued}
-                      onChange={(e) =>
-                        handleChange("experience_letter_issued", e.target.checked)
-                      }
-                      className="h-4 w-4 accent-[#443763]"
-                    />
-                    <div>
-                      <div className="text-sm font-medium text-brand-900">
-                        Experience Letter Issued
-                      </div>
-                      <div className="text-xs text-brand-700">
-                        Track whether the letter has been issued.
-                      </div>
-                    </div>
-                  </label>
-
-                  <label className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.exit_interview_conducted}
-                      onChange={(e) =>
-                        handleChange("exit_interview_conducted", e.target.checked)
-                      }
-                      className="h-4 w-4 accent-[#443763]"
-                    />
-                    <div>
-                      <div className="text-sm font-medium text-brand-900">
-                        Exit Interview Conducted
-                      </div>
-                      <div className="text-xs text-brand-700">
-                        Mark once HR completes the interview.
-                      </div>
-                    </div>
-                  </label>
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <Card className="border border-gray-200 shadow-sm">
-              <CardHeader className="border-b border-gray-200">
-                <CardTitle className="text-lg font-bold text-brand-900">
-                  Live Summary
-                </CardTitle>
-                <CardDescription className="text-brand-700">
-                  Quick preview of the exit case being created.
-                </CardDescription>
-              </CardHeader>
-
-              <CardContent className="p-6 space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  <Badge className={getExitTypeClass(form.exit_type)}>
-                    {form.exit_type}
-                  </Badge>
-                  <Badge className={getStageClass(form.process_stage)}>
-                    {form.process_stage}
-                  </Badge>
-                  <Badge className={getClearanceClass(form.clearance_status)}>
-                    {form.clearance_status}
-                  </Badge>
-                  <Badge className={getFnFClass(form.fnf_status)}>
-                    {form.fnf_status}
-                  </Badge>
-                </div>
-
-                <div className="rounded-xl bg-brand-100/50 p-4 space-y-2">
-                  <div className="text-xs text-brand-700">Employee</div>
-                  <div className="font-semibold text-brand-900">
-                    {form.employee_name || "No employee selected"}
-                  </div>
-                  <div className="text-[11px] text-brand-700">
-                    {form.employee_code || "Employee code will appear here"}
-                  </div>
-                  <div className="text-[11px] text-brand-700">
-                    {form.designation || "Designation"} •{" "}
-                    {form.department || "Department"}
-                  </div>
-                  <div className="text-[11px] text-brand-700">
-                    {form.location || "Location"}
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-gray-200 px-3 py-3">
-                    <div className="text-xs text-brand-700">Exit Window</div>
-                    <div className="mt-1 text-sm font-medium text-brand-900">
-                      {form.resignation_date || "—"} → {form.last_working_date || "—"}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-gray-200 px-3 py-3">
-                    <div className="text-xs text-brand-700">Reason</div>
-                    <div className="mt-1 text-sm font-medium text-brand-900">
-                      {form.exit_reason_primary}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-gray-200 px-3 py-3">
-                    <div className="text-xs text-brand-700">Flags</div>
-                    <div className="mt-1 flex flex-wrap gap-2">
-                      <Badge className="bg-brand-100 text-brand-800 border-gray-200 hover:bg-brand-100">
-                        {rehireLabel}
-                      </Badge>
-
-                      {form.notice_period_waived ? (
-                        <Badge className="bg-brand-500 text-white border-transparent hover:bg-brand-500">
-                          Notice Waived
-                        </Badge>
-                      ) : null}
-
-                      {form.blacklist_flag ? (
-                        <Badge className="bg-brand-600 text-white border-transparent hover:bg-brand-600">
-                          Blacklisted
-                        </Badge>
-                      ) : null}
-
-                      {form.experience_letter_issued ? (
-                        <Badge className="bg-brand-700 text-white border-transparent hover:bg-brand-700">
-                          Letter Issued
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-brand-100 text-brand-800 border-gray-200 hover:bg-brand-100">
-                          Letter Pending
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-
-                  {selectedEmployee?.probation ? (
-                    <div className="rounded-lg border border-gray-200 px-3 py-3">
-                      <div className="text-xs text-brand-700">Probation Info</div>
-                      <div className="mt-1 space-y-1 text-xs text-brand-800">
-                        <div>Status: {selectedEmployee.probation.status}</div>
-                        <div>Start: {selectedEmployee.probation.probation_start || "—"}</div>
-                        <div>
-                          Current End: {selectedEmployee.probation.current_end_date || "—"}
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
+  const title = mode === "create" ? "New exit case" : "Edit exit case";
+  const labelledErrors = ["employee_id", "exit_type", "initiated_by", "exit_reason", "resignation_date", "last_working_date", "notice_period_days", "notice_waiver_reason", "exit_reason_detail", "blacklist_reason"];
+  return <div className="min-w-0 space-y-4 py-2 font-sidebar [&_button:not([role=switch])]:rounded-none">
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-brand-900">{title}</h1>
+        <p className="text-sm text-muted-foreground">Record the employee’s exit details, notice period and rehire eligibility.</p>
       </div>
-    </div>
-  );
-};
+      <Button variant="outline" asChild className={listingButton}><Link href="/people-hub/exits"><ArrowLeft className="size-3.5" />Exit cases</Link></Button>
+    </header>
+    {mode === "create" && !permittedTypes.length && <p role="alert" className="border border-border p-4 text-sm">You do not have direct exit initiation permission. Submit your own resignation from <Link className="text-primary underline" href="/my-ess/exit">My Exit / Resignation</Link>.</p>}
+    {uncertain && <p className="text-sm text-muted-foreground">Refresh exit history to confirm the current state before another submission.</p>}
+    {failure && <p role="alert" className="whitespace-pre-line border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{failure}</p>}
+    {Object.entries(errors).filter(([key]) => !labelledErrors.includes(key)).map(([key,messages]) => <p role="alert" key={key} className="text-sm text-destructive">{key.replaceAll("_"," ")} · {messages.join(" ")}</p>)}
+    <form onSubmit={save} noValidate>
+      <fieldset disabled={saving || Boolean(savedId) || uncertain || (mode === "create" && !permittedTypes.length)}>
+        <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0 space-y-4">
+            <Section title="Employee & exit">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="exit-employee">Employee <Required /></Label>
+                  <SearchableSelect id="exit-employee" icon={UserRound} widthClass="w-full" allowAll={false} options={options}
+                    value={form.employee_id} onChange={selectEmployee} placeholder="Search employee…" searchPlaceholder="Search name or employee code…"
+                    disabled={employees.isPending} aria-invalid={Boolean(errors.employee_id)} />
+                  {employees.isPending && <AppLoader variant="inline" label="Loading employees…" />}
+                  {employees.error && <div role="alert" className="space-y-2 text-sm">
+                    <p className="text-destructive">{parseApiError(employees.error).message}</p>
+                    <Button type="button" variant="outline" className={listingButton} onClick={() => void employees.refetch()}>Retry employees</Button>
+                  </div>}
+                  {errorFor("employee_id")}
+                </div>
+                <Choice id="exit-type" label="Exit type" value={form.exit_type} options={mode === "create" ? permittedTypes : EXIT_TYPES} onChange={value => change("exit_type", value as ExitType)} error={errorFor("exit_type")} />
+                <Choice id="exit-initiator" label="Initiated by" value={form.exit_initiated_by} options={EXIT_INITIATED_BY} onChange={value => change("exit_initiated_by", value as ExitInitiatedBy)} error={errorFor("initiated_by")} />
+                <Choice id="exit-reason" label="Primary reason" value={form.exit_reason_primary} options={EXIT_REASONS} onChange={value => change("exit_reason_primary", value as ExitReason)} error={errorFor("exit_reason")} />
+              </div>
+              {form.employee_id && <dl className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                {[["Employee code",form.employee_code],["Department",form.department],["Designation",form.designation],["Location",form.location],["Reporting manager",form.manager]].map(([label,value]) =>
+                  <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value || "—"}</dd></div>)}
+              </dl>}
+            </Section>
+            <Section title="Notice & dates">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5"><Label htmlFor="exit-date">Initiation / resignation date <Required /></Label>
+                  <Input id="exit-date" type="date" className="h-9 rounded-none" value={form.resignation_date} aria-invalid={Boolean(errors.resignation_date)}
+                    onChange={event => change("resignation_date",event.target.value)} />{errorFor("resignation_date")}
+                </div>
+                <div className="space-y-1.5"><Label htmlFor="exit-notice">Notice period (days)</Label>
+                  <Input id="exit-notice" type="number" min="0" step="1" className="h-9 rounded-none" value={form.notice_period_days} disabled={immediate}
+                    aria-invalid={Boolean(errors.notice_period_days)} onChange={event => change("notice_period_days",Number(event.target.value))} />{errorFor("notice_period_days")}
+                </div>
+                <div className="space-y-1.5"><Label htmlFor="exit-last-day">Last working date <Required /></Label>
+                  <Input id="exit-last-day" type="date" className="h-9 rounded-none" value={form.last_working_date} min={form.resignation_date || undefined}
+                    aria-invalid={Boolean(errors.last_working_date)} onChange={event => change("last_working_date",event.target.value)} />{errorFor("last_working_date")}
+                </div>
+              </div>
+              <div className="mt-4 border-t border-border pt-4">
+                <Toggle id="exit-waived" label="Waive notice period" note="Record the reason for waiving the notice period."
+                  checked={form.notice_period_waived} onChange={value => change("notice_period_waived",value)} />
+                {form.notice_period_waived && <div className="mt-3 space-y-1.5">
+                  <Label htmlFor="exit-waiver-reason">Notice waiver reason <Required /></Label>
+                  <Textarea id="exit-waiver-reason" className="rounded-none" rows={2} value={form.notice_waiver_reason}
+                    aria-invalid={Boolean(errors.notice_waiver_reason)} onChange={event => change("notice_waiver_reason",event.target.value)} />{errorFor("notice_waiver_reason")}
+                </div>}
+              </div>
+            </Section>
+            <Section title="Reason & rehire eligibility">
+              <div className="space-y-1.5">
+                <Label htmlFor="exit-notes">Exit reason details <Required /></Label>
+                <Textarea id="exit-notes" rows={3} className="rounded-none" value={form.notes} placeholder="Add the reason and relevant context…"
+                  aria-invalid={Boolean(errors.exit_reason_detail)} onChange={event => change("notes",event.target.value)} />{errorFor("exit_reason_detail")}
+              </div>
+              <div className="mt-4 space-y-4 border-t border-border pt-4">
+                <Toggle id="exit-rehire" label="Eligible for rehire" note="Allow future rehire for this employee." checked={form.rehire_eligible} onChange={value => change("rehire_eligible",value)} />
+                <Toggle id="exit-blacklist" label="Blacklist employee" note="Flag the employee record for future hiring review." checked={form.blacklist_flag} onChange={value => change("blacklist_flag",value)} />
+                {form.blacklist_flag && <div className="space-y-1.5"><Label htmlFor="exit-blacklist-reason">Blacklist reason <Required /></Label>
+                  <Textarea id="exit-blacklist-reason" rows={2} className="rounded-none" value={form.blacklist_reason}
+                    aria-invalid={Boolean(errors.blacklist_reason)} onChange={event => change("blacklist_reason",event.target.value)} />{errorFor("blacklist_reason")}
+                </div>}
+              </div>
+            </Section>
+          </div>
+          <aside className="min-w-0 xl:sticky xl:top-20">
+            <Section title="Exit summary">
+              <dl className="space-y-3">
+                {[["Employee",form.employee_name],["Exit type",form.exit_type],["Initiated by",form.exit_initiated_by],["Primary reason",form.exit_reason_primary],["Last working date",form.last_working_date]].map(([label,value]) =>
+                  <div key={label} className="border-b border-border pb-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-medium text-primary">{value || "—"}</dd></div>)}
+                <div className="border-l-2 border-brand-500 bg-brand-500/10 px-3 py-2"><dt className="text-xs text-muted-foreground">Notice period</dt>
+                  <dd className="mt-1 text-sm font-medium">{form.notice_period_waived ? "Waived" : form.notice_period_days + " days"}</dd></div>
+              </dl>
+            </Section>
+          </aside>
+        </div>
+        <footer className="mt-4 flex justify-end gap-2 border border-border bg-background px-4 py-3">
+          <Button type="button" variant="outline" className={listingButton} onClick={() => router.push("/people-hub/exits")}>Cancel</Button>
+          <Button type="submit" className={listingButton} disabled={saving || (!form.employee_id && employees.isPending)}>{saving ? "Saving…" : mode === "create" ? "Create exit case" : "Save changes"}</Button>
+        </footer>
+      </fieldset>
+    </form>
+    {confirmation && <Modal title="Initiate & finally approve separation" description="Direct exit initiation includes final separation approval in this action."
+      busy={saving} onClose={() => setConfirmation(false)} footer={<>
+        <Button variant="outline" disabled={saving} onClick={() => setConfirmation(false)}>Back</Button>
+        <Button variant="destructive" disabled={saving} onClick={() => void performSave()}>{saving ? "Submitting…" : "Initiate & finally approve"}</Button>
+      </>}>
+      <p className="text-sm">Confirm direct separation for {form.employee_name || form.employee_code}, with a last working date of {form.last_working_date}. Clearance and final settlement will follow the applicable process.</p>
+    </Modal>}
+    {savedId && <Modal title="Exit case saved" description="Current server state and decision evidence." onClose={() => router.push("/people-hub/exits")}
+      footer={<Button onClick={() => router.push("/people-hub/exits")}>Open exit history</Button>}>
+      {evidence.isPending ? <AppLoader label="Loading decision evidence…" /> : evidence.error ? <div role="alert" className="space-y-3"><p className="text-sm text-destructive">{parseApiError(evidence.error).message}</p><Button variant="outline" onClick={() => void evidence.refetch()}>Retry history</Button></div> : evidence.data && <ExitEvidence record={evidence.data} />}
+    </Modal>}
+  </div>;
+}
 
-export default ExitCaseForm;
+function Required() { return <span aria-hidden="true" className="text-destructive">*</span>; }
+function Section({title,children}:{title:string;children:ReactNode}) {
+  return <section className="min-w-0 border border-border bg-background"><h2 className="border-b border-border bg-muted/25 px-4 py-3 text-sm font-semibold text-primary">{title}</h2><div className="p-4">{children}</div></section>;
+}
+function Choice({id,label,value,options,onChange,error}:{id:string;label:string;value:string;options:readonly string[];onChange:(value:string)=>void;error:ReactNode}) {
+  return <div className="space-y-1.5"><Label htmlFor={id}>{label} <Required /></Label><SearchableSelect id={id} widthClass="w-full" allowAll={false} value={value} options={options.map(item=>({value:item,label:item}))} onChange={onChange} aria-invalid={Boolean(error)} />{error}</div>;
+}
+function Toggle({id,label,note,checked,onChange}:{id:string;label:string;note:string;checked:boolean;onChange:(value:boolean)=>void}) {
+  return <div className="flex items-center justify-between gap-4"><div className="min-w-0"><Label htmlFor={id}>{label}</Label><p className="mt-1 text-xs text-muted-foreground">{note}</p></div><Switch id={id} checked={checked} onCheckedChange={onChange} /></div>;
+}

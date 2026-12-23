@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { Tabs,TabsList,TabsTrigger,TabsContent } from "@/components/ui/tabs";
+import { ProfileAssignedAssets } from "@/components/people-hub/profile-assigned-assets";
 import { EmployeeOverviewInsights } from "@/components/people-hub/employee-overview-insights";
 import { EmployeeModuleSummary,employeeModuleTabs } from "@/components/people-hub/employee-module-summary";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -52,6 +53,9 @@ function Profile({ company, user }: { company?: string; user?: string }) {
   const [cancelling, setCancelling] = useState<EssRequest | null>(null);
   const [requestPage, setRequestPage] = useState(1);
   const [documentPage, setDocumentPage] = useState(1);
+  const [documentSearch,setDocumentSearch]=useState("");
+  const [documentCategory,setDocumentCategory]=useState("");
+  const [documentStatus,setDocumentStatus]=useState("");
   const [status, setStatus] = useState("");
   const profile = useQuery({
     queryKey: [...prefix, "profile"],
@@ -67,16 +71,16 @@ function Profile({ company, user }: { company?: string; user?: string }) {
         { page: requestPage, per_page: 15, status: status || undefined },
         signal,
       ),
-    enabled: profileTab === "overview" && openSections.includes("requests"),
+    enabled: profileTab === "requests" || (profileTab === "overview" && openSections.includes("requests")),
     retry: false,
     gcTime: 0,
   });
   const documents = useQuery({
-    queryKey: [...prefix, "documents", documentPage],
+    queryKey: [...prefix, "documents", documentPage,documentSearch,documentCategory,documentStatus],
     queryFn: ({ signal }) =>
-      service.documents({ page: documentPage, per_page: 15 }, signal),
+      service.documents({ page: documentPage, per_page: 15,search:documentSearch||undefined,category:documentCategory||undefined,status:documentStatus||undefined }, signal),
     enabled:
-      profileTab === "overview" && openSections.includes("documents") &&
+      (profileTab === "documents" || (profileTab === "overview" && openSections.includes("documents"))) &&
       profile.data?.capabilities.can_view_documents === true,
     retry: false,
     gcTime: 0,
@@ -85,7 +89,11 @@ function Profile({ company, user }: { company?: string; user?: string }) {
     await client.invalidateQueries({ queryKey: prefix });
   }
   const download = useMutation({
-    mutationFn: ({ uuid, name }: { uuid: string; name: string }) => service.download(uuid, name),
+    mutationFn: async ({ uuid, name }: { uuid: string; name: string }) => {
+      const document=await service.document(uuid);
+      if (!(document.can_download ?? document.can_view)) throw new Error('This document is unavailable for download.');
+      return service.download(uuid,document.file_name??name);
+    },
     onSuccess: ({ blob, filename }) => {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -130,6 +138,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
   const employee = data.employee;
   const name = employee.name;
   const sections = data.sections;
+  const detailTabs=[...sections.map(section=>({id:section.id,label:section.title})),...(data.capabilities.can_view_documents?[{id:"documents",label:"Documents"}]:[]),{id:"requests",label:"Change Requests"}];
   const editable = (field: EssField) =>
     data.capabilities.can_request_change &&
     field.can_request_change &&
@@ -177,8 +186,8 @@ function Profile({ company, user }: { company?: string; user?: string }) {
         </div>
       </section>
       <Tabs value={profileTab} onValueChange={setProfileTab} className="gap-5">
-        <div className="overflow-x-auto border-b border-border bg-background"><TabsList aria-label="Employee profile modules" className="h-auto min-w-max justify-start gap-1 rounded-none bg-transparent p-0"><TabsTrigger value="overview" className="h-11 rounded-none border-0 border-b-2 border-transparent px-4 text-xs font-medium shadow-none data-[state=active]:border-primary data-[state=active]:bg-gradient-to-b data-[state=active]:from-primary/[0.035] data-[state=active]:to-accent/15 data-[state=active]:text-primary data-[state=active]:shadow-none">Overview</TabsTrigger>{employeeModuleTabs.map(item=><TabsTrigger key={item.id} value={item.id} className="h-11 gap-2 rounded-none border-0 border-b-2 border-transparent px-4 text-xs font-medium shadow-none data-[state=active]:border-primary data-[state=active]:bg-gradient-to-b data-[state=active]:from-primary/[0.035] data-[state=active]:to-accent/15 data-[state=active]:text-primary data-[state=active]:shadow-none"><item.icon className="size-3.5"/>{item.label}</TabsTrigger>)}</TabsList></div>
-        <TabsContent value="overview" className="mt-0 outline-none"><div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="overflow-x-auto border-b border-border bg-background"><TabsList aria-label="Employee profile modules" className="h-auto min-w-max justify-start gap-1 rounded-none bg-transparent p-0"><TabsTrigger value="overview" className="h-11 rounded-none border-0 border-b-2 border-transparent px-4 text-xs font-medium shadow-none data-[state=active]:border-primary data-[state=active]:bg-gradient-to-b data-[state=active]:from-primary/[0.035] data-[state=active]:to-accent/15 data-[state=active]:text-primary data-[state=active]:shadow-none">Overview</TabsTrigger>{detailTabs.map(tab=><TabsTrigger key={tab.id} value={tab.id} className="h-11 rounded-none border-b-2 border-transparent px-4 text-xs data-[state=active]:border-primary">{tab.label}</TabsTrigger>)}<TabsTrigger value="assets" className="h-11 rounded-none border-b-2 border-transparent px-4 text-xs data-[state=active]:border-primary">Assigned assets</TabsTrigger>{employeeModuleTabs.map(item=><TabsTrigger key={item.id} value={item.id} className="h-11 gap-2 rounded-none border-0 border-b-2 border-transparent px-4 text-xs font-medium shadow-none data-[state=active]:border-primary data-[state=active]:bg-gradient-to-b data-[state=active]:from-primary/[0.035] data-[state=active]:to-accent/15 data-[state=active]:text-primary data-[state=active]:shadow-none"><item.icon className="size-3.5"/>{item.label}</TabsTrigger>)}</TabsList></div>
+        <TabsContent value="assets" className="mt-0 outline-none"><ProfileAssignedAssets assets={data.assets}/></TabsContent><TabsContent value={detailTabs.some(tab=>tab.id===profileTab)?profileTab:"overview"} className="mt-0 outline-none"><div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="space-y-4">
           <section className="rounded-sm border border-[#322E53]/10 bg-[#322E53]/[0.025] p-4">
             <h3 className="text-xs font-semibold">
@@ -266,7 +275,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                   ],
                   [
                     "Documents",
-                    `${data.documents_summary.verified} verified · ${data.documents_summary.missing} missing`,
+                    `${data.documents_summary?.verified ?? 0} verified · ${data.documents_summary?.missing ?? 0} missing`,
                   ],
                 ].map(([label, value]) => (
                   <div key={label} className="border border-[#322E53]/10 border-l-2 border-l-[#EEC293] bg-white p-4">
@@ -276,9 +285,9 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                 ))}
               </div>
 
-          <EmployeeOverviewInsights/>
-          {sections.map((section) => (
-            <ProfileAccordion key={section.id} id={section.id} title={section.title} description={section.description} open={openSections.includes(section.id)} onToggle={()=>toggleSection(section.id)}>
+          {profileTab === "overview" && <EmployeeOverviewInsights/>}
+          {sections.filter(section=>profileTab === "overview" || section.id === profileTab).map((section) => (
+            <ProfileAccordion key={section.id} id={section.id} title={section.title} description={section.description} open={profileTab === section.id || openSections.includes(section.id)} onToggle={()=>toggleSection(section.id)}>
               <dl className="grid sm:grid-cols-2">
                 {section.fields.map((field) => (
                   <div
@@ -325,7 +334,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
               </dl>
             </ProfileAccordion>
           ))}
-          <ProfileAccordion id="requests" title="Change requests" description="Track corrections submitted for HR review." open={openSections.includes("requests")} onToggle={()=>toggleSection("requests")}>
+          {(profileTab === "overview" || profileTab === "requests") && <ProfileAccordion id="requests" title="Change requests" description="Track corrections submitted for HR review." open={profileTab === "requests" || openSections.includes("requests")} onToggle={()=>toggleSection("requests")}>
             <section className="bg-background">
               <div className="flex items-center justify-between border-b p-4">
                 <h3 className="text-sm font-semibold">
@@ -380,6 +389,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                             Decision: {row.decision_note}
                           </p>
                         )}
+                        {row.approval_history && <div className="space-y-1 border-l-2 border-primary/20 pl-3 text-xs text-muted-foreground"><p>Applied: {row.approval_history.applied_previous_value??"Not provided"} → {row.approval_history.applied_value??"Not provided"}</p><p>{row.approval_history.reconciled?"Reconciled approval":"Approved"} · Reviewer #{row.approval_history.decided_by} · {row.approval_history.decided_at}</p>{row.approval_history.decision_note&&<p>{row.approval_history.decision_note}</p>}</div>}
                         {row.can_cancel &&
                                                 row.status === "pending" && (
                             <Button
@@ -407,10 +417,11 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                 </>
               )}
             </section>
-          </ProfileAccordion>
-          {data.capabilities.can_view_documents && (
-            <ProfileAccordion id="documents" title="Documents" description="View available employee documents and outstanding requirements." open={openSections.includes("documents")} onToggle={()=>toggleSection("documents")}>
+          </ProfileAccordion>}
+          {(profileTab === "overview" || profileTab === "documents") && data.capabilities.can_view_documents && (
+            <ProfileAccordion id="documents" title="Documents" description="View available employee documents and outstanding requirements." open={profileTab === "documents" || openSections.includes("documents")} onToggle={()=>toggleSection("documents")}>
             <section className="bg-background">
+              <div className="flex flex-wrap gap-3 border-b border-border p-4"><Input aria-label="Search your documents" placeholder="Search documents…" value={documentSearch} onChange={event=>{setDocumentSearch(event.target.value);setDocumentPage(1);}}/>{([{label:"Category",value:documentCategory,set:setDocumentCategory,options:documents.data?.filters?.categories},{label:"Document status",value:documentStatus,set:setDocumentStatus,options:documents.data?.filters?.statuses}]).map(filter=><label key={filter.label} className="text-xs text-muted-foreground">{filter.label}<select aria-label={filter.label} className="ml-2 h-8 rounded-none border border-border bg-background px-2 text-foreground" value={filter.value} onChange={event=>{filter.set(event.target.value);setDocumentPage(1);}}><option value="">All</option>{(filter.options??[]).map(option=>{const entry=typeof option === "string"?{value:option,label:option}:option as {value?:string;key?:string;label?:string;name?:string};const value=entry.value??entry.key;return value?<option key={value} value={value}>{entry.label??entry.name??value}</option>:null;})}</select></label>)}</div>
               {documents.isPending ? (
                 <AppLoader label="Loading documents…" />
               ) : documents.error ? (
@@ -420,6 +431,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                 />
               ) : (
                 <>
+                  {!!documents.data?.requirements?.length&&<div className="space-y-2 border-b border-border p-4"><h4 className="text-sm font-medium">Outstanding requirements</h4>{documents.data.requirements.map(item=><p key={item.requirement_key??item.name} className="text-xs text-muted-foreground">{item.name} · Missing</p>)}</div>}
                   <Table
                     headers={[
                       "Document",
@@ -432,14 +444,14 @@ function Profile({ company, user }: { company?: string; user?: string }) {
                   >
                     {documents.data?.rows.map((item, index) => (
                       <tr key={item.uuid ?? item.requirement_key ?? index}>
-                        <td className={cell}>{item.name}</td>
+                        <td className={cell}>{item.name}{item.requires_signature&&<p className="mt-1 text-xs text-muted-foreground">Signature required</p>}</td>
                         <td className={cell}>{item.category}</td>
                         <td className={cell}>{item.uploaded_at ?? "—"}</td>
                         <td className={cell}>
                           <Status value={item.status} />
                         </td>
                         <td className={cell}>
-                          {item.can_view && item.uuid && (
+                          {(item.can_download ?? item.can_view) && item.uuid && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -467,7 +479,7 @@ function Profile({ company, user }: { company?: string; user?: string }) {
           )}
         </div>
       </div></TabsContent>
-        {employeeModuleTabs.map(item=><TabsContent key={item.id} value={item.id} className="mt-0 outline-none"><EmployeeModuleSummary module={item.id} employeeName={name}/></TabsContent>)}
+        {employeeModuleTabs.map(item=><TabsContent key={item.id} value={item.id} className="mt-0 outline-none">{item.id === "ams" ? <ProfileAssignedAssets assets={data.assets}/> : <EmployeeModuleSummary module={item.id} employeeName={name}/>}</TabsContent>)}
       </Tabs>
       {editing && (
         <Correction

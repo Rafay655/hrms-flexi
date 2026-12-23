@@ -20,3 +20,23 @@ it('preserves a null or exact string in a reconciliation decision', async () => 
     expect(result.approval_history).toEqual(history);
   }
 });
+
+it('separates missing requirements from documents and retains vault metadata',async()=>{
+ const meta={current_page:1,last_page:1,per_page:15,total:1};
+ const requirement={uuid:null,requirement_key:'passport',name:'Passport',status:'missing',can_view:false};
+ const document={uuid:'doc',name:'Contract',status:'uploaded',can_download:true};
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:[document],requirements:[requirement],meta,summary:{documents:1},filters:{categories:['Employment'],statuses:['available']}}});
+ const signal=new AbortController().signal;
+ const result=await service.documents({page:1,per_page:15,search:'contract',status:'available'},signal);
+ expect(result.rows).toEqual([document]);expect(result.requirements).toEqual([requirement]);expect(result.summary).toEqual({documents:1});
+ expect(api.get).toHaveBeenCalledWith('/people-hub/ess/profile/documents',{params:{page:1,per_page:15,search:'contract',status:'available'},signal});
+});
+it('submits asset issues using the assignment identifier without employee selectors',async()=>{
+ vi.mocked(api.post).mockResolvedValue({data:{success:true,data:{uuid:'issue',status:'open'}}});
+ expect(await service.reportAssetIssue('assignment','Display is flickering')).toEqual({uuid:'issue',status:'open'});
+ expect(api.post).toHaveBeenCalledWith('/ams/my-assets/assignment/report-issue',{description:'Display is flickering'});
+});
+it('does not turn a JSON download error into a saved document',async()=>{
+ vi.mocked(api.get).mockResolvedValue({status:200,data:new Blob([JSON.stringify({success:false,message:'Unavailable'})],{type:'application/json'}),headers:{}});
+ await expect(service.download('doc')).rejects.toMatchObject({response:{data:{success:false,message:'Unavailable'}}});
+});

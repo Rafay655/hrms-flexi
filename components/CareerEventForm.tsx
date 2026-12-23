@@ -2,46 +2,21 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useModuleScope } from "@/hooks/use-module-visibility";
+import { sameAssignment, verifyAssignment, type AssignmentRecord } from "@/lib/career-assignment";
 import { parseApiError } from "@/lib/api-error";
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import {
-  GitBranch,
-  ArrowRightLeft,
-  TrendingUp,
-  Briefcase,
-  Users,
-  Target,
-  CheckCircle2,
-  Clock3,
-  ShieldCheck,
-  Loader2,
-  Building2,
-  MapPin,
-  UserRound,
-} from "lucide-react";
-
+import Link from "next/link";
+import { ArrowLeft, Building2, Briefcase, MapPin, UserRound, Users, Layers } from "lucide-react";
 import { api } from "@/lib/api";
 import SearchableSelect, { type Option } from "@/components/ui/searchable-select";
-
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { AppLoader } from "@/components/ui/app-loader";
+import { listingButton } from "@/components/shared/listing-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 /* -------------------------------------------------------------------------- */
 /*  Types & Helpers                                                            */
@@ -198,6 +173,7 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
   const [uncertain, setUncertain] = useState(false);
   const [savedId, setSavedId] = useState<string>();
   const [submitError, setSubmitError] = useState<string>();
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -286,27 +262,6 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
     };
   }, []);
 
-  // Change summary for the right panel
-  const changeSummary = useMemo(() => {
-    if (!selectedEmployee) return [];
-
-    const changes: string[] = [];
-
-    const currentDept = selectedEmployee.department?.name;
-    const reqDept = departments.find((d) => String(d.id) === form.requested_department_id)?.name;
-    if (reqDept && currentDept !== reqDept) {
-      changes.push(`Department: ${currentDept || "—"} → ${reqDept}`);
-    }
-
-    const currentDesig = selectedEmployee.designation?.name;
-    const reqDesig = designations.find((d) => String(d.id) === form.requested_designation_id)?.name;
-    if (reqDesig && currentDesig !== reqDesig) {
-      changes.push(`Designation: ${currentDesig || "—"} → ${reqDesig}`);
-    }
-
-    return changes;
-  }, [selectedEmployee, departments, designations, form]);
-
   // Handlers
   const handleEmployeeChange = (value: string) => {
     setForm((prev) => ({
@@ -324,7 +279,7 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  const resetForm = () => setForm(initialForm);
+  const resetForm = () => { setForm(initialForm); setFieldErrors({}); setSubmitError(undefined); };
 
   // Submit
   const handleSubmit = async (e: React.FormEvent) => {
@@ -341,21 +296,23 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
     if (savedId || uncertain || submitting.current || isSubmitting) return;
     if (employeeDetail.isPending || employeeDetail.isError) { setSubmitError("Load the current employee details before saving."); return; }
     setSubmitError(undefined);
+    setFieldErrors({});
     const targets: Record<string, number | string> = {};
     const mappings = [
-      ["new_department_id", form.requested_department_id],
-      ["new_designation_id", form.requested_designation_id],
-      ["new_branch_id", form.requested_branch_id],
-      ["new_grade_id", form.requested_grade_id],
+      ["new_department_id", form.requested_department_id, departments],
+      ["new_designation_id", form.requested_designation_id, designations],
+      ["new_branch_id", form.requested_branch_id, branches],
+      ["new_grade_id", form.requested_grade_id, grades],
     ] as const;
-    for (const [key, value] of mappings) {
+    for (const [key, value, options] of mappings) {
       if (!value) continue;
-      const id = Number(value);
-      if (!Number.isSafeInteger(id) || id <= 0) { setSubmitError("Select a valid numeric assignment ID."); return; }
+      const option = options.find(item => sameAssignment(value, item, []));
+      if (!option) { setSubmitError("Reload the assignment options and select a current value."); return; }
+      const id = option.id;
       const name = key.replace(/^new_/, "").replace(/_id$/, "");
-      if (String(current[name]?.id) !== String(id)) targets[key] = id;
+      if (!sameAssignment(id, current[name], options)) targets[key] = id;
     }
-    if (form.requested_manager_id && form.requested_manager_id !== selectedEmployee?.manager?.uuid) targets.new_reporting_manager_id = form.requested_manager_id;
+    if (form.requested_manager_id && !sameAssignment(form.requested_manager_id, selectedEmployee?.manager, employees)) targets.new_reporting_manager_id = form.requested_manager_id;
     const required = form.event_type === "promotion" || form.event_type === "demotion"
       ? Boolean(targets.new_designation_id || targets.new_grade_id)
       : Boolean(targets[{ transfer_dept: "new_department_id", transfer_branch: "new_branch_id",
@@ -369,7 +326,7 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
       const response = await api.post("/career-events", {
         employee_id: form.employee_id, event_type: form.event_type, effective_date: form.effective_date,
         reason: form.reason.trim(), salary_impact: false, ...targets,
-        ...Object.fromEntries(Object.entries(current).filter(([,value]) => Number.isSafeInteger(Number(value.id)) && Number(value.id)>0).map(([name,value]) => ["current_" + name + "_id",Number(value.id)])),
+        ...Object.fromEntries(Object.entries(current).map(([name,value]) => ["current_" + name + "_id",value.id])),
       });
       if (response.data.success === false) throw response.data;
       setUncertain(true);
@@ -379,10 +336,25 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
       const detail = await api.get("/career-events/" + encodeURIComponent(id));
       if (detail.data.success === false) throw detail.data;
       const assignment = detail.data.data?.new_assignment;
+      const lookups: Record<string, { records: readonly AssignmentRecord[]; path: string }> = {
+        department: { records: departments, path: "/flexi-meta/company/departments" },
+        designation: { records: designations, path: "/flexi-meta/company/designations" },
+        branch: { records: branches, path: "/flexi-meta/company/branches" },
+        grade: { records: grades, path: "/flexi-meta/company/grade-bands" },
+        reporting_manager: { records: employees, path: "/people-hub/onboarding" },
+      };
       for (const [key, target] of Object.entries(targets)) {
         const name = key.replace(/^new_/, "").replace(/_id$/, "");
-        const actual = name === "reporting_manager" ? assignment?.[name]?.uuid ?? assignment?.[name]?.id : assignment?.[name]?.id;
-        if (String(actual) !== String(target)) throw new Error("The saved " + name.replaceAll("_", " ") + " differs from your selection. Review this event in history before proceeding.");
+        const stored = assignment?.[name];
+        const lookup = lookups[name];
+        const matched = await verifyAssignment(target, stored, lookup.records, async identifier => {
+          const response = await api.get(lookup.path + "/" + encodeURIComponent(String(identifier)));
+          if (response.data.success === false) throw response.data;
+          const body = response.data.data ?? response.data;
+          if (!body || typeof body !== "object") throw new Error("The assignment lookup returned an invalid record.");
+          return body as AssignmentRecord;
+        });
+        if (!matched) throw new Error("The saved " + name.replaceAll("_", " ") + " could not be verified against your selection. Review the persisted event before proceeding.");
       }
       await client.invalidateQueries({ queryKey: ["career-events"] });
       toast.success("Career event saved and assignments verified.");
@@ -390,501 +362,176 @@ function ScopedCareerEventForm({ scope }: { scope: string }) {
     } catch (error) {
       const failure = parseApiError(error);
       if (failure.status == null) setUncertain(true);
-      setSubmitError(failure.message + (Object.keys(failure.fieldErrors).length ? "\n" + Object.values(failure.fieldErrors).flat().join("\n") : ""));
+      setSubmitError(failure.message);
+      setFieldErrors(failure.fieldErrors);
     } finally {
       submitting.current = false;
       setIsSubmitting(false);
     }
   };
 
+  const locked = isSubmitting || Boolean(savedId) || uncertain;
+  const targetFields = [
+    { key: "requested_department_id", apiKey: "new_department_id", label: "Department", options: departmentOptions, current: current.department?.name, icon: Building2 },
+    { key: "requested_designation_id", apiKey: "new_designation_id", label: "Designation", options: designationOptions, current: current.designation?.name, icon: Briefcase },
+    { key: "requested_branch_id", apiKey: "new_branch_id", label: "Branch", options: branchOptions, current: current.branch?.name, icon: MapPin },
+    { key: "requested_grade_id", apiKey: "new_grade_id", label: "Grade", options: gradeOptions, current: current.grade?.name, icon: Layers },
+    { key: "requested_manager_id", apiKey: "new_reporting_manager_id", label: "Reporting manager", options: employeeOptions.filter(option => option.value !== form.employee_id), current: selectedEmployee?.manager?.name, icon: Users },
+  ] as const;
+  const proposed = targetFields.filter(field => form[field.key]).map(field => ({
+    label: field.label,
+    value: field.options.find(option => option.value === form[field.key])?.label ?? "—",
+  }));
+  const eventLabel = EVENT_TYPES.find(event => event.value === form.event_type)?.label;
+
+  function errorsFor(key: string) {
+    return fieldErrors[key]?.length ? <p id={"error-" + key} className="text-xs text-destructive">{fieldErrors[key].join(" ")}</p> : null;
+  }
+
   return (
-    <div className="min-h-screen bg-white p-3">
-      <form onSubmit={handleSubmit}>
-        {submitError && <div role="alert" className="mb-4 whitespace-pre-line border border-destructive/30 p-3 text-sm text-destructive">{submitError}{savedId && <p className="mt-2">Saved event {savedId}. Review its persisted targets before creating another request.</p>}</div>}
-        {uncertain && <div className="mb-4 space-y-2 text-sm text-muted-foreground"><p>Check the saved event in history before attempting another creation.</p><a href="/people-hub/transfer-promotion" className="font-medium text-primary underline">Open career event history</a></div>}
-        <fieldset disabled={isSubmitting || Boolean(savedId) || uncertain}>
-        <div className="space-y-4">
-          {/* Hero Card */}
-          <Card className="overflow-hidden border border-gray-200 bg-gradient-to-r from-brand-900 via-[#3D355D] to-[#8379ad] shadow-sm">
-            <div className="p-6">
-              <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-                <div className="flex items-start gap-4">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-sm">
-                    <ArrowRightLeft className="h-6 w-6 text-white" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h1 className="text-2xl font-bold text-white">
-                        Transfer / Promotion
-                      </h1>
-                      <Badge className="border-white/20 bg-white/10 text-white hover:bg-white/10">
-                        PeopleHub
-                      </Badge>
-                    </div>
-                    <p className="mt-1 text-sm text-white/80">
-                      Select an employee and define the requested assignment.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="gap-2 border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-                    onClick={() => router.push("/people-hub/transfer-promotion")}
-                  >
-                    Cancel
-                  </Button>
-
-                  <Button
-                    type="submit"
-                    className="gap-2 bg-white text-brand-900 hover:bg-white/90 disabled:opacity-70"
-                    disabled={isSubmitting || isLoading}
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Submitting...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="mr-2 h-4 w-4" />
-                        Submit
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          {/* Main Content Grid */}
-          <div className="grid gap-4 xl:grid-cols-[1fr_350px]">
-            {/* Left Column */}
-            <div className="space-y-4">
-              {/* Employee Card */}
-              <Card className="border border-gray-200 shadow-sm">
-                <CardHeader className="border-b border-gray-200">
-                  <CardTitle className="text-xl font-bold text-brand-900">
-                    Employee Information
-                  </CardTitle>
-                  <CardDescription className="text-brand-700">
-                    Search and select an employee. Current details will be shown below.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="grid gap-4 p-6 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">Employee</label>
-                    <SearchableSelect
-                      options={employeeOptions}
-                      value={form.employee_id}
-                      onChange={handleEmployeeChange}
-                      placeholder="Select employee"
-                      searchPlaceholder="Search employee..."
-                      emptyText="No employee found."
-                      groupLabel="Employees"
-                      allowAll={false}
-                      icon={UserRound}
-                      widthClass="w-full"
-                      isLoading={isLoading}
-                    />
-                  </div>
-
-                  {/* Event Type Dropdown (new) */}
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Event Type <span className="text-red-500">*</span>
-                    </label>
-                    <Select
-                      value={form.event_type}
-                      onValueChange={(value) => updateForm("event_type", value)}
-                    >
-                      <SelectTrigger className="w-full border-gray-200 text-brand-800">
-                        <SelectValue placeholder="Select event type" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white">
-                        {EVENT_TYPES.map((type) => (
-                          <SelectItem key={type.value} value={type.value}>
-                            {type.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">Employee Code</label>
-                    <Input
-                      value={form.employee_code}
-                      readOnly
-                      placeholder="Auto‑filled"
-                      className="border-gray-200 bg-brand-100/50 text-brand-900"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">Employment Status</label>
-                    <Input
-                      value={formatStatus(form.employment_status)}
-                      readOnly
-                      placeholder="Auto‑filled"
-                      className="border-gray-200 bg-brand-100/50 text-brand-900"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">Reporting Manager</label>
-                    <Input
-                      value={form.manager}
-                      readOnly
-                      placeholder="Auto‑filled"
-                      className="border-gray-200 bg-brand-100/50 text-brand-900"
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Current & Requested Assignment cards side by side */}
-              <div className="grid gap-4 lg:grid-cols-2">
-                {employeeDetail.isPending && form.employee_id && <p className="text-sm text-muted-foreground">Loading current assignment…</p>}
-                {employeeDetail.isError && <div role="alert" className="text-sm text-destructive">{parseApiError(employeeDetail.error).message}<Button type="button" onClick={() => void employeeDetail.refetch()}>Retry employee details</Button></div>}
-                {/* Current Assignment */}
-                <Card className="border border-gray-200 shadow-sm">
-                  <CardHeader className="border-b border-gray-200">
-                    <CardTitle className="flex items-center gap-2 text-lg font-bold text-brand-900">
-                      <Briefcase className="h-4 w-4 text-brand-800" />
-                      Current Assignment
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4 p-6">
-                    <ReadOnlyField
-                      label="Department"
-                      value={current.department?.name ?? selectedEmployee?.department?.name}
-                      icon={Building2}
-                    />
-                    <ReadOnlyField
-                      label="Designation"
-                      value={current.designation?.name ?? selectedEmployee?.designation?.name}
-                      icon={Briefcase}
-                    />
-                    <ReadOnlyField
-                      label="Branch"
-                      value={current.branch?.name}
-                      icon={MapPin}
-                    />
-                  </CardContent>
-                </Card>
-
-                {/* Requested Assignment */}
-                <Card className="border border-gray-200 shadow-sm">
-                  <CardHeader className="border-b border-gray-200">
-                    <CardTitle className="flex items-center gap-2 text-lg font-bold text-brand-900">
-                      <Target className="h-4 w-4 text-brand-800" />
-                      Requested Assignment
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4 p-6">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-brand-800">
-                        Requested Department
-                      </label>
-                      <SearchableSelect
-                        options={departmentOptions}
-                        value={form.requested_department_id}
-                        onChange={(v) => updateForm("requested_department_id", v)}
-                        placeholder="Select department"
-                        searchPlaceholder="Search department..."
-                        emptyText="No department found."
-                        groupLabel="Departments"
-                        allowAll={false}
-                        icon={Building2}
-                        widthClass="w-full"
-                        isLoading={isLoading}
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-brand-800">
-                        Requested Designation
-                      </label>
-                      <SearchableSelect
-                        options={designationOptions}
-                        value={form.requested_designation_id}
-                        onChange={(v) => updateForm("requested_designation_id", v)}
-                        placeholder="Select designation"
-                        searchPlaceholder="Search designation..."
-                        emptyText="No designation found."
-                        groupLabel="Designations"
-                        allowAll={false}
-                        icon={Briefcase}
-                        widthClass="w-full"
-                        isLoading={isLoading}
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-brand-800">
-                        Requested Branch
-                      </label>
-                      <SearchableSelect
-                        options={branchOptions}
-                        value={form.requested_branch_id}
-                        onChange={(v) => updateForm("requested_branch_id", v)}
-                        placeholder="Select branch"
-                        searchPlaceholder="Search branch..."
-                        emptyText="No branch found."
-                        groupLabel="Branches"
-                        allowAll={false}
-                        icon={MapPin}
-                        widthClass="w-full"
-                        isLoading={isLoading}
-                      />
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <Card><CardHeader><CardTitle>Additional assignment</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2"><label>New grade</label><SearchableSelect widthClass="w-full" options={gradeOptions} value={form.requested_grade_id} onChange={value => updateForm("requested_grade_id", value)} allLabel="Unchanged" /></div>
-                <div className="space-y-2"><label>New reporting manager</label><SearchableSelect widthClass="w-full" options={employeeOptions.filter(option => option.value !== form.employee_id)} value={form.requested_manager_id} onChange={value => updateForm("requested_manager_id", value)} allLabel="Unchanged" /></div>
-              </CardContent></Card>
-
-              {/* Reason & Date Card */}
-              <Card className="border border-gray-200 shadow-sm">
-                <CardHeader className="border-b border-gray-200">
-                  <CardTitle className="text-lg font-bold text-brand-900">
-                    Details
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4 p-6">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium text-brand-800">
-                        Effective Date
-                      </label>
-                      <Input
-                        type="date"
-                        value={form.effective_date}
-                        onChange={(e) => updateForm("effective_date", e.target.value)}
-                        className="border-gray-200 text-brand-900"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Reason / Justification
-                    </label>
-                    <textarea
-                      value={form.reason}
-                      onChange={(e) => updateForm("reason", e.target.value)}
-                      rows={4}
-                      placeholder="Write the business reason for this transfer / promotion..."
-                      className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-brand-900 outline-none transition-colors placeholder:text-brand-500 focus:border-brand-800"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium text-brand-800">
-                      Remarks (optional)
-                    </label>
-                    <textarea
-                      value={form.remarks}
-                      onChange={(e) => updateForm("remarks", e.target.value)}
-                      rows={3}
-                      placeholder="Any additional notes..."
-                      className="w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-brand-900 outline-none transition-colors placeholder:text-brand-500 focus:border-brand-800"
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Right Column – Summary & Actions */}
-            <div className="space-y-4">
-              {/* Live Summary */}
-              <Card className="border border-gray-200 shadow-sm">
-                <CardHeader className="border-b border-gray-200">
-                  <CardTitle className="text-lg font-bold text-brand-900">
-                    Live Summary
-                  </CardTitle>
-                  <CardDescription className="text-brand-700">
-                    Preview of the request being created.
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-y-4 p-6">
-                  <div className="flex flex-wrap gap-2">
-                    <Badge className="bg-brand-800 text-white border-transparent hover:bg-brand-800">
-                      {EVENT_TYPES.find(e => e.value === form.event_type)?.label || "Event"}
-                    </Badge>
-                    <Badge className="border-gray-200 bg-brand-100 text-brand-800 hover:bg-brand-100">
-                      Pending Approval
-                    </Badge>
-                  </div>
-
-                  <div className="space-y-2 rounded-xl bg-brand-100/50 p-4">
-                    <div className="text-xs text-brand-700">Employee</div>
-                    <div className="font-semibold text-brand-900">
-                      {form.employee_name || "No employee selected"}
-                    </div>
-                    {form.employee_code && (
-                      <div className="text-[11px] text-brand-700">
-                        {form.employee_code}
-                      </div>
-                    )}
-                    {form.employment_status && (
-                      <div className="text-[11px] text-brand-700">
-                        Status: {formatStatus(form.employment_status)}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="text-sm font-medium text-brand-900">
-                      Change Summary
-                    </div>
-                    {changeSummary.length > 0 ? (
-                      <div className="space-y-2">
-                        {changeSummary.map((item) => (
-                          <div
-                            key={item}
-                            className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-brand-800"
-                          >
-                            {item}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-dashed border-gray-200 px-3 py-4 text-sm text-brand-700">
-                        No change detected yet.
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Approval Chain Preview (static) */}
-              <Card className="border border-gray-200 shadow-sm">
-                <CardHeader className="border-b border-gray-200">
-                  <CardTitle className="text-lg font-bold text-brand-900">
-                    Approval Chain Preview
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3 p-6">
-                  {[
-                    { label: "Reporting Manager", icon: Users },
-                    { label: "HR Manager", icon: ShieldCheck },
-                    { label: "GM / Director", icon: CheckCircle2 },
-                  ].map(({ label, icon: Icon }, index) => (
-                    <div
-                      key={label}
-                      className="flex items-center justify-between rounded-xl border border-gray-200 p-3"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-brand-100 p-2">
-                          <Icon className="h-4 w-4 text-brand-800" />
-                        </div>
-                        <div>
-                          <div className="text-sm font-medium text-brand-900">
-                            {label}
-                          </div>
-                          <div className="text-[11px] text-brand-700">
-                            Step {index + 1}
-                          </div>
-                        </div>
-                      </div>
-                      <Badge className="border-gray-200 bg-brand-100 text-brand-800 hover:bg-brand-100">
-                        Pending
-                      </Badge>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              {/* Action Card */}
-              <Card className="overflow-hidden border border-gray-200 shadow-sm">
-                <div className="bg-gradient-to-br from-brand-800 via-[#4D446E] to-brand-900 p-5 text-white">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
-                      {form.event_type === "promotion" ? (
-                        <TrendingUp className="h-5 w-5 text-white" />
-                      ) : form.event_type === "redesignation" ? (
-                        <GitBranch className="h-5 w-5 text-white" />
-                      ) : (
-                        <ArrowRightLeft className="h-5 w-5 text-white" />
-                      )}
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-semibold">Ready to Submit?</h3>
-                      <p className="mt-1 text-sm text-white/80">
-                        Review the change summary and submit the request for approval.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 space-y-2">
-                    <Button
-                      type="submit"
-                      className="w-full bg-white text-brand-900 hover:bg-white/90 disabled:opacity-70"
-                      disabled={isSubmitting || isLoading}
-                    >
-                      {isSubmitting ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Submitting...
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="mr-2 h-4 w-4" />
-                          Submit Event
-                        </>
-                      )}
-                    </Button>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full border-white/20 bg-white/10 text-white hover:bg-white/20 disabled:opacity-70"
-                      onClick={resetForm}
-                      disabled={isSubmitting}
-                    >
-                      <Clock3 className="mr-2 h-4 w-4" />
-                      Reset Form
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            </div>
-          </div>
+    <div className="min-w-0 space-y-4 py-2 font-sidebar [&_button:not([role=switch])]:rounded-none">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-brand-900">New career event</h1>
+          <p className="text-sm text-muted-foreground">Select an employee and record their proposed assignment change.</p>
         </div>
-      </fieldset>
+        <Button asChild variant="outline" className={listingButton}>
+          <Link href="/people-hub/transfer-promotion"><ArrowLeft className="size-3.5" />Career events</Link>
+        </Button>
+      </header>
+
+      {submitError && <div role="alert" className="whitespace-pre-line border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+        {submitError}
+        {savedId && <p className="mt-2">Saved event {savedId}. Review its assignments in history.</p>}
+      </div>}
+      {Object.entries(fieldErrors).filter(([key]) => !["employee_id","event_type","effective_date","reason",...targetFields.map(field => field.apiKey)].includes(key)).map(([key,messages]) => (
+        <p key={key} role="alert" className="text-sm text-destructive">{key.replaceAll("_"," ")} · {messages.join(" ")}</p>
+      ))}
+      {uncertain && <div className="space-y-2 border border-border p-3 text-sm text-muted-foreground">
+        <p>Check the saved event in history before attempting another creation.</p>
+        <Link href="/people-hub/transfer-promotion" className="font-medium text-primary underline">Open career event history</Link>
+      </div>}
+
+      <form onSubmit={handleSubmit} className="min-w-0">
+        <fieldset disabled={locked} className="min-w-0">
+          {isLoading ? <div className="border border-border bg-background p-8"><AppLoader label="Loading career event options…" /></div> :
+            <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+              <div className="min-w-0 space-y-4">
+                <FormSection title="Employee & event">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="career-employee">Employee <Required /></Label>
+                      <SearchableSelect id="career-employee" icon={UserRound} widthClass="w-full" allowAll={false}
+                        value={form.employee_id} onChange={handleEmployeeChange} options={employeeOptions} placeholder="Select employee"
+                        aria-invalid={Boolean(fieldErrors.employee_id)} aria-describedby={fieldErrors.employee_id ? "error-employee_id" : undefined} />
+                      {errorsFor("employee_id")}
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="career-type">Event type <Required /></Label>
+                      <SearchableSelect id="career-type" widthClass="w-full" allowAll={false} icon={Briefcase}
+                        value={form.event_type} onChange={value => updateForm("event_type", value)} options={[...EVENT_TYPES]}
+                        placeholder="Select event type" aria-invalid={Boolean(fieldErrors.event_type)} />
+                      {errorsFor("event_type")}
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="career-effective-date">Effective date <Required /></Label>
+                      <Input id="career-effective-date" type="date" required value={form.effective_date}
+                        className="h-9 rounded-none sm:max-w-xs" aria-invalid={Boolean(fieldErrors.effective_date)}
+                        onChange={event => updateForm("effective_date", event.target.value)} />
+                      {errorsFor("effective_date")}
+                    </div>
+                  </div>
+                  {selectedEmployee && <dl className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
+                    {[
+                      ["Employee code", form.employee_code],
+                      ["Employment", formatStatus(form.employment_status)],
+                      ["Reporting manager", form.manager],
+                    ].map(([label,value]) => <div key={label} className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">{label}</dt>
+                      <dd className="mt-1 break-words text-sm font-medium">{value || "—"}</dd>
+                    </div>)}
+                  </dl>}
+                </FormSection>
+
+                <FormSection title="Assignment changes">
+                  {!form.employee_id ? <p className="text-sm text-muted-foreground">Select an employee to review their current assignment.</p>
+                    : employeeDetail.isPending ? <AppLoader variant="inline" label="Loading current assignment…" />
+                    : employeeDetail.isError ? <div role="alert" className="space-y-2 text-sm">
+                      <p className="text-destructive">{parseApiError(employeeDetail.error).message}</p>
+                      <Button type="button" variant="outline" className={listingButton} onClick={() => void employeeDetail.refetch()}>Retry employee details</Button>
+                    </div> : <div className="space-y-0">
+                      <div className="hidden grid-cols-2 gap-4 border-b border-border pb-2 text-xs font-medium text-muted-foreground sm:grid">
+                        <span>Current assignment</span><span>Proposed assignment</span>
+                      </div>
+                      {targetFields.map(field => <div key={field.key} className="grid gap-3 border-b border-border py-4 last:border-b-0 last:pb-0 sm:grid-cols-2 sm:gap-4">
+                        <div className="min-w-0">
+                          <p className="text-xs text-muted-foreground">{field.label}</p>
+                          <p className="mt-1 break-words text-sm font-medium">{field.current || "—"}</p>
+                        </div>
+                        <div className="min-w-0 space-y-1.5">
+                          <Label htmlFor={"career-" + field.key} className="sr-only">New {field.label.toLowerCase()}</Label>
+                          <SearchableSelect id={"career-" + field.key} icon={field.icon} widthClass="w-full" allLabel="Unchanged"
+                            value={form[field.key]} onChange={value => updateForm(field.key, value)} options={[...field.options]}
+                            aria-invalid={Boolean(fieldErrors[field.apiKey])}
+                            aria-describedby={fieldErrors[field.apiKey] ? "error-" + field.apiKey : undefined} />
+                          {errorsFor(field.apiKey)}
+                        </div>
+                      </div>)}
+                    </div>}
+                </FormSection>
+
+                <FormSection title="Reason">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="career-reason">Reason / justification <Required /></Label>
+                    <Textarea id="career-reason" required rows={3} value={form.reason}
+                      onChange={event => updateForm("reason", event.target.value)}
+                      placeholder="Explain the proposed change…" className="rounded-none"
+                      aria-invalid={Boolean(fieldErrors.reason)} />
+                    {errorsFor("reason")}
+                  </div>
+                </FormSection>
+              </div>
+
+              <aside className="min-w-0 xl:sticky xl:top-20">
+                <FormSection title="Request summary">
+                  <dl className="space-y-3">
+                    {[
+                      ["Employee", form.employee_name || "—"],
+                      ["Event", eventLabel || "—"],
+                      ["Effective date", form.effective_date || "—"],
+                    ].map(([label,value]) => <div key={label} className="min-w-0 border-b border-border pb-3">
+                      <dt className="text-xs text-muted-foreground">{label}</dt>
+                      <dd className="mt-1 break-words text-sm font-medium text-primary">{value}</dd>
+                    </div>)}
+                    {proposed.map(field => <div key={field.label} className="border-l-2 border-brand-500 bg-brand-500/10 px-3 py-2">
+                      <dt className="text-xs text-muted-foreground">New {field.label.toLowerCase()}</dt>
+                      <dd className="mt-1 break-words text-sm font-medium">{field.value}</dd>
+                    </div>)}
+                  </dl>
+                  {!proposed.length && <p className="mt-3 text-xs text-muted-foreground">Your selected changes will appear here.</p>}
+                </FormSection>
+              </aside>
+            </div>}
+          <footer className="mt-4 flex flex-wrap items-center justify-end gap-2 border border-border bg-background px-4 py-3">
+            <Button type="button" variant="outline" className={listingButton} onClick={resetForm}>Reset</Button>
+            <Button type="submit" className={listingButton}
+              disabled={isLoading || !form.employee_id || employeeDetail.isPending || employeeDetail.isError || locked}>
+              {isSubmitting ? "Saving…" : "Submit career event"}
+            </Button>
+          </footer>
+        </fieldset>
       </form>
     </div>
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Read‑only Field Helper                                                     */
-/* -------------------------------------------------------------------------- */
-type ReadOnlyFieldProps = {
-  label: string;
-  value?: string | null;
-  icon: React.ComponentType<{ className?: string }>;
-};
+function Required() {
+  return <span aria-hidden="true" className="text-destructive">*</span>;
+}
 
-function ReadOnlyField({ label, value, icon: Icon }: ReadOnlyFieldProps) {
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-brand-700">
-        <Icon className="h-4 w-4" />
-        {label}
-      </div>
-      <div className="rounded-md border border-gray-200 bg-brand-100/50 px-3 py-2 text-sm font-medium text-brand-900">
-        {value || "—"}
-      </div>
-    </div>
-  );
+function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="min-w-0 border border-border bg-background">
+    <h2 className="border-b border-border bg-muted/25 px-4 py-3 text-sm font-semibold text-primary">{title}</h2>
+    <div className="p-4">{children}</div>
+  </section>;
 }
