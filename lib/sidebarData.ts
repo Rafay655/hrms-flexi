@@ -1847,26 +1847,36 @@ export const modules: ModuleItem[] = [
     name: "Insight360",
     icon: "Telescope",
     Menu: [
+      // Reporting: what business users work with. Visibility follows the same permission each page's API route requires;
+      // the backend still enforces every request, so hiding an entry never replaces an authorization check.
       {
         id: 100100,
-        icon: "Zap",
-        title: "Flexilnsights",
+        icon: "BarChart3",
+        title: "Reporting",
         subMenu: [
-          {
-            id: 100101,
-            icon: "Zap",
-            title: "Employee Metrics",
-          },
-          {
-            id: 100102,
-            icon: "Zap",
-            title: "Performance Dashboard",
-          },
-          {
-            id: 100103,
-            icon: "Zap",
-            title: "Payroll & Leave Reports",
-          },
+          { id: 100101, icon: "LayoutGrid", title: "Overview", pathname: "/insight360/overview", permissions: ["insight360.view"] },
+          { id: 100102, icon: "LayoutDashboard", title: "Dashboard", pathname: "/insight360/dashboard", permissions: ["insight360.dashboard.view"] },
+          { id: 100103, icon: "FileText", title: "Report Centre", pathname: "/insight360/catalogue", permissions: ["insight360.view"] },
+          { id: 100104, icon: "SlidersHorizontal", title: "Report Builder", pathname: "/insight360/definitions/new", permissions: ["insight360.report.create"] },
+          { id: 100105, icon: "ListChecks", title: "Saved Reports", pathname: "/insight360/saved", permissions: ["insight360.view"] },
+          { id: 100106, icon: "CalendarClock", title: "Scheduled Reports", pathname: "/insight360/schedules", permissions: ["insight360.schedule"] },
+          { id: 100107, icon: "History", title: "Export History", pathname: "/insight360/exports", permissions: ["insight360.export"] },
+          // Insights are company-wide (trends, benchmarks, predictive scores). Managers and employees hold dashboard.view for their own
+          // team/personal dashboard only, so it is not enough here; the API also refuses a non-company-wide scope.
+          { id: 100108, icon: "Telescope", title: "Insights", pathname: "/insight360/intelligence", permissions: ["insight360.predictive.view", "insight360.benchmark.manage", "insight360.snapshot.manage"] },
+          { id: 100109, icon: "UsersRound", title: "Workforce Planning", pathname: "/insight360/planning", permissions: ["insight360.predictive.view"] },
+        ],
+      },
+      // Administration: engineering and governance screens, shown only to people who hold the matching right.
+      {
+        id: 100200,
+        icon: "ShieldCheck",
+        title: "Administration",
+        permissions: ["insight360.audit.view", "insight360.release.view", "insight360.catalogue.manage", "insight360.catalogue.signoff", "insight360.report.manage"],
+        subMenu: [
+          { id: 100201, icon: "ScrollText", title: "Access Log", pathname: "/insight360/audit", permissions: ["insight360.audit.view"] },
+          { id: 100202, icon: "Database", title: "Data Sources", pathname: "/insight360/sources", permissions: ["insight360.report.manage", "insight360.catalogue.manage", "insight360.release.view"] },
+          { id: 100203, icon: "ClipboardCheck", title: "Report Governance", pathname: "/insight360/release", permissions: ["insight360.release.view", "insight360.catalogue.manage", "insight360.catalogue.signoff"] },
         ],
       },
     ],

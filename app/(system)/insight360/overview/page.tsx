@@ -1,14 +1,16 @@
 "use client";
 
+import { ReportLoadError } from "../_components/ReportLoadError";
+
 import Link from "next/link";
-import { useMemo, useState, type ComponentType } from "react";
+import { useMemo, useRef, useState, type ComponentType } from "react";
+import { useExportHistory } from "../useExportHistory";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   Banknote,
   BookOpen,
   Bookmark,
-  Building2,
   CalendarClock,
   CalendarDays,
   CalendarOff,
@@ -20,6 +22,7 @@ import {
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
+  LifeBuoy,
   LoaderCircle,
   Search,
   ShieldCheck,
@@ -34,7 +37,6 @@ import { useAppSelector } from "@/store/hooks";
 import type { Insight360Export, Insight360ReportDefinition } from "@/types/insight360";
 import {
   categoryDisplayName,
-  ErrorPanel,
   LoadingPanel,
   reportDescription,
   reportDisplayName,
@@ -62,6 +64,8 @@ const TOPIC_GROUPS = [
   { key: "leave", label: "Leave", matcher: /leave|holiday|comp off/ },
   { key: "payroll", label: "Payroll", matcher: /payroll|salary|compensation|earning|deduction|cost to company|\bctc\b/ },
   { key: "compliance", label: "Compliance", matcher: /compliance|statutory|tax|contribution|registration/ },
+  // Assets (AMS) and helpdesk (FlexiDesk) reports have their own topic; before this they fell into "Workforce" by default.
+  { key: "assets-helpdesk", label: "Assets and Helpdesk", matcher: /asset|helpdesk|ticket|flexidesk|ams/ },
   { key: "employee-services", label: "Employee Services", matcher: /expense|loan|tour|document|employee service|benefit/ },
   { key: "approvals-workflow", label: "Approvals and Workflow", matcher: /approval|workflow|pending action|turnaround/ },
   { key: "system-audit", label: "System and Audit", matcher: /system|audit|security|activity log|access/ },
@@ -76,6 +80,12 @@ const PROVIDER_LABELS: Record<string, string> = {
   pay_edge: "PayEdge",
   catalogue_wave: "Insight360",
 };
+
+function sourceLabels(report: Insight360ReportDefinition): string[] {
+  return report.source_modules?.length
+    ? report.source_modules.map(module => module.label)
+    : [providerLabel(report.primary_provider)];
+}
 
 function providerLabel(provider: string): string {
   return PROVIDER_LABELS[provider] ?? provider.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -123,6 +133,13 @@ function topicPresentation(category: string): {
     icon: Workflow,
     iconClass: "text-brand-700",
     iconBackground: "bg-brand-100",
+  };
+  if (/asset|helpdesk|ticket/.test(normalized)) return {
+    title: "Assets and Helpdesk",
+    description: "Company asset assignment and inventory, and helpdesk ticket SLA compliance.",
+    icon: LifeBuoy,
+    iconClass: "text-amber-700",
+    iconBackground: "bg-amber-50",
   };
   if (/expense|loan|employee service|tour|document/.test(normalized)) return {
     title: "Employee Services",
@@ -175,9 +192,9 @@ function ReportResultRow({ report }: { report: Insight360ReportDefinition }) {
       </td>
       <td className="px-2 py-2.5 text-gray-600">{categoryDisplayName(report.category)}</td>
       <td className="px-2 py-2.5 leading-4 text-gray-600"><span className="line-clamp-2">{reportDescription(report.name, report.description)}</span></td>
-      <td className="px-2 py-2.5"><span className="inline-flex rounded-md border border-gray-200 bg-brand-100 px-1.5 py-0.5 font-semibold text-brand-700">{providerLabel(report.primary_provider)}</span></td>
+      <td className="px-2 py-2.5"><span className="inline-flex rounded-md border border-gray-200 bg-brand-100 px-1.5 py-0.5 font-semibold text-brand-700">{sourceLabels(report).join(", ")}</span></td>
       <td className="px-2 py-2.5 text-right">
-        <Link href={`/insight360/definitions/${report.uuid}`} className="transition-colors inline-flex min-h-9 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">Open report <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></Link>
+        <Link href={`/insight360/definitions/${report.uuid}`} aria-label={`Open report ${reportDisplayName(report.name)}`} className="transition-colors inline-flex min-h-9 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">Open report <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></Link>
       </td>
     </tr>
   );
@@ -185,24 +202,30 @@ function ReportResultRow({ report }: { report: Insight360ReportDefinition }) {
 
 export default function Insight360OverviewPage() {
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const company = useAppSelector((state) => state.auth.company);
+  const canViewAccessLog = useAppSelector((state) => state.auth.permissions).includes("insight360.audit.view");
+  const canViewPlanning = useAppSelector((state) => state.auth.permissions).includes("insight360.predictive.view");
   const definitions = useQuery({
     queryKey: ["insight360", "definitions", "overview"],
     queryFn: () => insight360Service.definitions({ per_page: 200, status: "active" }),
   });
   const saved = useQuery({ queryKey: ["insight360", "saved-views"], queryFn: insight360Service.savedViews });
   const schedules = useQuery({ queryKey: ["insight360", "schedules", "overview"], queryFn: insight360Service.schedules });
-  const exportsQuery = useQuery({
-    queryKey: ["insight360", "exports", "overview"],
-    queryFn: () => insight360Service.exports({ per_page: 6 }),
-  });
+  const { items: exportItems } = useExportHistory(6);
 
   const reports = useMemo(() => definitions.data?.items ?? [], [definitions.data?.items]);
   const categories = useMemo(() => {
     const grouped = new Map(TOPIC_GROUPS.map((topic) => [topic.key, [] as Insight360ReportDefinition[]]));
     reports.forEach((report) => {
-      const searchable = `${report.name} ${report.category} ${report.primary_provider}`.toLowerCase();
-      const topic = TOPIC_GROUPS.find((candidate) => candidate.matcher.test(searchable)) ?? TOPIC_GROUPS[0];
+      // The report's own category is the best signal. Only when it fits several topics (for example "Attendance & Leave")
+      // or none does the name decide; matching everything against the broad "Workforce" words first filed most reports there.
+      const category = report.category.toLowerCase().replaceAll("_", " ");
+      const byName = `${report.name} ${report.primary_provider}`.toLowerCase().replaceAll("_", " ");
+      const fromCategory = TOPIC_GROUPS.filter((candidate) => candidate.matcher.test(category));
+      const topic = (fromCategory.length > 1 ? fromCategory.find((candidate) => candidate.matcher.test(byName)) ?? fromCategory[0] : fromCategory[0])
+        ?? TOPIC_GROUPS.find((candidate) => candidate.matcher.test(byName))
+        ?? TOPIC_GROUPS[0];
       grouped.get(topic.key)?.push(report);
     });
     return TOPIC_GROUPS.map((topic) => ({ ...topic, reports: grouped.get(topic.key) ?? [] }));
@@ -210,16 +233,16 @@ export default function Insight360OverviewPage() {
   const filteredReports = useMemo(() => {
     const term = query.trim().toLowerCase();
     if (!term) return reports.slice(0, 4);
-    return reports.filter((report) => [report.name, report.category, report.description ?? "", report.primary_provider]
+    return reports.filter((report) => [report.name, report.category, report.description ?? "", report.primary_provider, ...sourceLabels(report)]
       .some((value) => value.toLowerCase().includes(term))).slice(0, 4);
   }, [query, reports]);
 
   if (definitions.isLoading) return <div className="min-h-full bg-white p-6"><LoadingPanel label="Preparing your reporting overview" /></div>;
-  if (definitions.error) return <div className="min-h-full bg-white p-6"><ErrorPanel message="Your reports could not be loaded. Check your connection and try again." /></div>;
+  if (definitions.error || !definitions.data) return <ReportLoadError error={definitions.error} retry={() => void definitions.refetch()} />;
 
   const savedItems = saved.data?.items ?? [];
   const scheduleItems = schedules.data?.items ?? [];
-  const exportItems = exportsQuery.data?.items ?? [];
+
   const activeSchedules = scheduleItems.filter((item) => item.is_active);
   const nextSchedule = activeSchedules
     .filter((item) => item.next_run_at)
@@ -252,9 +275,14 @@ export default function Insight360OverviewPage() {
             </div>
             <div className="relative mt-3 ml-0 sm:ml-15">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gray-500" />
+              <span role="status" className="sr-only">
+                {query.trim() && (filteredReports.length
+                  ? `Showing ${filteredReports.length} matching ${filteredReports.length === 1 ? "report" : "reports"}.`
+                  : "No matching reports. Try a broader phrase.")}
+              </span>
               <label htmlFor="overview-report-search" className="sr-only">Search reports</label>
-              <input id="overview-report-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search reports…" autoComplete="off" className="h-11 w-full rounded-lg border border-brand-700 bg-white pl-10 pr-24 text-sm text-brand-900 outline-none focus:ring-2 focus:ring-brand-700/25" />
-              {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-0 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"><X aria-hidden="true" className="h-4 w-4" /></button>}
+              <input ref={searchInput} id="overview-report-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search reports…" autoComplete="off" className="h-11 w-full rounded-lg border border-brand-700 bg-white pl-10 pr-24 text-sm text-brand-900 outline-none focus:ring-2 focus:ring-brand-700/25" />
+              {query && <button type="button" onClick={() => { setQuery(""); searchInput.current?.focus(); }} aria-label="Clear search" className="absolute right-2 top-0 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-gray-500 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"><X aria-hidden="true" className="h-4 w-4" /></button>}
             </div>
             <div className="mt-3 grid gap-3 sm:grid-cols-[124px_minmax(0,1fr)]">
               <div>
@@ -264,9 +292,9 @@ export default function Insight360OverviewPage() {
                 </div>
               </div>
               <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                <div className="overflow-x-auto">
+                <div role="region" aria-label="Report search results" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-700">
                   <table className="w-full min-w-[440px] table-fixed text-left text-xs">
-                    <thead className="bg-brand-100 text-gray-500"><tr><th className="w-[24%] px-2 py-2 font-semibold">Report</th><th className="w-[15%] px-2 py-2 font-semibold">Category</th><th className="w-[29%] px-2 py-2 font-semibold">Description</th><th className="w-[15%] px-2 py-2 font-semibold">Source module</th><th className="w-[17%] px-2 py-2 text-right font-semibold">Action</th></tr></thead>
+                    <thead className="bg-brand-100 text-gray-700"><tr><th className="w-[24%] px-2 py-2 font-semibold">Report</th><th className="w-[15%] px-2 py-2 font-semibold">Category</th><th className="w-[29%] px-2 py-2 font-semibold">Description</th><th className="w-[15%] px-2 py-2 font-semibold">Source module</th><th className="w-[17%] px-2 py-2 text-right font-semibold">Action</th></tr></thead>
                     <tbody>{filteredReports.map((report) => <ReportResultRow key={report.uuid} report={report} />)}</tbody>
                   </table>
                 </div>
@@ -287,6 +315,8 @@ export default function Insight360OverviewPage() {
                 { href: "/insight360/catalogue", title: "Find a Report", text: "Browse or search all available report definitions.", action: "Browse reports", icon: FileBarChart2, className: "border-gray-200 bg-brand-100 text-brand-700" },
                 { href: "/insight360/dashboard", title: "View Dashboards", text: "Open operational analytics and live workforce indicators.", action: "Open Dashboard", icon: LayoutDashboard, className: "border-amber-200 bg-amber-50 text-amber-700" },
                 { href: "/insight360/saved", title: "Open My Reports", text: "Continue with reports you previously saved or configured.", action: "View saved reports", icon: Bookmark, className: "border-rose-200 bg-rose-50 text-rose-700" },
+                ...(canViewPlanning ? [{ href: "/insight360/planning", title: "Workforce Planning", text: "Headcount, expected departures and a 90-day outlook in one view.", action: "Open planning", icon: Users, className: "border-sky-200 bg-sky-50 text-sky-700" }] : []),
+                ...(canViewAccessLog ? [{ href: "/insight360/audit", title: "Report Access Log", text: "See who ran, exported, shared or scheduled reports, and when.", action: "Open access log", icon: ShieldCheck, className: "border-emerald-200 bg-emerald-50 text-emerald-700" }] : []),
               ].map(({ href, title, text, action, icon: Icon, className }) => (
                 <article key={href} className={`flex min-h-52 flex-col rounded-xl border p-3 ${className}`}>
                   <Icon aria-hidden="true" className="h-6 w-6" />
@@ -308,7 +338,7 @@ export default function Insight360OverviewPage() {
             {categories.map((category) => {
               const presentation = topicPresentation(category.label);
               const Icon = presentation.icon;
-              const providers = Array.from(new Set(category.reports.map((report) => report.primary_provider))).slice(0, 3);
+              const providers = Array.from(new Set(category.reports.flatMap(sourceLabels))).slice(0, 3);
               const restricted = category.reports.some((report) => report.sensitivity === "salary");
               return (
                 <article key={category.key} className="flex min-h-36 flex-col rounded-xl border border-gray-200 bg-white p-3 shadow-[0_1px_2px_rgba(30,26,58,0.04)]">
@@ -321,7 +351,7 @@ export default function Insight360OverviewPage() {
                     </div>
                   </div>
                   <div className="mt-auto flex items-end justify-between gap-2 pt-3">
-                    <div className="flex flex-wrap gap-1">{providers.map((provider) => <span key={provider} className="rounded border border-gray-200 bg-brand-100 px-1.5 py-0.5 text-xs font-semibold text-brand-700">{providerLabel(provider)}</span>)}</div>
+                    <div className="flex flex-wrap gap-1">{providers.map((provider) => <span key={provider} className="rounded border border-gray-200 bg-brand-100 px-1.5 py-0.5 text-xs font-semibold text-brand-700">{provider}</span>)}</div>
                     <Link href={`/insight360/catalogue?search=${encodeURIComponent(category.label)}`} aria-label={`Open ${presentation.title} reports`} className="transition-colors inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">Open <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
                   </div>
                 </article>
@@ -336,9 +366,9 @@ export default function Insight360OverviewPage() {
             <Link href="/insight360/saved" className="transition-colors inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">View all My Reports <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></Link>
           </div>
           <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-            <div className="overflow-x-auto">
+            <div role="region" aria-label="Saved reports" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-700">
               <table className="w-full min-w-[760px] text-left text-xs">
-                <thead className="bg-brand-100 text-gray-500"><tr><th className="px-3 py-2 font-semibold">Report name</th><th className="px-3 py-2 font-semibold">Category</th><th className="px-3 py-2 font-semibold">Company or scope</th><th className="px-3 py-2 font-semibold">Saved on</th><th className="px-3 py-2 font-semibold">Saved state</th><th className="px-3 py-2 text-center font-semibold">Primary action</th></tr></thead>
+                <thead className="bg-brand-100 text-gray-700"><tr><th className="px-3 py-2 font-semibold">Report name</th><th className="px-3 py-2 font-semibold">Category</th><th className="px-3 py-2 font-semibold">Company or scope</th><th className="px-3 py-2 font-semibold">Saved on</th><th className="px-3 py-2 font-semibold">Saved state</th><th className="px-3 py-2 text-center font-semibold">Primary action</th></tr></thead>
                 <tbody>
                   {savedItems.slice(0, 3).map((view) => (
                     <tr key={view.uuid} className="border-t border-gray-200">
@@ -347,7 +377,7 @@ export default function Insight360OverviewPage() {
                       <td className="px-3 py-2 text-gray-600">{company?.name || "Permitted company"}</td>
                       <td className="px-3 py-2 text-gray-600">{formatDate(view.created_at)}</td>
                       <td className="px-3 py-2"><span className="inline-flex items-center gap-1 font-semibold text-emerald-700"><Bookmark aria-hidden="true" className="h-3.5 w-3.5" />Saved</span></td>
-                      <td className="px-3 py-2 text-center"><Link href={`/insight360/definitions/${view.report.uuid}`} className="transition-colors inline-flex min-h-8 min-w-28 cursor-pointer items-center justify-center rounded-lg border border-brand-600 px-3 font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">Continue</Link></td>
+                      <td className="px-3 py-2 text-center"><Link href={`/insight360/definitions/${view.report.uuid}`} aria-label={`Continue ${view.name}`} className="transition-colors inline-flex min-h-8 min-w-28 cursor-pointer items-center justify-center rounded-lg border border-brand-600 px-3 font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">Continue</Link></td>
                     </tr>
                   ))}
                   {savedItems.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-xs text-gray-600">Save a filtered report and it will appear here for one-click access.</td></tr>}

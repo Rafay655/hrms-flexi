@@ -36,6 +36,9 @@ let sessionRedirecting = false;
 
 api.interceptors.request.use(
   (config: CustomAxiosRequestConfig) => {
+    if (!config.baseURL && config.url?.startsWith("/insight360/")) {
+      config.baseURL = "/api/v1";
+    }
     const publicEndpoints = ["/auth/login", "/auth/refresh"];
 
     const isPublicEndpoint = publicEndpoints.some((endpoint) =>

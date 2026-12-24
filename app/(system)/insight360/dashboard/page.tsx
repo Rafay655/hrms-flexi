@@ -1,5 +1,7 @@
 "use client";
 
+import { ReportLoadError } from "../_components/ReportLoadError";
+
 import Link from "next/link";
 import { useMemo, useState, type ComponentType } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -81,7 +83,7 @@ type SummaryCard = {
 const SUMMARY_TONES: Record<SummaryCard["tone"], { icon: string; iconBackground: string; accent: string }> = {
   purple: { icon: "text-brand-700", iconBackground: "bg-brand-100", accent: "text-brand-700" },
   green: { icon: "text-emerald-700", iconBackground: "bg-emerald-50", accent: "text-emerald-700" },
-  coral: { icon: "text-rose-600", iconBackground: "bg-rose-50", accent: "text-rose-600" },
+  coral: { icon: "text-rose-600", iconBackground: "bg-rose-50", accent: "text-rose-700" },
   amber: { icon: "text-amber-700", iconBackground: "bg-amber-50", accent: "text-amber-700" },
 };
 
@@ -99,17 +101,26 @@ const DASHBOARD_ITEM_LABELS: Record<string, string> = {
   average_work_minutes: "Average Working Time",
   leave_status_mix: "Leave Request Status",
   net_pay_total: "Net Payroll",
+  my_attendance_status_mix: "Attendance, last 30 days",
+  my_average_work_minutes: "Average work time, last 30 days",
+  my_leave_status_mix: "Leave requests",
+  team_size: "Team size",
 };
 
 function dashboardProviderLabel(provider: string): string {
   return DASHBOARD_PROVIDER_LABELS[provider] ?? provider.replaceAll("_", " ");
 }
 
+function hasWidgetData(widget: Insight360WidgetData): boolean {
+  const key = widget.display_config.value_key ?? widget.data.columns.at(-1);
+  return !!key && widget.data.rows.some(row => row[key] != null);
+}
+
 function matchingRowValue(widget: Insight360WidgetData | undefined, matcher?: RegExp): number {
   if (!widget) return 0;
   const rows = widgetRows(widget);
   if (!matcher) return rows[0]?.value ?? 0;
-  return rows.find((row) => matcher.test(row.category.toLowerCase()))?.value ?? 0;
+  return rows.filter((row) => matcher.test(row.category.toLowerCase())).reduce((sum, row) => sum + row.value, 0);
 }
 
 function formatCount(value: number): string {
@@ -117,14 +128,16 @@ function formatCount(value: number): string {
 }
 
 function freshnessSummary(widgets: Insight360WidgetData[]): string {
-  const latest = widgets
+  // Report the OLDEST widget: "Updated just now" must not hide a figure that is up to 15 minutes old.
+  const times = widgets
     .map((widget) => widget.freshness.data_as_of ? new Date(widget.freshness.data_as_of).getTime() : 0)
-    .reduce((maximum, value) => Math.max(maximum, value), 0);
-  if (!latest) return "Waiting for the first update";
-  const minutes = Math.max(0, Math.floor((Date.now() - latest) / 60_000));
-  if (minutes < 1) return "Updated just now";
-  if (minutes < 60) return `Updated ${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  return `Updated ${new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(new Date(latest))}`;
+    .filter((value) => value > 0);
+  if (times.length === 0) return "No widget updates available";
+  const oldest = Math.min(...times);
+  const minutes = Math.max(0, Math.floor((Date.now() - oldest) / 60_000));
+  if (minutes < 1) return "All figures updated just now";
+  if (minutes < 60) return `Oldest figure updated ${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  return `Oldest figure updated ${new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short" }).format(new Date(oldest))}`;
 }
 
 function OperationalKpiCard({ card }: { card: SummaryCard }) {
@@ -232,11 +245,11 @@ function AverageWorkingTimePanel({ widget }: { widget: Insight360WidgetData }) {
           <p className="mt-0.5 text-xs font-semibold text-brand-600">TimeSync</p>
         </div>
       </header>
-      <p className="mt-2 text-xs text-gray-600">Average recorded hours per employee</p>
+      <p className="mt-2 text-xs text-gray-600">Average hours per daily attendance record</p>
       <div className="relative mt-3 flex min-h-44 flex-1 items-end justify-center overflow-hidden rounded-lg bg-[linear-gradient(to_top,var(--border)_1px,transparent_1px)] bg-[length:100%_25%] px-8 pb-6 pt-4">
         <div className="absolute left-3 right-3 top-[22%] border-t border-dashed border-amber-500" />
         <span className="absolute right-3 top-[calc(22%-18px)] text-xs font-semibold text-amber-800">8h target</span>
-        {minutes > 0 ? (
+        {hasWidgetData(widget) ? (
           <div className="flex h-full w-20 flex-col items-center justify-end">
             <span className="mb-1 text-xs font-semibold text-brand-900">{formatWidgetValue(minutes, widget)}</span>
             <div className="w-12 rounded-t-md bg-brand-700" style={{ height: `${barHeight}%` }} />
@@ -270,8 +283,8 @@ function WidgetStatesPanel({ attendanceWidget, payrollWidget }: {
         <div className="flex gap-2.5">
           <CircleAlert aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${hasAttendanceData ? "text-emerald-600" : "text-brand-700"}`} />
           <div>
-            <h3 className="text-xs font-semibold text-brand-900">{hasAttendanceData ? "Attendance data available" : "No attendance data available"}</h3>
-            <p className="mt-1 text-xs leading-4 text-gray-600">{hasAttendanceData ? "TimeSync supplied attendance records for the current scope." : "TimeSync has not returned attendance records for the selected scope."}</p>
+            <h3 className="text-xs font-semibold text-brand-900">{hasAttendanceData ? "Attendance data available" : "Attendance not shown"}</h3>
+            <p className="mt-1 text-xs leading-4 text-gray-600">{hasAttendanceData ? "TimeSync supplied attendance records for the current scope." : "Check the date, your access and visible widgets."}</p>
           </div>
         </div>
         <Link href="/insight360/catalogue?q=attendance" className="transition-colors mt-3 inline-flex min-h-9 w-full cursor-pointer items-center justify-center rounded-lg border border-brand-600 px-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">Open TimeSync reports</Link>
@@ -280,8 +293,8 @@ function WidgetStatesPanel({ attendanceWidget, payrollWidget }: {
         <div className="flex gap-2.5">
           <LockKeyhole aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" />
           <div>
-            <h3 className="text-xs font-semibold text-brand-900">{payrollWidget ? "Sensitive metric" : "Restricted metric"}</h3>
-            <p className="mt-1 text-xs leading-4 text-gray-600">{payrollWidget ? "Net payroll is visible because your current role includes the required access." : "Your current role does not include permission to view payroll totals."}</p>
+            <h3 className="text-xs font-semibold text-brand-900">{payrollWidget ? "Sensitive metric" : "Payroll not shown"}</h3>
+            <p className="mt-1 text-xs leading-4 text-gray-600">{payrollWidget ? "Net payroll is visible because your current role includes the required access." : "Payroll totals are not shown in this layout. Check your widget settings and access."}</p>
           </div>
         </div>
         <Link href="/insight360/catalogue?q=payroll" className="transition-colors mt-3 inline-flex min-h-9 w-full cursor-pointer items-center justify-center rounded-lg border border-brand-600 px-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700">View access information</Link>
@@ -312,17 +325,21 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
 
   const headcountWidget = visibleWidgets.find((widget) => widget.widget_key === "headcount_total");
   const employmentWidget = visibleWidgets.find((widget) => widget.widget_key === "employment_status_mix");
-  const attendanceWidget = visibleWidgets.find((widget) => widget.widget_key === "attendance_status_mix");
-  const averageTimeWidget = visibleWidgets.find((widget) => widget.widget_key === "average_work_minutes");
+  // Personal dashboards (D-1) use the same cards, fed by the personal widgets.
+  const mode = initial.scope.mode ?? "company";
+  const personal = mode === "self" || mode === "team";
+  const attendanceWidget = visibleWidgets.find((widget) => widget.widget_key === "attendance_status_mix") ?? visibleWidgets.find((widget) => widget.widget_key === "my_attendance_status_mix");
+  const averageTimeWidget = visibleWidgets.find((widget) => widget.widget_key === "average_work_minutes") ?? visibleWidgets.find((widget) => widget.widget_key === "my_average_work_minutes");
+  const teamSizeWidget = visibleWidgets.find((widget) => widget.widget_key === "team_size");
   const payrollWidget = visibleWidgets.find((widget) => widget.widget_key === "net_pay_total");
-  const leaveWidget = visibleWidgets.find((widget) => widget.widget_key === "leave_status_mix");
+  const leaveWidget = visibleWidgets.find((widget) => widget.widget_key === "leave_status_mix") ?? visibleWidgets.find((widget) => widget.widget_key === "my_leave_status_mix");
 
   const attendanceRows = attendanceWidget ? widgetRows(attendanceWidget) : [];
   const attendanceTotal = attendanceRows.reduce((sum, row) => sum + row.value, 0);
-  const presentToday = matchingRowValue(attendanceWidget, /^present$|\bpresent\b/);
-  const onLeaveToday = matchingRowValue(leaveWidget, /approved|on leave/);
+  const presentToday = matchingRowValue(attendanceWidget, /^present$/);
+  const approvedRequests = matchingRowValue(leaveWidget, /^approved$/);
   const attendanceExceptions = attendanceRows
-    .filter((row) => /absent|late|not recorded|missing|exception/.test(row.category.toLowerCase()))
+    .filter((row) => /absent|late|early out|not recorded|missing|exception/.test(row.category.toLowerCase()))
     .reduce((sum, row) => sum + row.value, 0);
   const pendingLeave = matchingRowValue(leaveWidget, /pending|awaiting/);
 
@@ -331,17 +348,27 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
       key: "active-workforce",
       title: "Active Workforce",
       value: formatWidgetValue(matchingRowValue(headcountWidget), headcountWidget),
-      supportingText: "Employee records in your permitted company scope",
+      supportingText: "Active, probation and notice-period employees in your permitted company scope",
       source: dashboardProviderLabel(headcountWidget.primary_provider),
       freshness: widgetFreshness(headcountWidget),
+      icon: Users,
+      tone: "purple",
+  });
+  if (teamSizeWidget) summaryCards.push({
+      key: "team-size",
+      title: "Team size",
+      value: formatCount(matchingRowValue(teamSizeWidget)),
+      supportingText: "People who report to you, directly or indirectly",
+      source: dashboardProviderLabel(teamSizeWidget.primary_provider),
+      freshness: widgetFreshness(teamSizeWidget),
       icon: Users,
       tone: "purple",
   });
   if (attendanceWidget) {
     summaryCards.push({
         key: "present-today",
-        title: "Present Today",
-        value: formatCount(presentToday),
+        title: personal ? "Present on time, last 30 days" : "Present on time today",
+        value: attendanceTotal ? formatCount(presentToday) : "No records",
         supportingText: attendanceTotal > 0 ? `${Math.round((presentToday / attendanceTotal) * 100)}% of recorded attendance` : "No attendance has been recorded yet",
         source: dashboardProviderLabel(attendanceWidget.primary_provider),
         freshness: widgetFreshness(attendanceWidget),
@@ -351,8 +378,8 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
   }
   if (leaveWidget) summaryCards.push({
       key: "on-leave",
-      title: "On Leave",
-      value: formatCount(onLeaveToday),
+      title: "Approved leave requests",
+      value: formatCount(approvedRequests),
       supportingText: pendingLeave > 0 ? `${formatCount(pendingLeave)} pending requests` : "No pending leave requests",
       source: dashboardProviderLabel(leaveWidget.primary_provider),
       freshness: widgetFreshness(leaveWidget),
@@ -362,8 +389,8 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
   if (averageTimeWidget) summaryCards.push({
       key: "average-time",
       title: "Average Working Time",
-      value: formatWidgetValue(matchingRowValue(averageTimeWidget), averageTimeWidget),
-      supportingText: "Average recorded work time per employee",
+      value: hasWidgetData(averageTimeWidget) ? formatWidgetValue(matchingRowValue(averageTimeWidget), averageTimeWidget) : "No records",
+      supportingText: "Average work time per daily attendance record",
       source: dashboardProviderLabel(averageTimeWidget.primary_provider),
       freshness: widgetFreshness(averageTimeWidget),
       icon: Clock3,
@@ -372,7 +399,7 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
   if (payrollWidget) summaryCards.push({
       key: "net-payroll",
       title: "Net Payroll",
-      value: formatWidgetValue(matchingRowValue(payrollWidget), payrollWidget),
+      value: hasWidgetData(payrollWidget) ? formatWidgetValue(matchingRowValue(payrollWidget), payrollWidget) : "No records",
       supportingText: "Authorised net payroll total",
       source: dashboardProviderLabel(payrollWidget.primary_provider),
       freshness: widgetFreshness(payrollWidget),
@@ -433,19 +460,21 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
     setCustomizing(false);
   }
 
-  const reportingWidgets = visibleWidgets.filter((widget) => widget.data.rows.length > 0).length;
-  const coveragePercent = visibleWidgets.length > 0 ? Math.round((reportingWidgets / visibleWidgets.length) * 100) : 0;
+  const reportingWidgets = visibleWidgets.filter(hasWidgetData).length;
+  const coveragePercent = visibleWidgets.length > 0 ? Math.round((reportingWidgets / visibleItems.length) * 100) : 0;
 
   return (
     <div className="space-y-5">
       <header className="relative border-b border-gray-200 pb-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="pr-14 lg:pr-0">
-            <h1 className="text-3xl font-bold tracking-tight text-brand-900 sm:text-4xl">Operational Dashboard</h1>
-            <p className="mt-2 text-sm text-gray-600 sm:text-base">Live workforce, attendance, leave and payroll intelligence.</p>
+            <h1 className="text-3xl font-bold tracking-tight text-brand-900 sm:text-4xl">{mode === "team" ? "Team Dashboard" : mode === "self" ? "My Dashboard" : "Operational Dashboard"}</h1>
+            <p className="mt-2 text-sm text-gray-600 sm:text-base">{mode === "team" ? "Attendance and leave for the people who report to you." : mode === "self" ? "Your own attendance and leave." : "Live workforce, attendance, leave and payroll intelligence."}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 lg:justify-end lg:pr-14">
-            <ScopeIndicator companyName={company?.name} />
+            {personal
+              ? <span className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-brand-100 px-3 text-sm font-semibold text-brand-900"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-brand-700" />{mode === "team" ? "Your team only" : "Your own records only"}</span>
+              : <ScopeIndicator companyName={company?.name} />}
             <span className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-brand-100 px-3 text-sm text-brand-800">
               <CalendarClock aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-700" />
               <span className="text-gray-600">As at</span>
@@ -453,6 +482,7 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
             </span>
             <button
               type="button"
+              aria-label="Refresh data"
               onClick={() => refreshDashboard.mutate()}
               disabled={refreshDashboard.isPending}
               className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-brand-600 bg-white px-3 text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 disabled:cursor-wait disabled:opacity-60"
@@ -542,13 +572,24 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
             Showing information available to your assigned company, role and permissions.
           </div>
           <div className="inline-flex items-center gap-2 text-xs text-gray-500">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{freshnessSummary(visibleWidgets)}
+            {visibleWidgets.length > 0 && <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />}{freshnessSummary(visibleWidgets)}
           </div>
         </div>
       </header>
 
       {(refreshWidget.error || refreshDashboard.error) && <ErrorPanel message="The dashboard data could not be refreshed. Try again in a moment." />}
       {saved && !customizing && <p role="status" className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700"><Check aria-hidden="true" className="h-4 w-4" />Your dashboard layout was saved.</p>}
+
+      {!!initial.unavailable_widgets?.length && (
+        <p role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-900">
+          Could not load {initial.unavailable_widgets.map(key => DASHBOARD_ITEM_LABELS[key] ?? key).join(", ")}. Refresh to retry.
+        </p>
+      )}
+      {visibleItems.length === 0 && (
+        <p role="status" className="rounded-xl border bg-white p-5 text-sm text-gray-800">
+          {items.length ? "All widgets are hidden. Customize your layout to show widgets." : "No widgets are assigned to your role in this company. Contact your administrator for access."}
+        </p>
+      )}
 
       {summaryCards.length > 0 && (
         <section aria-label="Operational summary">
@@ -588,23 +629,23 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
         </section>
       )}
 
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(230px,1fr)] lg:items-start">
+      {visibleWidgets.length > 0 && <section className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(230px,1fr)] lg:items-start">
         <div aria-labelledby="operational-attention-heading">
           <div className="mb-3 flex items-center gap-2">
             <TriangleAlert aria-hidden="true" className="h-5 w-5 text-amber-700" />
             <h2 id="operational-attention-heading" className="text-lg font-bold text-brand-900">Operational attention</h2>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
-            <AttentionCard
+            {attendanceWidget && attendanceTotal > 0 && <AttentionCard
               title="Attendance exceptions"
               value={formatCount(attendanceExceptions)}
-              description="Absent, late or unrecorded attendance entries in the current dashboard data."
+              description="Absent, late, early departure or missing attendance entries in the current dashboard data."
               href="/insight360/catalogue?q=attendance"
               action="Review exceptions"
               icon={TriangleAlert}
               tone="amber"
-            />
-            <AttentionCard
+            />}
+            {leaveWidget && <AttentionCard
               title="Pending leave approvals"
               value={formatCount(pendingLeave)}
               description="Leave requests still waiting in the workflow status data available to you."
@@ -612,11 +653,11 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
               action="Review requests"
               icon={CalendarOff}
               tone="coral"
-            />
+            />}
             <AttentionCard
               title="Dashboard coverage"
               value={`${coveragePercent}%`}
-              description={`${reportingWidgets} of ${visibleWidgets.length} visible widgets currently contain reportable records.`}
+              description={`${reportingWidgets} of ${visibleItems.length} visible widgets currently contain reportable records.`}
               href="/insight360/catalogue"
               action="View data coverage"
               icon={DatabaseZap}
@@ -625,7 +666,7 @@ function DashboardWorkspace({ initial }: { initial: Insight360Dashboard }) {
           </div>
         </div>
         <WidgetStatesPanel attendanceWidget={attendanceWidget} payrollWidget={payrollWidget} />
-      </section>
+      </section>}
     </div>
   );
 }
@@ -634,7 +675,7 @@ export default function Insight360DashboardPage() {
   const dashboard = useQuery({ queryKey: ["insight360", "dashboard"], queryFn: insight360Service.dashboard });
 
   if (dashboard.isLoading) return <div className="min-h-[60vh] bg-brand-100 p-4 sm:p-6"><LoadingPanel label="Preparing your operational dashboard" /></div>;
-  if (dashboard.error || !dashboard.data) return <div className="min-h-[60vh] bg-brand-100 p-4 sm:p-6"><ErrorPanel message="Your dashboard is unavailable or you do not have dashboard access." /></div>;
+  if (dashboard.error || !dashboard.data) return <ReportLoadError error={dashboard.error} retry={() => void dashboard.refetch()} />;
 
   const workspaceKey = `${dashboard.data.layout.uuid ?? "default"}:${dashboard.data.layout.items.map((item) => `${item.widget_key}-${item.order}-${item.is_visible}`).join("|")}`;
 

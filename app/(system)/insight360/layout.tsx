@@ -1,10 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
+import QueryProvider from "@/lib/QueryProvider";
 import { ShieldAlert } from "lucide-react";
 import { useAppSelector } from "@/store/hooks";
 
 export default function Insight360Layout({ children }: { children: ReactNode }) {
+  const userId = useAppSelector(state => state.auth.user?.id);
+  const tenantId = useAppSelector(state => state.auth.user?.tenant?.id);
+  const companyId = useAppSelector(state => state.auth.company?.id);
+  const roles = useAppSelector(state => state.auth.roles);
   const permissions = useAppSelector((state) => state.auth.permissions);
   const permissionsLoaded = permissions.length > 0;
   const hasAccess = permissions.some((permission) => permission.startsWith("insight360."));
@@ -23,5 +28,8 @@ export default function Insight360Layout({ children }: { children: ReactNode }) 
     );
   }
 
-  return <>{children}</>;
+  // Remount the whole workspace so prior reports, drafts and in-flight results
+  // cannot populate a new user's or company's screens.
+  const scope = JSON.stringify([tenantId, companyId, userId, [...roles].sort(), [...permissions].sort()]);
+  return <QueryProvider key={scope}>{children}</QueryProvider>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { ReconciliationReview } from "../../_components/ReconciliationReview";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -41,6 +42,7 @@ function StatusBadge({ value }: { value: string }) {
     ready: "Available",
     blocked: "Needs attention",
     passed: "Checked",
+    stale: "Refresh required",
     failed: "Needs review",
     pending: "Not checked",
     pending_sme: "Awaiting approval",
@@ -57,11 +59,16 @@ function StatusBadge({ value }: { value: string }) {
   );
 }
 
+function focusReview(node: HTMLElement | null) {
+  node?.focus();
+}
+
 export default function CatalogueWavePage() {
   const client = useQueryClient();
   const [filter, setFilter] = useState<"all" | "ready" | "blocked" | "pending">(
     "all",
   );
+  const approvalTrigger = useRef<HTMLButtonElement>(null);
   const [signing, setSigning] = useState<Insight360CatalogueWaveReport | null>(
     null,
   );
@@ -83,10 +90,12 @@ export default function CatalogueWavePage() {
     mutationFn: ({
       reportKey,
       approvalNote,
+      reconciliationUuid,
     }: {
       reportKey: string;
       approvalNote: string;
-    }) => insight360Service.signOffCatalogueReport(reportKey, approvalNote),
+      reconciliationUuid: string;
+    }) => insight360Service.signOffCatalogueReport(reportKey, approvalNote, reconciliationUuid),
     onSuccess: () => {
       setSigning(null);
       setNote("");
@@ -95,6 +104,12 @@ export default function CatalogueWavePage() {
       });
     },
   });
+  const reviewUuid = signing?.reconciliation?.review?.uuid;
+  const current = signing && query.data?.reports.find(item => item.key === signing.key);
+  const reviewActive = current?.can_signoff && current.signoff_status !== "approved"
+    && current.technical_status === "passed" && current.reconciliation?.status === "passed"
+    && current.reconciliation.is_current !== false && current.reconciliation.review?.uuid === reviewUuid;
+
   const reports = useMemo(
     () =>
       (query.data?.reports ?? []).filter((report) => {
@@ -270,7 +285,7 @@ export default function CatalogueWavePage() {
                       Data check
                     </dt>
                     <dd className="mt-1">
-                      <StatusBadge value={report.technical_status} />
+                      <StatusBadge value={report.technical_status === "passed" && report.reconciliation?.is_current === false ? "stale" : report.technical_status} />
                     </dd>
                   </div>
                   <div>
@@ -303,12 +318,12 @@ export default function CatalogueWavePage() {
                         Check data
                       </button>
                     )}
-                  {query.data.permissions.can_signoff &&
+                  {report.can_signoff && report.reconciliation?.is_current !== false && report.reconciliation?.review && report.reconciliation.status === "passed" &&
                     report.technical_status === "passed" &&
                     report.signoff_status !== "approved" && (
                       <button
                         type="button"
-                        onClick={() => setSigning(report)}
+                        disabled={signOff.isPending} onClick={event => { approvalTrigger.current = event.currentTarget; setNote(""); signOff.reset(); setSigning(report); }}
                         className="min-h-11 rounded-xl bg-emerald-700 px-3 py-2 font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700"
                       >
                         Approve
@@ -385,7 +400,7 @@ export default function CatalogueWavePage() {
                         )}
                       </td>
                       <td className="px-4 py-4">
-                        <StatusBadge value={report.technical_status} />
+                        <StatusBadge value={report.technical_status === "passed" && report.reconciliation?.is_current === false ? "stale" : report.technical_status} />
                         {report.reconciliation && (
                           <p className="mt-3 text-xs text-gray-600">
                             Checked{" "}
@@ -432,12 +447,12 @@ export default function CatalogueWavePage() {
                                 Check data
                               </button>
                             )}
-                          {query.data.permissions.can_signoff &&
+                          {report.can_signoff && report.reconciliation?.is_current !== false && report.reconciliation?.review && report.reconciliation.status === "passed" &&
                             report.technical_status === "passed" &&
                             report.signoff_status !== "approved" && (
                               <button
                                 type="button"
-                                onClick={() => setSigning(report)}
+                                disabled={signOff.isPending} onClick={event => { approvalTrigger.current = event.currentTarget; setNote(""); signOff.reset(); setSigning(report); }}
                                 className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 py-2 font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
                               >
                                 <ShieldCheck
@@ -467,8 +482,14 @@ export default function CatalogueWavePage() {
           )}
         </section>
 
-        {signing && (
+        {signing && !reviewActive && <p role="alert" className="rounded-xl bg-white p-4 text-red-800">
+          This review has changed. Select the report again to review current totals.
+        </p>}
+        {reviewActive && signing && reviewUuid && (
           <section
+            key={signing.key}
+            tabIndex={-1}
+            ref={focusReview}
             aria-labelledby="business-approval"
             className="rounded-xl border border-emerald-200 bg-white p-5 shadow-sm"
           >
@@ -488,6 +509,7 @@ export default function CatalogueWavePage() {
                   Confirm that the report content and latest totals have been
                   reviewed by the responsible business owner.
                 </p>
+                <ReconciliationReview report={signing} />
                 <label
                   htmlFor="signoff-note"
                   className="mt-4 block text-sm font-semibold text-gray-900"
@@ -496,6 +518,7 @@ export default function CatalogueWavePage() {
                 </label>
                 <textarea
                   id="signoff-note"
+                  maxLength={1000}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   rows={4}
@@ -510,6 +533,7 @@ export default function CatalogueWavePage() {
                       signOff.mutate({
                         reportKey: signing.key,
                         approvalNote: note.trim(),
+                        reconciliationUuid: reviewUuid,
                       })
                     }
                     className="transition-colors min-h-11 cursor-pointer rounded-xl bg-emerald-700 px-5 py-2 font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2"
@@ -518,7 +542,9 @@ export default function CatalogueWavePage() {
                   </button>
                   <button
                     type="button"
+                    disabled={signOff.isPending}
                     onClick={() => {
+                      approvalTrigger.current?.focus();
                       setSigning(null);
                       setNote("");
                     }}
@@ -529,8 +555,7 @@ export default function CatalogueWavePage() {
                 </div>
                 {signOff.error && (
                   <p role="alert" className="mt-3 text-sm text-red-700">
-                    Approval could not be recorded. Check that the latest data
-                    check still passes.
+                    Approval could not be recorded. Reload and review the latest results.
                   </p>
                 )}
               </div>

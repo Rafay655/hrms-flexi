@@ -20,10 +20,11 @@ const operatorLabels: Record<string, string> = {
   not_null: "Is not empty",
 };
 
-export function ReportFilterBar({ fields, filters, onChange, disabled = false, title = "Refine this report", description = "Add filters to narrow the results. Your saved report will not be changed." }: {
+export function ReportFilterBar({ fields, filters, onChange, errors = [], disabled = false, title = "Refine this report", description = "Add filters to narrow the results. Your saved report will not be changed." }: {
   fields: Insight360Field[];
   filters: Insight360Filter[];
   onChange: (filters: Insight360Filter[]) => void;
+  errors?: (string | undefined)[];
   disabled?: boolean;
   title?: string;
   description?: string;
@@ -59,6 +60,7 @@ export function ReportFilterBar({ fields, filters, onChange, disabled = false, t
         <div className="mt-5 space-y-3">
           {filters.map((filter, index) => {
             const selected = fields.find((field) => field.key === filter.field) ?? filterable[0];
+            const isDate = selected?.type === "date";
             const noValue = ["is_null", "not_null"].includes(filter.operator);
             return (
               <div key={`${filter.field}-${index}`} className="grid gap-3 rounded-xl border border-gray-200 p-4 md:grid-cols-[1fr_1fr_1.2fr_44px]">
@@ -76,7 +78,8 @@ export function ReportFilterBar({ fields, filters, onChange, disabled = false, t
                   </select>
                 </label>
                 <label className="text-sm font-medium text-gray-700">Value
-                  <input value={String(filter.value ?? "")} disabled={disabled || noValue} onChange={(event) => updateFilter(index, { value: event.target.value })} placeholder={["in", "not_in", "between"].includes(filter.operator) ? "Comma-separated values" : "Enter a value"} className="mt-1.5 min-h-11 w-full rounded-xl border border-gray-300 px-3 text-base text-gray-900 placeholder:text-gray-500 focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-300 disabled:bg-gray-100" />
+                  <input id={`runtime-value-${index}`} aria-invalid={!!errors[index]} aria-describedby={errors[index] ? `runtime-error-${index}` : undefined} value={String(filter.value ?? "")} disabled={disabled || noValue} onChange={(event) => updateFilter(index, { value: event.target.value })} placeholder={isDate ? (filter.operator === "between" ? "YYYY-MM-DD, YYYY-MM-DD" : "YYYY-MM-DD") : ["in", "not_in", "between"].includes(filter.operator) ? "Comma-separated values" : "Enter a value"} className="mt-1.5 min-h-11 w-full rounded-xl border border-gray-300 px-3 text-base text-gray-900 placeholder:text-gray-500 focus:border-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-300 disabled:bg-gray-100" />
+                  {errors[index] && <span id={`runtime-error-${index}`} role="alert" className="mt-1 block text-sm text-red-700">{errors[index]}</span>}
                 </label>
                 <button type="button" onClick={() => onChange(filters.filter((_, itemIndex) => itemIndex !== index))} disabled={disabled} aria-label={`Remove filter ${index + 1}`} className="mt-6 flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 disabled:cursor-not-allowed disabled:opacity-50">
                   <Trash2 aria-hidden="true" className="h-5 w-5" />

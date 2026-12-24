@@ -43,3 +43,5 @@ branch_structure.json
 
 # Host-local PostCSS configuration
 /postcss.config.mjs
+
+config.bat

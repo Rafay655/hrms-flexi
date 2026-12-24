@@ -27,11 +27,14 @@ import type {
   Insight360KpiTarget,
   Insight360KpiBreach,
   Insight360CatalogueWaveOverview,
+  Insight360AccessEventPage,
+  Insight360WorkforcePlanning,
   Insight360CatalogueInventory,
   Insight360ReleaseReadiness,
   Insight360ReleaseAuditRun,
   Insight360Forecasts,
   Insight360RefreshJob,
+  Insight360ExternalLinks,
   Insight360ExternalShare,
 } from "@/types/insight360";
 
@@ -46,25 +49,35 @@ export const insight360Service = {
     api.get<{ data: Insight360CatalogueWaveOverview }>(`${BASE}/catalogue/wave-1`).then(unwrap<Insight360CatalogueWaveOverview>),
   refreshCatalogueWave: (report_key?: string): Promise<{ status: string }> =>
     api.post<{ data: { status: string } }>(`${BASE}/catalogue/wave-1/refresh`, report_key ? { report_key } : {}).then(unwrap<{ status: string }>),
-  signOffCatalogueReport: (reportKey: string, note: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
-    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-1/${encodeURIComponent(reportKey)}/sign-off`, { note }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
+  signOffCatalogueReport: (reportKey: string, note: string, reconciliationUuid: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
+    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-1/${encodeURIComponent(reportKey)}/sign-off`, { note, reconciliation_uuid: reconciliationUuid }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
   catalogueWaveTwo: (): Promise<Insight360CatalogueWaveOverview> =>
     api.get<{ data: Insight360CatalogueWaveOverview }>(`${BASE}/catalogue/wave-2`).then(unwrap<Insight360CatalogueWaveOverview>),
   refreshCatalogueWaveTwo: (report_key?: string): Promise<{ status: string }> =>
     api.post<{ data: { status: string } }>(`${BASE}/catalogue/wave-2/refresh`, report_key ? { report_key } : {}).then(unwrap<{ status: string }>),
-  signOffCatalogueWaveTwoReport: (reportKey: string, note: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
-    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-2/${encodeURIComponent(reportKey)}/sign-off`, { note }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
+  signOffCatalogueWaveTwoReport: (reportKey: string, note: string, reconciliationUuid: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
+    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-2/${encodeURIComponent(reportKey)}/sign-off`, { note, reconciliation_uuid: reconciliationUuid }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
   catalogueWaveThree: (): Promise<Insight360CatalogueWaveOverview> =>
     api.get<{ data: Insight360CatalogueWaveOverview }>(`${BASE}/catalogue/wave-3`).then(unwrap<Insight360CatalogueWaveOverview>),
   refreshCatalogueWaveThree: (report_key?: string): Promise<{ status: string }> =>
     api.post<{ data: { status: string } }>(`${BASE}/catalogue/wave-3/refresh`, report_key ? { report_key } : {}).then(unwrap<{ status: string }>),
-  signOffCatalogueWaveThreeReport: (reportKey: string, note: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
-    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-3/${encodeURIComponent(reportKey)}/sign-off`, { note }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
+  signOffCatalogueWaveThreeReport: (reportKey: string, note: string, reconciliationUuid: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
+    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-3/${encodeURIComponent(reportKey)}/sign-off`, { note, reconciliation_uuid: reconciliationUuid }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
+  catalogueWaveFour: (): Promise<Insight360CatalogueWaveOverview> =>
+    api.get<{ data: Insight360CatalogueWaveOverview }>(`${BASE}/catalogue/wave-4`).then(unwrap<Insight360CatalogueWaveOverview>),
+  refreshCatalogueWaveFour: (report_key?: string): Promise<{ status: string }> =>
+    api.post<{ data: { status: string } }>(`${BASE}/catalogue/wave-4/refresh`, report_key ? { report_key } : {}).then(unwrap<{ status: string }>),
+  signOffCatalogueWaveFourReport: (reportKey: string, note: string, reconciliationUuid: string): Promise<{ report_key: string; signoff_status: string; signed_off_at: string }> =>
+    api.post<{ data: { report_key: string; signoff_status: string; signed_off_at: string } }>(`${BASE}/catalogue/wave-4/${encodeURIComponent(reportKey)}/sign-off`, { note, reconciliation_uuid: reconciliationUuid }).then(unwrap<{ report_key: string; signoff_status: string; signed_off_at: string }>),
+  workforcePlanning: (): Promise<Insight360WorkforcePlanning> =>
+    api.get<{ data: Insight360WorkforcePlanning }>(`${BASE}/analytics/workforce-planning`).then(unwrap<Insight360WorkforcePlanning>),
+  accessEvents: (params: { category?: string; from?: string; to?: string; page?: number }): Promise<Insight360AccessEventPage> =>
+    api.get<{ data: Insight360AccessEventPage }>(`${BASE}/audit/access-events`, { params }).then(unwrap<Insight360AccessEventPage>),
   releaseInventory: (): Promise<Insight360CatalogueInventory> =>
     api.get<{ data: Insight360CatalogueInventory }>(`${BASE}/release/inventory`).then(unwrap<Insight360CatalogueInventory>),
   releaseReadiness: (): Promise<Insight360ReleaseReadiness> =>
     api.get<{ data: Insight360ReleaseReadiness }>(`${BASE}/release/readiness`).then(unwrap<Insight360ReleaseReadiness>),
-  updateReleaseCheck: (checkKey: string, payload: { status: "passed" | "failed" | "waived"; evidence: string }): Promise<{ key: string; status: string; evidence: string; verified_at: string }> =>
+  updateReleaseCheck: (checkKey: string, payload: { revision: string; status: "passed" | "failed" | "waived"; evidence: string }): Promise<{ key: string; status: string; evidence: string; verified_at: string }> =>
     api.put<{ data: { key: string; status: string; evidence: string; verified_at: string } }>(`${BASE}/release/checks/${encodeURIComponent(checkKey)}`, payload).then(unwrap<{ key: string; status: string; evidence: string; verified_at: string }>),
   releaseAudits: (): Promise<{ runs: Insight360ReleaseAuditRun[] }> =>
     api.get<{ data: { runs: Insight360ReleaseAuditRun[] } }>(`${BASE}/release/audits`).then(unwrap<{ runs: Insight360ReleaseAuditRun[] }>),
@@ -133,11 +146,11 @@ export const insight360Service = {
     api.put<{ data: Insight360ReportDefinition }>(`${BASE}/definitions/${uuid}`, payload).then(unwrap<Insight360ReportDefinition>),
   deleteDefinition: (uuid: string): Promise<void> =>
     api.delete(`${BASE}/definitions/${uuid}`).then(() => undefined),
-  preview: (uuid: string, payload: { page?: number; per_page?: number; filters?: Insight360Filter[]; sorts?: Insight360Sort[] }): Promise<Insight360Preview> =>
+  preview: (uuid: string, payload: { page?: number; per_page?: number; filters?: Insight360Filter[]; sorts?: Insight360Sort[]; group_by?: string; search?: string; with_daily?: boolean }): Promise<Insight360Preview> =>
     api.post<{ data: Insight360Preview }>(`${BASE}/definitions/${uuid}/preview`, payload).then(unwrap<Insight360Preview>),
   recipients: (): Promise<Insight360Recipient[]> =>
     api.get<{ data: Insight360Recipient[] }>(`${BASE}/recipients`).then(unwrap<Insight360Recipient[]>),
-  requestExport: (uuid: string, payload: { format: Insight360Export["format"]; filters?: Insight360Filter[]; sorts?: Insight360Sort[] }): Promise<Insight360Export> =>
+  requestExport: (uuid: string, payload: { format: Insight360Export["format"]; filters?: Insight360Filter[]; sorts?: Insight360Sort[]; group_by?: string; search?: string }): Promise<Insight360Export> =>
     api.post<{ data: Insight360Export }>(`${BASE}/definitions/${uuid}/exports`, payload).then(unwrap<Insight360Export>),
   exports: (params?: Record<string, unknown>): Promise<{ items: Insight360Export[]; meta: Insight360PageMeta }> =>
     api.get<{ data: Insight360Export[]; meta: Insight360PageMeta }>(`${BASE}/exports`, { params })
@@ -161,6 +174,10 @@ export const insight360Service = {
   deleteSavedView: (uuid: string): Promise<void> => api.delete(`${BASE}/saved-views/${uuid}`).then(() => undefined),
   shareReport: (uuid: string, payload: { recipient_user_id: number; can_export: boolean; expires_at?: string | null }): Promise<Insight360Share> =>
     api.post<{ data: Insight360Share }>(`${BASE}/definitions/${uuid}/shares`, payload).then(unwrap<Insight360Share>),
+  externalLinks: (uuid: string): Promise<Insight360ExternalLinks> =>
+    api.get(`${BASE}/definitions/${uuid}/external-shares`).then(unwrap<Insight360ExternalLinks>),
+  revokeExternalLink: (uuid: string): Promise<void> =>
+    api.delete(`${BASE}/external-shares/${uuid}`).then(() => undefined),
   shareExternally: (uuid: string, payload: { email?: string; expires_at?: string; can_export?: boolean }): Promise<Insight360ExternalShare> =>
     api.post<{ data: Insight360ExternalShare }>(`${BASE}/definitions/${uuid}/external-shares`, payload).then(unwrap<Insight360ExternalShare>),
   receivedShares: (): Promise<{ items: Insight360Share[]; meta: Insight360PageMeta }> =>

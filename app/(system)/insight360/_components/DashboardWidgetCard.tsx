@@ -66,8 +66,9 @@ export function formatWidgetValue(value: unknown, widget: Insight360WidgetData):
     }).format(amount);
   }
   if (widget.display_config.format === "minutes") {
-    const hours = Math.floor(amount / 60);
-    const minutes = Math.round(amount % 60);
+    const rounded = Math.round(amount);
+    const hours = Math.floor(rounded / 60);
+    const minutes = rounded % 60;
     return hours > 0 ? `${hours}h ${minutes}m` : `${minutes} min`;
   }
   return new Intl.NumberFormat("en-PK", { maximumFractionDigits: 1 }).format(amount);
@@ -122,7 +123,7 @@ function WidgetHeader({ widget, canRefresh, refreshing, onRefresh }: {
 
 function EmptyChart() {
   return (
-    <div className="flex min-h-56 flex-1 items-center justify-center rounded-xl bg-brand-100 px-5 text-center text-sm text-gray-500">
+    <div className="flex min-h-56 flex-1 items-center justify-center rounded-xl bg-brand-100 px-5 text-center text-sm text-gray-700">
       <BarChart3 aria-hidden="true" className="mr-2 h-5 w-5 text-brand-600" />
       No records are available for the current company scope.
     </div>

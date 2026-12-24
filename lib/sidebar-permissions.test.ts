@@ -64,8 +64,8 @@ describe("the real menus", () => {
     items.forEach((i) => expect(i.permissions?.length, i.title).toBeGreaterThan(0));
   });
 
-  it("no other module opted in, so none of their menus can change", () => {
-    const others = all.filter((m) => m !== amsModule);
+  it("preserves menus outside AMS and Insight360", () => {
+    const others = all.filter((m) => m !== amsModule && m.name !== "Insight360");
     const withPerms = others.flatMap((m) => m.Menu.flatMap((i) => [i, ...(i.subMenu ?? [])])).filter((i) => i.permissions !== undefined);
     expect(withPerms.map((i) => i.title)).toEqual([]);
     others.forEach((m) => expect(filterMenu(m.Menu, [], []).length, m.name).toBe(m.Menu.length));

@@ -55,15 +55,20 @@ export interface Insight360DefinitionShape {
   }>;
   filters?: Insight360Filter[];
   sorts?: Insight360Sort[];
+  /** Set when the report uses the additive presentation contract (for example "attendance_register"). */
+  presentation?: string;
 }
 
 export interface Insight360ReportDefinition {
+  can_export?: boolean;
   uuid: string;
   report_key: string;
   name: string;
   description: string | null;
   category: string;
   primary_provider: string;
+  /** The real modules the report draws on (from its source tables or its provider). Absent on older API responses. */
+  source_modules?: Array<{ key: string; label: string }>;
   definition: Insight360DefinitionShape;
   sensitivity: Insight360Sensitivity;
   refresh_tier: "live" | "on_demand" | "cached_15m" | "nightly";
@@ -96,6 +101,82 @@ export interface Insight360Preview {
   columns: string[];
   rows: Array<Record<string, unknown>>;
   meta: Insight360PageMeta;
+  /** Present only for reports that declare a presentation; every other report is unchanged. */
+  presentation?: Insight360Presentation;
+}
+
+export type Insight360ColumnFormat = "text" | "date" | "time_of_day" | "status" | "duration_minutes" | "integer" | "percent" | "decimal_1";
+
+export interface Insight360PresentationColumn {
+  key: string;
+  label: string;
+  type: string;
+  format: Insight360ColumnFormat;
+  unit: string | null;
+  align: "left" | "right";
+  sortable: boolean;
+  groupable: boolean;
+}
+
+export interface Insight360MinutesCoverage {
+  sum: number | null;
+  recorded_records: number;
+  total_records: number;
+  coverage: "complete" | "partial" | "unavailable";
+}
+
+export interface Insight360AttendanceMeasures {
+  recorded_days: number;
+  scheduled_days: number;
+  eligible_days: number;
+  present_ontime_days: number;
+  late_in_days: number;
+  early_out_days: number;
+  half_days: number;
+  absent_days: number;
+  approved_leave_days: number;
+  missing_punch_records: number;
+  worked_holiday_days: number;
+  worked_rest_days: number;
+  attendance_rate: number | null;
+  attendance_rate_status: "final" | "provisional" | "unavailable";
+  lop_days: number;
+}
+
+export interface Insight360PresentationTotals {
+  records: number;
+  employees?: number;
+  by_status: Record<string, number>;
+  by_group: Record<string, number>;
+  measures: Insight360AttendanceMeasures;
+  minutes: Record<string, Insight360MinutesCoverage>;
+}
+
+export interface Insight360PresentationGroup extends Insight360PresentationTotals {
+  key: string | null;
+  label: string;
+}
+
+export interface Insight360DailyRow {
+  date: string;
+  by_group: Record<string, number>;
+  employees: number;
+}
+
+export interface Insight360Presentation {
+  kind: string;
+  schema: { columns: Insight360PresentationColumn[] };
+  parameters: { filters: Insight360Filter[]; sorts: Insight360Sort[]; search: string; group_by: string | null };
+  freshness: { data_as_of: string | null; refresh_tier: string };
+  scope: { level: string; description: string };
+  totals: Insight360PresentationTotals;
+  groups: Insight360PresentationGroup[];
+  daily: { rows: Insight360DailyRow[]; truncated: boolean } | null;
+  statuses: Array<{ key: string; label: string; group: string | null }>;
+  status_groups: Array<{ key: string; label: string }>;
+  options: { departments: string[] };
+  state: { status: "ok" | "empty" | "unavailable" };
+  limits: { page_size_max: number; pdf_row_limit: number; export_row_limit: number };
 }
 
 export interface Insight360Recipient {
@@ -106,6 +187,7 @@ export interface Insight360Recipient {
 
 export interface Insight360Export {
   uuid: string;
+  notification_status?: "pending" | "dispatched" | "skipped" | "failed" | "unconfirmed" | null;
   run_uuid: string;
   report_name: string;
   format: "csv" | "xlsx" | "pdf";
@@ -189,6 +271,7 @@ export interface Insight360WidgetDescriptor {
 }
 
 export interface Insight360WidgetData extends Insight360WidgetDescriptor {
+  scope_mode?: "company" | "team" | "self" | "none";
   data: {
     columns: string[];
     rows: Array<Record<string, unknown>>;
@@ -215,25 +298,33 @@ export interface Insight360Dashboard {
     items: Insight360LayoutItem[];
   };
   widgets: Insight360WidgetData[];
-  scope: { company_id: number; user_id: number };
+  unavailable_widgets?: string[];
+  scope: { company_id: number; user_id: number; mode?: "company" | "team" | "self" | "none" };
 }
 
+/** "calculated" and "reconstructed" are not independently reconciled; "unavailable" has no value (never zero). "reconciled"/"variance" are legacy values. */
+export type Insight360SnapshotState = "calculated" | "reconstructed" | "unavailable" | "reconciled" | "variance";
+
 export interface Insight360TrendMetric {
-  key: "headcount_total" | "workforce_cost" | "absenteeism_rate";
+  key: "headcount_total" | "headcount_records" | "headcount_probation" | "joiners" | "leavers" | "workforce_cost" | "absenteeism_rate";
   label: string;
+  definition?: string;
   unit: "employees" | "PKR" | "percent";
   sensitivity: Insight360Sensitivity;
   latest_value: number | null;
+  latest_state?: Insight360SnapshotState | null;
+  latest_caveat?: string | null;
   change: number | null;
   data_as_of: string | null;
   points: Array<{
     uuid: string;
     date: string;
-    value: number;
+    value: number | null;
     numerator: number | null;
     denominator: number | null;
     source_count: number;
-    status: "reconciled" | "variance";
+    status: Insight360SnapshotState;
+    caveat?: string | null;
   }>;
 }
 
@@ -264,11 +355,16 @@ export interface Insight360RefreshJob {
   uuid: string;
   job_type: "snapshots" | "attrition" | "catalogue";
   status: "running" | "success" | "failed";
-  records_processed: number;
+  records_processed: number | null;
   error_message: string | null;
   started_at: string;
   completed_at: string | null;
   duration_ms: number | null;
+}
+
+export interface Insight360ExternalLinks {
+  eligible: boolean;
+  links: { uuid: string; created_at: string; expires_at: string | null; can_export: boolean; view_count: number }[];
 }
 
 export interface Insight360ExternalShare {
@@ -396,6 +492,13 @@ export interface Insight360CatalogueWaveReport {
   signoff_status: "pending_sme" | "approved" | "rejected" | "not_applicable";
   signed_off_at: string | null;
   reconciliation: null | {
+    is_current?: boolean;
+    review: null | {
+      uuid: string;
+      version: number;
+      source: Record<string, number>;
+      report: Record<string, number>;
+    };
     status: "passed" | "failed";
     source_row_count: number;
     materialized_row_count: number;
@@ -449,6 +552,7 @@ export interface Insight360CatalogueInventory {
 }
 
 export interface Insight360ReleaseCheck {
+  revision: string | null;
   key: string;
   category: string;
   label: string;
@@ -462,6 +566,7 @@ export interface Insight360ReleaseCheck {
 }
 
 export interface Insight360ReleaseReadiness {
+  formula_reviews?: { wave: number; total: number; approved: number; awaiting_review: number; needs_reconciliation: number }[];
   summary: {
     total: number;
     passed: number;
@@ -469,6 +574,7 @@ export interface Insight360ReleaseReadiness {
     failed: number;
     waived: number;
     open_release_blockers: number;
+    open_required_checks: number;
     release_ready: boolean;
   };
   permissions: { can_manage: boolean };
@@ -476,6 +582,7 @@ export interface Insight360ReleaseReadiness {
 }
 
 export interface Insight360ReleaseAuditRun {
+  is_stale?: boolean;
   uuid: string;
   status: "pending" | "running" | "complete" | "failed";
   sample_size: number;
@@ -507,4 +614,91 @@ export interface Insight360Overview {
     can_export: boolean;
     can_manage_dashboards: boolean;
   };
+}
+
+export type Insight360AccessCategory = "run" | "export" | "share" | "schedule";
+
+/** One row of the analytics access log (decision D-6). Filter values are never returned. */
+export interface Insight360AccessEvent {
+  uuid: string;
+  occurred_at: string | null;
+  event: "report_run" | "export_requested" | "export_downloaded" | "report_shared" | "share_revoked" | "public_link_viewed" | "public_link_downloaded" | "schedule_run";
+  via: "signed_in" | "public_link";
+  actor: { id: number; name: string | null };
+  report: string | null;
+  record_count: number | null;
+  file_name: string | null;
+  operation: string | null;
+  ip_address: string | null;
+}
+
+export interface Insight360AccessEventPage {
+  items: Insight360AccessEvent[];
+  meta: { current_page: number; last_page: number; per_page: number; total: number };
+}
+
+export interface Insight360PlanningCell { value: number | null; state: string }
+
+/** Workforce Planning Summary (D-5 #26): headcount, recorded departures, labelled history and the advisory forecast. */
+export interface Insight360WorkforcePlanning {
+  as_of: string;
+  current: { active_workforce: number; probationary: number; in_notice_period: number; total_records: number };
+  upcoming_departures: { window_days: number; recorded_exits: number; by_month: Record<string, number> };
+  history: Array<{ month: string; active_workforce: Insight360PlanningCell; joiners: Insight360PlanningCell; leavers: Insight360PlanningCell; net_change: number | null }>;
+  forecast: { as_of_date: string | null; horizon_days: number; headcount_at_forecast: number; expected_exits: number; projected_headcount: number; confidence: string; method: string } | null;
+  notes: string[];
+}
+
+/** Presentation block of the reusable register (Operational Register and Grouped Summary), `kind === "register"`. */
+export interface Insight360RegisterMeasure {
+  sum: number | null;
+  recorded_records: number;
+  total_records: number;
+  coverage: "complete" | "partial" | "unavailable";
+}
+
+export interface Insight360RegisterTotals {
+  records: number;
+  employees: number | null;
+  measures: Record<string, Insight360RegisterMeasure>;
+}
+
+export interface Insight360RegisterPresentation {
+  kind: "register";
+  identity: { date_field: string | null; family: string | null; description: string | null; record_noun: string };
+  schema: { columns: Array<Omit<Insight360PresentationColumn, "format"> & { format: Insight360ColumnFormat | "decimal_2" }> };
+  group_choices: Array<{ key: string; label: string; field: string }>;
+  parameters: { filters: Insight360Filter[]; sorts: Insight360Sort[]; search: string; group_by: string | null };
+  freshness: { data_as_of: string | null; refresh_tier: string };
+  scope: { level: string; description: string };
+  totals: Insight360RegisterTotals;
+  groups: Array<Insight360RegisterTotals & { key: string | null; label: string }>;
+  options: { filters: Array<{ field: string; label: string; values: string[] }> };
+  state: { status: "ok" | "empty" | "unavailable" };
+  limits: { page_size_max: number };
+}
+
+/** Presentation block of the reusable cross-tab (`kind === "matrix"`). A null cell is "not recorded"; 0 is a recorded zero. */
+export interface Insight360MatrixPresentation {
+  kind: "matrix";
+  identity: { family: string | null; description: string | null; record_noun: string; column_label: string; date_field: string | null };
+  row_fields: Array<{ key: string; label: string }>;
+  columns: Array<{ key: string; label: string }>;
+  measures: Array<{ key: string; label: string }>;
+  column_totals: Record<string, number | null>;
+  grand_totals: Record<string, number | null>;
+  format: [string, string | null];
+  truncated_columns: boolean;
+  parameters: { filters: Insight360Filter[]; sorts: Insight360Sort[]; search: string };
+  options: { filters: Array<{ field: string; label: string; values: string[] }> };
+  freshness: { data_as_of: string | null; refresh_tier: string };
+  scope: { level: string; description: string };
+  state: { status: "ok" | "empty" | "unavailable" };
+  limits: { page_size_max: number };
+}
+
+export interface Insight360MatrixRow {
+  cells: Record<string, number | null>;
+  totals: Record<string, number | null>;
+  [rowField: string]: unknown;
 }

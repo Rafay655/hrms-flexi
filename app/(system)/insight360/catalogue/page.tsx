@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoReports } from "../_components/DemoReports";
+import { ReportLoadError } from "../_components/ReportLoadError";
+
 import Link from "next/link";
 import { Suspense, useMemo, useState, type ComponentType } from "react";
 import { useSearchParams } from "next/navigation";
@@ -36,7 +39,6 @@ import type {
 } from "@/types/insight360";
 import {
   categoryDisplayName,
-  ErrorPanel,
   LoadingPanel,
   reportDescription,
   reportDisplayName,
@@ -68,19 +70,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   audit_trail: "Audit Trail",
   system_flex: "SystemFlex",
   catalogue_wave: "Insight360",
-};
-
-const PROVIDER_STYLES: Record<string, string> = {
-  people_hub: "bg-brand-100 text-brand-600",
-  flexi_hq: "bg-blue-50 text-blue-700",
-  flexi_meta: "bg-brand-100 text-brand-800",
-  time_sync: "bg-blue-50 text-blue-700",
-  leave_ease: "bg-emerald-50 text-emerald-700",
-  pay_edge: "bg-emerald-50 text-emerald-700",
-  expense_hub: "bg-rose-50 text-orange-700",
-  audit_trail: "bg-amber-50 text-amber-700",
-  system_flex: "bg-brand-100 text-brand-700",
-  catalogue_wave: "bg-brand-100 text-brand-700",
 };
 
 const SENSITIVITY_LABELS: Record<Insight360Sensitivity, string> = {
@@ -115,6 +104,15 @@ const SUMMARY_CARD_STYLES = {
     icon: "bg-rose-50 text-rose-500",
   },
 } as const;
+
+/** The modules a report really draws on; falls back to the provider label when the API sent none. */
+function reportModules(report: Insight360ReportDefinition): Array<{ key: string; label: string }> {
+  return report.source_modules && report.source_modules.length > 0 ? report.source_modules : [{ key: report.primary_provider, label: providerLabel(report.primary_provider) }];
+}
+
+function ModuleChips({ report }: { report: Insight360ReportDefinition }) {
+  return <span className="flex flex-wrap gap-1">{reportModules(report).map((module) => <span key={module.key} className="inline-flex rounded bg-brand-100 px-2 py-1 text-xs font-semibold text-brand-800">{module.label}</span>)}</span>;
+}
 
 function providerLabel(value: string): string {
   return PROVIDER_LABELS[value] ?? value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -258,7 +256,7 @@ function ReportTable({
               </td>
               <td className="px-3 py-3 text-gray-700">{categoryDisplayName(report.category)}</td>
               <td className="px-3 py-3 leading-4 text-gray-600">{reportDescription(report.name, report.description)}</td>
-              <td className="px-3 py-3"><span className={`inline-flex rounded px-2 py-1 text-xs font-semibold ${PROVIDER_STYLES[report.primary_provider] ?? "bg-brand-100 text-brand-700"}`}>{providerLabel(report.primary_provider)}</span></td>
+              <td className="px-3 py-3"><ModuleChips report={report} /></td>
               <td className="px-3 py-3 text-gray-700">{CADENCE_LABELS[report.refresh_tier]}</td>
               <td className="px-3 py-3"><AccessLevel sensitivity={report.sensitivity} /></td>
               <td className="px-3 py-3"><AvailabilityBadge provider={providerMap.get(report.primary_provider)} /></td>
@@ -289,7 +287,7 @@ function ReportGrid({ reports, providerMap }: { reports: Insight360ReportDefinit
           <p className="mt-2 line-clamp-2 text-xs leading-5 text-gray-600">{reportDescription(report.name, report.description)}</p>
           <div className="mt-4 flex flex-wrap gap-2 text-xs">
             <span className="rounded bg-brand-100 px-2 py-1 font-semibold text-brand-700">{categoryDisplayName(report.category)}</span>
-            <span className={`rounded px-2 py-1 font-semibold ${PROVIDER_STYLES[report.primary_provider] ?? "bg-brand-100 text-brand-700"}`}>{providerLabel(report.primary_provider)}</span>
+            <ModuleChips report={report} />
           </div>
           <div className="mt-auto flex items-center justify-between gap-3 pt-5">
             <AccessLevel sensitivity={report.sensitivity} />
@@ -335,23 +333,23 @@ function ReportLibrary() {
   const providers = useMemo(() => providersQuery.data ?? [], [providersQuery.data]);
   const providerMap = useMemo(() => new Map(providers.map((item) => [item.key, item])), [providers]);
   const categories = useMemo(() => Array.from(new Set(reports.map((report) => report.category))).sort((a, b) => categoryDisplayName(a).localeCompare(categoryDisplayName(b))), [reports]);
-  const sourceModules = useMemo(() => Array.from(new Set(reports.map((report) => report.primary_provider))).sort((a, b) => providerLabel(a).localeCompare(providerLabel(b))), [reports]);
+  const sourceModules = useMemo(() => Array.from(new Map(reports.flatMap((report) => reportModules(report)).map((module) => [module.key, module.label] as const))).sort((a, b) => a[1].localeCompare(b[1])), [reports]);
   const restrictedCount = reports.filter((report) => report.sensitivity !== "internal").length;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return reports
       .filter((report) => {
-        const searchable = [report.name, report.category, report.description ?? "", report.primary_provider, providerLabel(report.primary_provider)].join(" ").toLowerCase();
+        const searchable = [report.name, report.category, report.description ?? "", reportModules(report).map((module) => module.label).join(" ")].join(" ").toLowerCase();
         return (!term || searchable.includes(term))
           && (category === "all" || report.category === category)
-          && (provider === "all" || report.primary_provider === provider)
+          && (provider === "all" || reportModules(report).some((module) => module.key === provider))
           && (sensitivity === "all" || report.sensitivity === sensitivity)
           && (cadence === "all" || report.refresh_tier === cadence);
       })
       .sort((left, right) => {
-        const leftValue = sortKey === "category" ? categoryDisplayName(left.category) : sortKey === "primary_provider" ? providerLabel(left.primary_provider) : reportDisplayName(left.name);
-        const rightValue = sortKey === "category" ? categoryDisplayName(right.category) : sortKey === "primary_provider" ? providerLabel(right.primary_provider) : reportDisplayName(right.name);
+        const leftValue = sortKey === "category" ? categoryDisplayName(left.category) : sortKey === "primary_provider" ? reportModules(left)[0].label : reportDisplayName(left.name);
+        const rightValue = sortKey === "category" ? categoryDisplayName(right.category) : sortKey === "primary_provider" ? reportModules(right)[0].label : reportDisplayName(right.name);
         return leftValue.localeCompare(rightValue) * (sortDirection === "asc" ? 1 : -1);
       });
   }, [reports, query, category, provider, sensitivity, cadence, sortKey, sortDirection]);
@@ -380,7 +378,7 @@ function ReportLibrary() {
   }
 
   if (definitionsQuery.isLoading) return <div className="min-h-full bg-white p-6"><LoadingPanel label="Loading the report catalogue" /></div>;
-  if (definitionsQuery.error) return <div className="min-h-full bg-white p-6"><ErrorPanel message="The report catalogue is not available right now." /></div>;
+  if (definitionsQuery.error || !definitionsQuery.data) return <ReportLoadError error={definitionsQuery.error} retry={() => void definitionsQuery.refetch()} />;
 
   return (
     <div className="min-h-full bg-brand-100 text-brand-900">
@@ -396,6 +394,7 @@ function ReportLibrary() {
             <Link href="/insight360/definitions/new" className="transition-colors inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-2"><Plus aria-hidden="true" className="h-4 w-4" />Build Custom Report</Link>
           </div>
         </header>
+        {process.env.NODE_ENV === "development" && <DemoReports />}
 
         <section aria-label="Report catalogue summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <SummaryCard title="Available Reports" value={definitionsQuery.data?.meta.total ?? reports.length} description="Active report definitions available within your current scope." icon={FileBarChart} tone="purple" />
@@ -413,7 +412,7 @@ function ReportLibrary() {
               {query && <button type="button" onClick={() => { setQuery(""); setPage(1); }} aria-label="Clear search" className="absolute right-1 top-0 flex h-12 w-11 cursor-pointer items-center justify-center rounded-lg text-gray-600 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"><X aria-hidden="true" className="h-4 w-4" /></button>}
             </label>
             <FilterSelect id="report-topic" label="Topic" value={category} onChange={(value) => { setCategory(value); setPage(1); }}><option value="all">All business areas</option>{categories.map((item) => <option key={item} value={item}>{categoryDisplayName(item)}</option>)}</FilterSelect>
-            <FilterSelect id="report-provider" label="Source Module" value={provider} onChange={(value) => { setProvider(value); setPage(1); }}><option value="all">All modules</option>{sourceModules.map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}</FilterSelect>
+            <FilterSelect id="report-provider" label="Source Module" value={provider} onChange={(value) => { setProvider(value); setPage(1); }}><option value="all">All modules</option>{sourceModules.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</FilterSelect>
             <FilterSelect id="report-sensitivity" label="Sensitivity" value={sensitivity} onChange={(value) => { setSensitivity(value); setPage(1); }}><option value="all">All access levels</option>{Object.entries(SENSITIVITY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</FilterSelect>
             <FilterSelect id="report-cadence" label="Refresh Cadence" value={cadence} onChange={(value) => { setCadence(value); setPage(1); }}><option value="all">All cadences</option>{Object.entries(CADENCE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</FilterSelect>
             <button type="button" onClick={clearFilters} disabled={!hasFilters} className="transition-colors inline-flex min-h-12 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 disabled:cursor-default disabled:opacity-45"><X aria-hidden="true" className="h-4 w-4" />Clear Filters</button>
