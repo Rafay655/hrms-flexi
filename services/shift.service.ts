@@ -34,8 +34,8 @@ export const shiftService = {
     if (!Array.isArray(response.data)) throw new Error('Unexpected shift lookup response.');
     return response.data;
   },
-  async getAll(params?: { page?: number; per_page?: number; search?: string; is_active?: number }): Promise<PaginatedShiftsResponse> {
-    const response = checked((await api.get<Envelope<Shift[] | PaginatedShiftsResponse['data']> & { meta?: PaginatedShiftsResponse['data']['meta'] }>(ROOT, { params })).data);
+  async getAll(params?: { page?: number; per_page?: number; search?: string; is_active?: number }, signal?:AbortSignal): Promise<PaginatedShiftsResponse> {
+    const response = checked((await api.get<Envelope<Shift[] | PaginatedShiftsResponse['data']> & { meta?: PaginatedShiftsResponse['data']['meta'] }>(ROOT, { params, signal })).data);
     const rows = Array.isArray(response.data) ? response.data : response.data?.data;
     const meta = Array.isArray(response.data) ? response.meta : response.data?.meta;
     if (!Array.isArray(rows) || !meta) throw new Error('Unexpected shift listing response.');

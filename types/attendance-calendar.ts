@@ -27,18 +27,21 @@ export interface AttendanceCalendarDay {
   anomalies: string[];
 }
 export interface CalendarEmployee {
-  employee: { id: string; internal_id?: number; employee_code: string; name: string; department_id?: number | null; department: string | null };
+  employee: { id: string;uuid?:string; internal_id?: number; employee_code: string; name: string; department_id?: number | null; department: string | null };
   days: AttendanceCalendarDay[];
   summary: {
     shift_code_counts: Record<string, number>; working_days: number; present_days: number; absent_days: number;
     leave_days: number; holiday_days: number; weekly_off_days: number; half_days: number;
-    total_work_minutes: number; anomaly_count: number; status_counts: Record<string, number>;
+    total_work_minutes: number|null; anomaly_count: number; status_counts: Record<string, number>;
   };
 }
 export interface AttendanceCalendarResponse {
   success: boolean;
   message: string;
   data: { from: string; to: string; shift_legend: CalendarShift[]; employees: CalendarEmployee[] };
-  meta: { total: number; current_page: number; per_page: number; last_page: number };
+  meta: { total: number; current_page: number; per_page: number; last_page: number;timezone?:string;from?:number|null;to?:number|null };
 }
-export interface AttendanceCalendarFilters { date_from: string; date_to: string; page: number; per_page: number }
+export interface AttendanceCalendarFilters { date_from?: string; date_to?: string;month?:string;employee_uuid?:string;employee_id?:string;page?:number;per_page?:number;search?:string;department_id?:number }
+export interface CalendarLookupEmployee {uuid:string;employee_code:string;name:string;department:string|null}
+export interface CalendarEmployeeLookupResponse {success:boolean;message:string;data:CalendarLookupEmployee[];meta:{current_page:number;last_page:number;per_page:number;total:number;from:number|null;to:number|null}}
+

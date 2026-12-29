@@ -1,65 +1,57 @@
-'use client';
-
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
-import { CalendarRange, CheckCircle2, RefreshCw, Users, LockKeyhole, SkipForward, Activity } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { AppLoader } from '@/components/ui/app-loader';
-import { ApiErrorState } from '@/components/ui/api-error-state';
+"use client";
+import {useRef,useState} from 'react';
+import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
+import {RefreshCw,Users,CalendarDays} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {Input} from '@/components/ui/input';
+import {Label} from '@/components/ui/label';
+import {AppLoader} from '@/components/ui/app-loader';
+import {ApiErrorState} from '@/components/ui/api-error-state';
 import SearchableSelect from '@/components/ui/searchable-select';
-import { useAppSelector } from '@/store/hooks';
-import { employeeService } from '@/services/employee.service';
-import { attendanceReprocessService, type ReprocessInput } from '@/services/attendance-reprocess.service';
-import { companyDate } from '@/lib/web-punch';
-import { attendanceDate, attendanceLabel } from '@/lib/attendance-timeline';
-import { showApiError } from '@/lib/error-toast';
-
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export default function AttendanceReprocessingPage() {
-  const company = useAppSelector(state => state.auth.company);
-  const user = useAppSelector(state => state.auth.user?.id);
-  return <Reprocessing key={`${company?.id}-${user}`} company={company?.id} user={user} timeZone={company?.timezone || 'Asia/Karachi'} />;
+import {ListingTable,listingButton} from '@/components/shared/listing-ui';
+import {Modal} from '../../connect-central/access/permissions/permission-dialog';
+import {useAppSelector} from '@/store/hooks';
+import {employeeService} from '@/services/employee.service';
+import {attendanceReprocessService,type ReprocessInput} from '@/services/attendance-reprocess.service';
+import {companyDate} from '@/lib/web-punch';
+import {attendanceDate,attendanceLabel} from '@/lib/attendance-timeline';
+const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export default function AttendanceReprocessingPage(){
+ const company=useAppSelector(state=>state.auth.company),user=useAppSelector(state=>state.auth.user?.id);
+ return <Reprocessing key={`${company?.id}-${user}`} company={company?.id} user={user} timeZone={company?.timezone||'Asia/Karachi'}/>;
 }
-function Reprocessing({ company, user, timeZone }: { company?: string; user?: string; timeZone: string }) {
-  const today = companyDate(timeZone);
-  const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
-  const [toDate, setToDate] = useState(today);
-  const [selected, setSelected] = useState<string[]>([]);
-  const client = useQueryClient();
-  const employees = useQuery({ queryKey: ['time-sync', 'reprocessing-employees', company, user], queryFn: ({ signal }) => employeeService.getAllForBatches(signal), retry: false });
-  const options = [...new Map((employees.data ?? []).map(employee => {
-    const value = String(employee.uuid || employee.id);
-    return [value, { value, label: `${employee.name} · ${employee.employee_code}` }] as const;
-  })).values()].filter(employee => uuidPattern.test(employee.value));
-  const mutation = useMutation({
-    mutationFn: (input: ReprocessInput) => attendanceReprocessService.run(input), retry: false,
-    onError: error => showApiError(error),
-    onSuccess: response => {
-      toast.success(response.message);
-      void client.invalidateQueries({ queryKey: ['time-sync'] });
-      void client.invalidateQueries({ queryKey: ['regularizations'] });
-    },
-  });
-  const result = mutation.data?.data;
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!fromDate || !toDate) { toast.error('Select both dates.'); return; }
-    if (fromDate > toDate) { toast.error('From date must be on or before to date.'); return; }
-    if (selected.some(id => !uuidPattern.test(id))) { toast.error('Select valid employees.'); return; }
-    mutation.mutate({ from_date: fromDate, to_date: toDate, employee_id: selected });
-  }
-  return <div className="space-y-5 p-3">
-    <Card className="border border-gray-100 shadow-sm">
-      <CardHeader className="border-b"><div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-[#1E1B4B]"><RefreshCw className="h-5 w-5" /></span><div><CardTitle className="text-2xl font-semibold text-gray-900">Attendance Reprocessing</CardTitle><p className="mt-1 text-sm text-gray-500">Recalculate attendance for a date range and employee scope.</p></div></div></CardHeader>
-      <CardContent className="p-6"><form onSubmit={submit} className="space-y-5"><fieldset disabled={mutation.isPending} className="space-y-5"><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-1.5"><Label htmlFor="reprocess-from">From date *</Label><Input id="reprocess-from" type="date" required max={toDate || undefined} value={fromDate} onChange={event => setFromDate(event.target.value)} /></div><div className="space-y-1.5"><Label htmlFor="reprocess-to">To date *</Label><Input id="reprocess-to" type="date" required min={fromDate || undefined} value={toDate} onChange={event => setToDate(event.target.value)} /></div></div><div className="space-y-2"><div className="flex items-center justify-between gap-3"><Label htmlFor="reprocess-employees">Employees (optional)</Label>{selected.length > 0 && <button type="button" className="text-xs font-medium text-brand-700 hover:underline" onClick={() => setSelected([])}>Clear selection</button>}</div><SearchableSelect id="reprocess-employees" multiple value={selected} options={options} onChange={setSelected} widthClass="w-full" placeholder="All employees — select to narrow the scope" searchPlaceholder="Search name or employee code…" disabled={mutation.isPending || employees.isPending || employees.isError} isLoading={employees.isPending} /><p className="text-xs text-gray-500">Leave empty to reprocess attendance for all employees in the current company.</p>{employees.isError && <ApiErrorState error={employees.error} onRetry={() => void employees.refetch()} />}</div></fieldset>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-blue-100 bg-blue-50 p-4"><div className="flex items-start gap-2.5 text-sm text-gray-600"><Users className="mt-0.5 h-4 w-4 shrink-0 text-[#1E1B4B]" /><div><p className="font-medium text-gray-900">{selected.length ? `${selected.length} selected ${selected.length === 1 ? 'employee' : 'employees'}` : 'All employees'}</p><p className="mt-1 text-xs">{fromDate && toDate ? `${attendanceDate(fromDate, 'short')} – ${attendanceDate(toDate, 'short')}` : 'Select a date range'} · Inclusive date range</p></div></div><Button type="submit" disabled={mutation.isPending || !fromDate || !toDate || fromDate > toDate} className="bg-[#1E1B4B] text-white hover:bg-[#2A2675]">{mutation.isPending ? <AppLoader variant="inline" label="Reprocessing attendance…" /> : <><RefreshCw className="mr-2 h-4 w-4" />{selected.length ? 'Reprocess selected employees' : 'Reprocess all employees'}</>}</Button></div>
-      {mutation.isPending && <div role="status" className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">Attendance is being reprocessed. The results will appear when the server responds.</div>}
-      </form></CardContent>
-    </Card>
-    {result && <Card className="border border-gray-100 shadow-sm"><CardHeader className="border-b"><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-emerald-600" /><CardTitle className="text-lg font-semibold text-gray-900">Reprocessing results</CardTitle></div><span className="rounded-full border border-brand-200 bg-brand-100 px-2.5 py-1 text-xs font-medium capitalize text-brand-800">{result.status.replaceAll('_', ' ')}</span></div><p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500"><CalendarRange className="h-3.5 w-3.5" />{result.from_date} – {result.to_date}</p></CardHeader><CardContent className="space-y-5 p-6"><dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[{ label: 'Employees', value: result.employees, icon: Users }, { label: 'Processed', value: result.processed, icon: Activity }, { label: 'Locked', value: result.locked, icon: LockKeyhole }, { label: 'Skipped', value: result.skipped, icon: SkipForward }].map(item => <div key={item.label} className="rounded-xl border border-gray-200 bg-gray-50/60 p-4"><dt className="flex items-center gap-2 text-xs text-gray-500"><item.icon className="h-4 w-4 text-brand-600" />{item.label}</dt><dd className="mt-2 text-2xl font-semibold tabular-nums text-[#1E1B4B]">{item.value.toLocaleString()}</dd></div>)}</dl><div className="overflow-hidden rounded-lg border border-gray-200"><table className="w-full"><caption className="sr-only">Attendance results by status</caption><thead className="border-b border-gray-200 bg-gray-50"><tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-700"><th scope="col" className="px-6 py-3">Attendance status</th><th scope="col" className="px-6 py-3 text-right">Records</th></tr></thead><tbody className="divide-y divide-gray-100">{Object.entries(result.by_status ?? {}).length ? Object.entries(result.by_status).map(([status, count]) => <tr key={status} className="text-sm transition-colors hover:bg-gray-50"><td className="px-6 py-4 capitalize text-gray-700">{attendanceLabel(status)}</td><td className="px-6 py-4 text-right font-medium tabular-nums text-gray-900">{count.toLocaleString()}</td></tr>) : <tr><td colSpan={2} className="px-6 py-8 text-center text-sm text-gray-500">No attendance statuses returned.</td></tr>}</tbody></table></div></CardContent></Card>}
-  </div>;
+function Reprocessing({company,user,timeZone}:{company?:string;user?:string;timeZone:string}){
+ const today=companyDate(timeZone),client=useQueryClient(),lock=useRef(false);
+ const [from,setFrom]=useState(`${today.slice(0,7)}-01`),[to,setTo]=useState(today);
+ const [scope,setScope]=useState<'all'|'selected'>('all'),[selected,setSelected]=useState<string[]>([]);
+ const [error,setError]=useState(''),[review,setReview]=useState<ReprocessInput|null>(null);
+ const employees=useQuery({queryKey:['time-sync','reprocessing-employees',company,user],queryFn:({signal})=>employeeService.getAllForBatches(signal),enabled:scope==='selected',retry:false,gcTime:0});
+ const options=[...new Map((employees.data??[]).map(employee=>{const value=String(employee.uuid||employee.id);return [value,{value,label:`${employee.name} · ${employee.employee_code}`}] as const;})).values()].filter(employee=>uuidPattern.test(employee.value));
+ const mutation=useMutation({mutationFn:attendanceReprocessService.run,retry:false,gcTime:0,onSuccess:()=>{setReview(null);void client.invalidateQueries({queryKey:['time-sync']});void client.invalidateQueries({queryKey:['regularizations']});},onSettled:()=>{lock.current=false;}});
+ const result=mutation.data?.data;
+ function submit(event:React.FormEvent){
+  event.preventDefault();if(mutation.isPending)return;
+  if(!from||!to){setError('Select both dates.');return;}
+  if(from>to){setError('From date must be on or before to date.');return;}
+  if(scope==='selected'&&!selected.length){setError('Select at least one employee or choose All employees.');return;}
+  if(selected.some(id=>!uuidPattern.test(id))){setError('Select valid employees.');return;}
+  setError('');mutation.reset();setReview({from_date:from,to_date:to,employee_id:scope==='selected'?[...selected]:[]});
+ }
+ return <div className="min-w-0 space-y-5 py-2 font-sidebar [&_button]:rounded-none [&_input]:rounded-none">
+  <header><h1 className="text-2xl font-semibold tracking-tight text-primary">Attendance Reprocessing</h1><p className="mt-1 text-sm text-muted-foreground">Recalculate attendance for a date range and employee scope.</p></header>
+  <form onSubmit={submit} className="border border-border bg-background" noValidate>
+   <div className="border-b border-border px-4 py-3"><h2 className="text-sm font-semibold text-primary">Reprocessing scope</h2><p className="mt-1 text-xs text-muted-foreground">Review the dates and employees before starting.</p></div>
+   <fieldset disabled={mutation.isPending} className="grid gap-5 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+    <section className="space-y-4"><h3 className="flex items-center gap-2 text-sm font-medium text-primary"><CalendarDays className="size-3.5"/>Date range</h3><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="reprocess-from">From date *</Label><Input id="reprocess-from" type="date" required max={to||undefined} value={from} onChange={event=>{setFrom(event.target.value);setError('');}}/></div><div className="space-y-2"><Label htmlFor="reprocess-to">To date *</Label><Input id="reprocess-to" type="date" required min={from||undefined} value={to} onChange={event=>{setTo(event.target.value);setError('');}}/></div></div><p className="text-xs text-muted-foreground">Both dates are included. Dates use {timeZone}.</p></section>
+    <section className="space-y-4 lg:border-l lg:border-border lg:pl-5"><h3 className="flex items-center gap-2 text-sm font-medium text-primary"><Users className="size-3.5"/>Employees</h3><div className="flex flex-wrap border-b border-border" role="group" aria-label="Employee scope">{([{value:'all',label:'All employees'},{value:'selected',label:'Selected employees'}] as const).map(item=><Button key={item.value} type="button" variant="ghost" aria-pressed={scope===item.value} className={listingButton+` border-b-2 ${scope===item.value?'border-primary bg-primary/5 text-primary':'border-transparent text-muted-foreground'}`} onClick={()=>{setScope(item.value);setSelected([]);setError('');}}>{item.label}</Button>)}</div>
+     {scope==='all'?<p className="text-sm text-muted-foreground">Attendance will be reprocessed for all employees in the current company.</p>:<div className="space-y-2"><div className="flex justify-between gap-2"><Label htmlFor="reprocess-employees">Select employees *</Label>{selected.length>0&&<button type="button" className="text-xs text-primary hover:underline" onClick={()=>setSelected([])}>Clear selection</button>}</div><SearchableSelect id="reprocess-employees" icon={Users} multiple value={selected} options={options} onChange={value=>{setSelected(value);setError('');}} widthClass="w-full" placeholder="Search and select employees" searchPlaceholder="Search name or employee code…" disabled={mutation.isPending||employees.isPending||employees.isError} isLoading={employees.isPending}/>{employees.isError&&<ApiErrorState error={employees.error} onRetry={()=>void employees.refetch()}/>}<p className="text-xs text-muted-foreground">{selected.length} employees selected. Only these employees will be included.</p></div>}
+    </section>
+   </fieldset>
+   {error&&<p role="alert" className="mx-4 mb-4 border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
+   {mutation.error&&!review&&<div className="px-4 pb-4"><ApiErrorState error={mutation.error}/></div>}
+   <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3"><span className="text-xs text-muted-foreground">{scope==='all'?'All company employees':`${selected.length} selected employees`} · {from&&to?`${attendanceDate(from,'short')} – ${attendanceDate(to,'short')}`:'Choose dates'}</span><Button type="submit" className={listingButton} disabled={mutation.isPending}>{mutation.isPending?<AppLoader variant="inline" label="Reprocessing…"/>:<><RefreshCw className="size-3.5"/>Review & reprocess</>}</Button></footer>
+  </form>
+  {review&&<Modal title="Confirm attendance reprocessing" description="Verify the employee scope and date range before continuing." busy={mutation.isPending} onClose={()=>setReview(null)} footer={<><Button variant="outline" disabled={mutation.isPending} onClick={()=>setReview(null)}>Cancel</Button><Button disabled={mutation.isPending} onClick={()=>{if(lock.current)return;lock.current=true;mutation.mutate(review);}}>{mutation.isPending?<AppLoader variant="inline" label="Reprocessing attendance…"/>:'Start reprocessing'}</Button></>}><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-xs text-muted-foreground">Employee scope</dt><dd className="mt-1 font-medium">{review.employee_id.length?`${review.employee_id.length} selected ${review.employee_id.length===1?'employee':'employees'}`:'All employees in this company'}</dd></div><div><dt className="text-xs text-muted-foreground">Date range</dt><dd className="mt-1 font-medium">{review.from_date} – {review.to_date}</dd></div></dl><p className="text-sm text-muted-foreground">The server applies its attendance and locking rules. Results are shown after it responds.</p>{mutation.isPending&&<p role="status" className="text-xs text-muted-foreground">Reprocessing is in progress. Please wait for the server response.</p>}{mutation.error&&<ApiErrorState error={mutation.error}/>}</Modal>}
+  {result&&<section className="space-y-4 border border-border bg-background"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3"><div><h2 className="text-base font-semibold text-primary">Reprocessing results</h2><p className="mt-1 text-xs text-muted-foreground">{result.from_date} – {result.to_date}</p></div><span className="border border-primary/15 bg-primary/5 px-2 py-1 text-xs capitalize text-primary">{result.status.replaceAll('_',' ')}</span></header><dl className="grid grid-cols-2 gap-3 px-4 lg:grid-cols-4">{[{label:'Employees',value:result.employees},{label:'Processed',value:result.processed},{label:'Locked',value:result.locked},{label:'Skipped',value:result.skipped}].map(item=><div key={item.label} className="border border-border bg-muted/20 p-4"><dt className="text-xs text-muted-foreground">{item.label}</dt><dd className="mt-2 text-2xl font-semibold tabular-nums text-primary">{item.value.toLocaleString()}</dd></div>)}</dl><ListingTable rows={Object.entries(result.by_status??{}).map(([status,count])=>({status,count}))} rowKey={row=>row.status} empty="No attendance statuses returned." columns={[{key:'status',label:'Attendance status',render:row=>attendanceLabel(row.status)},{key:'records',label:'Records',className:'text-right tabular-nums',render:row=>row.count.toLocaleString()}]}/></section>}
+ </div>;
 }

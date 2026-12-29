@@ -98,7 +98,7 @@ it("renders real rows, serial numbers and full-set summary counts", async () => 
   mount();
   expect(await screen.findByText("Alex Taylor")).toBeVisible();
   expect(screen.getByText("Missing Punch Out")).toBeVisible();
-  expect(screen.getByRole("columnheader", { name: "SR" })).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "Sr." })).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Actions for EXC-001" }),
   ).toBeVisible();
@@ -120,6 +120,7 @@ it("uses server-side category, status and pagination filters", async () => {
       expect.any(AbortSignal),
     ),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
   fireEvent.change(screen.getByLabelText("Filter by status"), {
     target: { value: "escalated" },
   });
@@ -141,6 +142,7 @@ it("prevents invalid date ranges from triggering requests", async () => {
   mount();
   await screen.findByText("Alex Taylor");
   const count = vi.mocked(attendanceExceptionService.list).mock.calls.length;
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
   fireEvent.change(screen.getByLabelText("From date"), {
     target: { value: "2026-01-01" },
   });
@@ -173,10 +175,10 @@ it("handles backend empty responses with zero last_page", async () => {
   });
   mount();
   expect(await screen.findByText("No exceptions found")).toBeVisible();
-  expect(screen.getByText("Page 1 of 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Page 1" })).toHaveAttribute("aria-current","page");
   expect(
     within(
-      screen.getByRole("navigation", { name: "Exceptions pagination" }),
+      screen.getByRole("navigation", { name: "Listing pagination" }),
     ).getByRole("button", { name: "Next page" }),
   ).toBeDisabled();
 });

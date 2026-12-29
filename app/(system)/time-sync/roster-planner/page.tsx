@@ -4,11 +4,12 @@ import { AppLoader } from "@/components/ui/app-loader";
 import { ApiErrorState } from "@/components/ui/api-error-state";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { RosterAssignmentModal } from './components/roster-assignment-modal';
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import {ListingToolbar,ListingTable,ListingPagination,listingButton} from "@/components/shared/listing-ui";
+import {Popover,PopoverContent,PopoverTrigger} from "@/components/ui/popover";
+import {Label} from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -35,26 +36,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  MoreVertical,
-  RefreshCw,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  PlusIcon,
-  Eye,
-  Pencil,
-  Trash2,
-} from "lucide-react";
-import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-  type ColumnDef,
-  type SortingState,
-} from "@tanstack/react-table";
+import {MoreVertical,RefreshCw,PlusIcon,Eye,Pencil,Trash2,SlidersHorizontal,ChevronDown,Users,Clock3,CalendarDays,ListFilter} from 'lucide-react';
 import toast from "react-hot-toast";
 
 import { useEmployees } from "@/hooks/useEmployees";
@@ -87,7 +69,6 @@ const RosterListingPage: React.FC = () => {
   const [dateTo, setDateTo] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [employeeFilterId, setEmployeeFilterId] = useState<string>("");
-  const [sorting, setSorting] = useState<SortingState>([]);
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -177,14 +158,6 @@ const RosterListingPage: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteUuid, setDeleteUuid] = useState<string | null>(null);
 
-  // Reset page when filters change
-  useEffect(() => {
-    setPage(1);
-    setSelectedIds([]);
-  }, [perPage, dateFrom, dateTo, statusFilter, employeeFilterId]);
-
-
-
   // CRUD handlers
   const handleView = (item: RosterAssignment) => {
     setSelectedItem(item);
@@ -261,318 +234,32 @@ const RosterListingPage: React.FC = () => {
     });
   };
 
-  // Table columns
-  const columns: ColumnDef<RosterAssignment & { sr: number }>[] = useMemo(
-    () => [
-      {
-        id: "select",
-        header: ({ table }) => (
-          <Checkbox
-            aria-label="Select all assignments on this page"
-            checked={
-              table.getIsAllRowsSelected() ||
-              (table.getIsSomeRowsSelected() && "indeterminate")
-            }
-            onCheckedChange={(value) => {
-              table.toggleAllRowsSelected(!!value);
-              if (value) {
-                setSelectedIds(
-                  table.getRowModel().rows.map((row) => row.original.id)
-                );
-              } else {
-                setSelectedIds([]);
-              }
-            }}
-          />
-        ),
-        cell: ({ row }) => (
-          <Checkbox
-            aria-label={`Select assignment for ${row.original.employee?.name ?? row.original.employee_id}`}
-            checked={row.getIsSelected()}
-            onCheckedChange={(value) => {
-              row.toggleSelected(!!value);
-              const id = row.original.id;
-              setSelectedIds((prev) =>
-                value
-                  ? [...new Set([...prev, id])]
-                  : prev.filter((uid) => uid !== id)
-              );
-            }}
-          />
-        ),
-      },
-      { accessorKey: "sr", header: "#", cell: ({ row }) => <div className="font-medium">{row.original.sr}</div> },
-      {
-        id: "employee",
-        header: "Employee",
-        cell: ({ row }) => (
-          <div>
-            <div className="font-semibold">{row.original.employee?.name ?? row.original.employee_id}</div>
-            <div className="text-xs text-gray-500">{row.original.employee?.employee_code}</div>
-          </div>
-        ),
-      },
-      {
-        id: "shift",
-        header: "Shift",
-        cell: ({ row }) => (
-          <div>
-            {row.original.shift ? (
-              <div>
-                <div className="font-semibold">{row.original.shift.name}</div>
-                <div className="text-xs text-gray-500">
-                  {row.original.shift.start_time?.slice(0, 5)} – {row.original.shift.end_time?.slice(0, 5)}
-                </div>
-              </div>
-            ) : (
-              <span className="text-gray-400 italic">—</span>
-            )}
-          </div>
-        ),
-      },
-      {
-        accessorKey: "roster_date",
-        header: "Date",
-        cell: ({ row }) => (
-          <div>{row.original.roster_date.split("T")[0] ?? row.original.roster_date.split(" ")[0]}</div>
-        ),
-      },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ row }) => {
-          const status = row.original.status;
-          return (
-            <Badge
-              className={
-                status === "published"
-                  ? "bg-green-100 text-green-800"
-                  : status === "confirmed"
-                  ? "bg-red-100 text-red-800"
-                  : "bg-gray-100 text-gray-800"
-              }
-            >
-              {status}
-            </Badge>
-          );
-        },
-      },
-      {
-        id: "flags",
-        header: "Flags",
-        cell: ({ row }) => (
-          <div className="flex gap-1">
-            {row.original.is_weekly_off && <Badge variant="outline" className="text-xs">WO</Badge>}
-            {row.original.is_holiday && <Badge variant="outline" className="text-xs">H</Badge>}
-          </div>
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <div className="text-right">Actions</div>,
-        cell: ({ row }) => (
-          <div className="flex justify-end"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${row.original.employee?.name ?? row.original.employee_id}`}><MoreVertical className="h-4 w-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-44"><DropdownMenuItem onSelect={() => handleView(row.original)}><Eye className="mr-2 h-4 w-4" />View details</DropdownMenuItem><DropdownMenuItem permission="roster_assignment.edit" onSelect={() => handleEdit(row.original)}><Pencil className="mr-2 h-4 w-4" />Edit</DropdownMenuItem><DropdownMenuItem permission="roster_assignment.delete" className="text-destructive" onSelect={() => handleDelete(row.original.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
-        ),
-      },
-    ],
-    []
-  );
-
-  const rows = useMemo(() => {
-    const startSr = (page - 1) * perPage;
-    return rosters.map((r, idx: number) => ({ ...r, sr: startSr + idx + 1 }));
-  }, [rosters, page, perPage]);
-
-  const table = useReactTable({
-    data: rows,
-    columns,
-    state: { sorting, rowSelection: Object.fromEntries(selectedIds.map(id => [id, true])) },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    manualPagination: true,
-    getRowId: (row) => String(row.id),
-  });
-
-  const showingFrom = totalEntries > 0 ? (page - 1) * perPage + 1 : 0;
-  const showingTo = totalEntries > 0 ? Math.min(page * perPage, totalEntries) : 0;
-
+  const resetSelection=()=>{setPage(1);setSelectedIds([]);};
+  const selectedOnPage=rosters.filter(row=>selectedIds.includes(row.id));
+  const allSelected=rosters.length>0&&selectedOnPage.length===rosters.length;
   return (
-    <div className="p-3">
-      <Card className="border border-gray-100 shadow-sm">
-        <CardHeader className="border-b">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <CardTitle className="text-2xl font-semibold text-gray-900">
-                Roster Planner Directory
-              </CardTitle>
-              <p className="text-sm text-gray-500 mt-1">
-                {totalEntries.toLocaleString()} assignments
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedIds.length > 0 && (
-                <Button permission="roster_assignment.publish"
-                  variant="secondary"
-                  onClick={handlePublishSelected}
-                  disabled={publishMutation.isPending}
-                >
-                  {publishMutation.isPending ? (
-                    <AppLoader variant="inline" label="Saving…" />
-                  ) : null}
-                  Publish Selected ({selectedIds.length})
-                </Button>
-              )}
-              <Button size="sm" variant="outline" disabled={isFetching} onClick={() => void refetch()}><RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />Refresh</Button>
-              <Button permission="roster_assignment.create" size="sm" className="bg-brand-900 hover:bg-brand-800" onClick={handleCreate} disabled={createMutation.isPending}>
-                <PlusIcon className="mr-2 h-4 w-4" /> Add Assignment
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-6">
-          <div className="mb-4 flex flex-wrap items-end gap-3">
-            <div className="min-w-[180px] flex-1 space-y-1.5"><label htmlFor="planner-employee" className="text-xs font-medium text-gray-600">Employee</label><SearchableSelect id="planner-employee" options={employeeOptions} value={employeeFilterId} onChange={setEmployeeFilterId} allLabel="All employees" widthClass="w-full" disabled={isLoadingEmployees} /></div>
-            <div className="w-full space-y-1.5 sm:w-40"><label htmlFor="planner-from" className="text-xs font-medium text-gray-600">From date</label><Input id="planner-from" type="date" value={dateFrom} max={dateTo || undefined} onChange={event => setDateFrom(event.target.value)} /></div>
-            <div className="w-full space-y-1.5 sm:w-40"><label htmlFor="planner-to" className="text-xs font-medium text-gray-600">To date</label><Input id="planner-to" type="date" value={dateTo} min={dateFrom || undefined} onChange={event => setDateTo(event.target.value)} /></div>
-            <div className="w-full space-y-1.5 sm:w-40"><label htmlFor="planner-status" className="text-xs font-medium text-gray-600">Status</label><SearchableSelect id="planner-status" options={STATUS_OPTIONS} value={statusFilter === "all" ? "" : statusFilter} allLabel="All statuses" widthClass="w-full" onChange={value => setStatusFilter(value || "all")} /></div>
-            <div className="flex h-9 items-center gap-2 text-sm text-gray-600"><span>Show</span><SearchableSelect aria-label="Assignments per page" allowAll={false} widthClass="w-28" options={[10,25,50,100].map(value => ({ value: String(value), label: String(value) }))} value={String(perPage)} onChange={value => setPerPage(Number(value))} /><span>entries</span></div>
-            {(dateFrom || dateTo || employeeFilterId || statusFilter !== "all") && <Button variant="ghost" size="sm" onClick={() => { setDateFrom(""); setDateTo(""); setEmployeeFilterId(""); setStatusFilter("all"); }}>Clear filters</Button>}
-          </div>
-
-          {/* Stats */}
-          <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 mb-4 flex flex-wrap gap-3 justify-between items-center text-gray-600">
-            <span className="text-sm">
-              Showing {showingFrom} to {showingTo} of {totalEntries} entries
-            </span>
-            {(isLoading || isFetching) && (
-              <AppLoader variant="inline" label="Loading assignments…" />
-            )}
-          </div>
-
-          {/* Table */}
-          <div className="border border-gray-200 rounded-lg overflow-x-auto" aria-busy={isFetching}>
-            <table className="w-full min-w-[1000px]"><caption className="sr-only">Roster assignments</caption>
-              <thead className="bg-gray-50">
-                {table.getHeaderGroups().map((hg) => (
-                  <tr key={hg.id}>
-                    {hg.headers.map((h) => (
-                      <th
-                        key={h.id}
-                        className="py-3 px-4 text-left text-xs font-semibold uppercase cursor-pointer"
-                        onClick={h.column.getToggleSortingHandler()}
-                      >
-                        <div className="flex items-center gap-1">
-                          {flexRender(h.column.columnDef.header, h.getContext())}
-                          {h.column.getIsSorted() === "asc" ? (
-                            <ChevronRight className="h-4 w-4" />
-                          ) : h.column.getIsSorted() === "desc" ? (
-                            <ChevronLeft className="h-4 w-4" />
-                          ) : null}
-                        </div>
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody className="divide-y">
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={columns.length} className="py-12 text-center">
-                      <AppLoader label="Loading roster assignments…" />
-                    </td>
-                  </tr>
-                ) : error ? (<tr><td colSpan={columns.length} className="p-6"><ApiErrorState error={error} onRetry={() => void refetch()} /></td></tr>) : rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={columns.length} className="py-12 text-center">
-                      No roster assignments found
-                    </td>
-                  </tr>
-                ) : (
-                  table.getRowModel().rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-gray-50">
-                      {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="py-4 px-4 text-sm">
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext()
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Pagination */}
-          {!isLoading && rows.length > 0 && (
-            <div className="flex flex-col gap-4 sm:flex-row justify-between items-center mt-4 border-t bg-gray-50 p-4">
-              <span>
-                Page {page} of {totalPages}
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => changePage(1)}
-                  disabled={isFetching || page === 1}
-                >
-                  <ChevronsLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => changePage((p) => Math.max(1, p - 1))}
-                  disabled={isFetching || page === 1}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let num;
-                  if (totalPages <= 5) num = i + 1;
-                  else if (page <= 3) num = i + 1;
-                  else if (page >= totalPages - 2) num = totalPages - 4 + i;
-                  else num = page - 2 + i;
-                  return (
-                    <Button
-                      key={num}
-                      variant={page === num ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => changePage(num)}
-                    >
-                      {num}
-                    </Button>
-                  );
-                })}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => changePage((p) => Math.min(totalPages, p + 1))}
-                  disabled={isFetching || page === totalPages}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => changePage(totalPages)}
-                  disabled={isFetching || page === totalPages}
-                >
-                  <ChevronsRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+    <div className="min-w-0 space-y-4 py-2 font-sidebar [&_button:not([role=switch])]:rounded-none">
+      <header><h1 className="text-2xl font-semibold tracking-tight text-primary">Roster Planner</h1><p className="mt-1 text-sm text-muted-foreground">Plan employee shifts, review assignments and publish selected rosters.</p></header>
+      <section aria-label="Roster assignments" className="min-w-0 overflow-hidden border border-border bg-background">
+        <ListingToolbar filters={<><Popover><PopoverTrigger asChild><Button variant="outline" className={listingButton+' bg-brand-500/30'}><SlidersHorizontal className="size-3.5"/>Filter{dateFrom||dateTo||employeeFilterId||statusFilter!=='all'?' (active)':''}<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-[min(380px,calc(100vw-2rem))] space-y-4 rounded-none font-sidebar [&_input]:rounded-none"><h2 className="text-sm font-semibold text-primary">Filter assignments</h2><div className="space-y-2"><Label htmlFor="planner-employee">Employee</Label><SearchableSelect id="planner-employee" icon={Users} options={employeeOptions} value={employeeFilterId} allLabel="All employees" widthClass="w-full" disabled={isLoadingEmployees} onChange={value=>{setEmployeeFilterId(value);resetSelection();}}/></div><div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label htmlFor="planner-from">From date</Label><Input id="planner-from" type="date" value={dateFrom} max={dateTo||undefined} onChange={event=>{setDateFrom(event.target.value);resetSelection();}}/></div><div className="space-y-2"><Label htmlFor="planner-to">To date</Label><Input id="planner-to" type="date" value={dateTo} min={dateFrom||undefined} onChange={event=>{setDateTo(event.target.value);resetSelection();}}/></div></div><div className="space-y-2"><Label htmlFor="planner-status">Status</Label><SearchableSelect id="planner-status" icon={ListFilter} options={STATUS_OPTIONS} value={statusFilter==='all'?'':statusFilter} allLabel="All statuses" widthClass="w-full" onChange={value=>{setStatusFilter(value||'all');resetSelection();}}/></div><Button variant="outline" className={listingButton} onClick={()=>{setDateFrom('');setDateTo('');setEmployeeFilterId('');setStatusFilter('all');resetSelection();}}>Clear filters</Button></PopoverContent></Popover><Button variant="outline" size="icon" className={listingButton} aria-label="Refresh roster assignments" disabled={isFetching} onClick={()=>{setSelectedIds([]);void refetch();}}><RefreshCw className="size-3.5"/></Button>{selectedIds.length>0&&<><span className="text-xs text-muted-foreground">{selectedIds.length} selected</span><Button variant="ghost" className={listingButton} disabled={publishMutation.isPending} onClick={()=>setSelectedIds([])}>Clear selection</Button></>}</>} actions={<>{selectedIds.length>0&&<Button permission="roster_assignment.publish" variant="outline" className={listingButton} disabled={publishMutation.isPending||isFetching} onClick={handlePublishSelected}>{publishMutation.isPending?<AppLoader variant="inline" label="Publishing…"/>:`Publish Selected (${selectedIds.length})`}</Button>}<Button permission="roster_assignment.create" className={listingButton} onClick={handleCreate} disabled={createMutation.isPending}><PlusIcon className="size-3.5"/>Add Assignment</Button></>}/>
+        {publishMutation.error&&<div className="p-4"><ApiErrorState error={publishMutation.error}/></div>}
+        {error?<div className="p-5"><ApiErrorState error={error} onRetry={()=>void refetch()}/></div>:<ListingTable rows={rosters} rowKey={row=>row.id} isSelected={row=>selectedIds.includes(row.id)} loading={isLoading?<AppLoader label="Loading roster assignments…"/>:undefined} empty="No roster assignments match the selected filters." columns={[
+          {key:'select',label:<Checkbox aria-label="Select all assignments on this page" checked={allSelected?true:selectedOnPage.length?'indeterminate':false} disabled={isFetching||publishMutation.isPending||!rosters.length} onCheckedChange={checked=>setSelectedIds(checked===true?rosters.map(row=>row.id):[])}/>,className:'w-12',render:row=><Checkbox aria-label={`Select assignment for ${row.employee?.name??row.employee_id}`} checked={selectedIds.includes(row.id)} disabled={isFetching||publishMutation.isPending} onCheckedChange={checked=>setSelectedIds(ids=>checked===true?[...new Set([...ids,row.id])]:ids.filter(id=>id!==row.id))}/>},
+          {key:'sr',label:'Sr.',className:'w-14',render:(_row,index)=>(page-1)*perPage+index+1},
+          {key:'employee',label:'Employee',render:row=><div><p className="font-medium text-primary">{row.employee?.name??'Employee unavailable'}</p><p className="text-xs text-muted-foreground">{row.employee?.employee_code??'—'}</p></div>},
+          {key:'shift',label:'Shift',render:row=><div><p className="font-medium">{row.shift?.name??'No shift assigned'}</p>{row.shift&&<p className="text-xs tabular-nums text-muted-foreground">{row.shift.start_time?.slice(0,5)??'—'} – {row.shift.end_time?.slice(0,5)??'—'}</p>}</div>},
+          {key:'date',label:'Date',className:'whitespace-nowrap tabular-nums',render:row=>row.roster_date.slice(0,10)},
+          {key:'status',label:'Status',className:'w-36',render:row=><span title={row.status} className={'inline-block max-w-32 truncate whitespace-nowrap border px-2 py-1 text-xs '+(row.status==='scheduled'?'border-brand-500/40 bg-brand-500/15 text-primary':'border-primary/15 bg-primary/5 text-primary')}>{STATUS_OPTIONS.find(option=>option.value===row.status)?.label??row.status}</span>},
+          {key:'type',label:'Day type',render:row=>[row.is_weekly_off?'Weekly off':'',row.is_holiday?'Holiday':''].filter(Boolean).join(' · ')||'Working day'},
+          {key:'actions',label:'Actions',className:'w-20 text-right',render:row=><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${row.employee?.name??row.employee_id}`}><MoreVertical className="size-4"/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-44 rounded-none font-sidebar [&_[role=menuitem]]:rounded-none"><DropdownMenuItem onSelect={()=>handleView(row)}><Eye className="size-3.5"/>View details</DropdownMenuItem><DropdownMenuItem permission="roster_assignment.edit" onSelect={()=>handleEdit(row)}><Pencil className="size-3.5"/>Edit</DropdownMenuItem><DropdownMenuItem permission="roster_assignment.delete" className="text-destructive" onSelect={()=>handleDelete(row.id)}><Trash2 className="size-3.5"/>Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}
+        ]}/>}
+        <ListingPagination page={data?.meta?.current_page??page} pages={Math.max(1,totalPages)} total={totalEntries} count={rosters.length} size={data?.meta?.per_page??perPage} onPage={changePage} onSize={value=>{setPerPage(value);resetSelection();}} disabled={isFetching||publishMutation.isPending}/>
+      </section>
 
       {createOpen && <RosterAssignmentModal onClose={() => setCreateOpen(false)} />}
       {/* Modal */}
       <Dialog open={isModalOpen} onOpenChange={open => { if (!isSaving) setIsModalOpen(open); }}>
-        <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogContent className="rounded-none border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <DialogHeader className="border-b bg-muted/30 px-6 py-5 pr-14 text-left">
             <DialogTitle>
               {modalMode === "create"
@@ -592,7 +279,7 @@ const RosterListingPage: React.FC = () => {
             <div className="min-w-0 space-y-1.5">
               <label htmlFor="assignment-employee" className="text-sm font-medium">Employee *</label>
               <SearchableSelect
-                id="assignment-employee"
+                id="assignment-employee" icon={Users}
                 options={employeeOptions.some(option => option.value === formData.employee_id) || !formData.employee_id ? employeeOptions : [...employeeOptions, { value: formData.employee_id, label: selectedItem?.employee?.name ?? `Saved employee (${formData.employee_id})` }]}
                 value={formData.employee_id}
                 onChange={(v) =>
@@ -610,7 +297,7 @@ const RosterListingPage: React.FC = () => {
             <div className="min-w-0 space-y-1.5">
               <label htmlFor="assignment-shift" className="text-sm font-medium">Shift</label>
               <SearchableSelect
-                id="assignment-shift"
+                id="assignment-shift" icon={Clock3}
                 options={shiftOptions.some(option => option.value === formData.shift_id) || !formData.shift_id ? shiftOptions : [...shiftOptions, { value: formData.shift_id, label: selectedItem?.shift?.name ?? `Saved shift (${formData.shift_id})` }]}
                 value={formData.shift_id}
                 onChange={(v) =>
@@ -637,7 +324,7 @@ const RosterListingPage: React.FC = () => {
               />
             </div>
             {/* Checkboxes */}
-            <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-gray-50 p-3 sm:col-span-2">
+            <div className="flex flex-wrap items-center gap-4 rounded-none border bg-muted/30 p-3 sm:col-span-2">
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
                   checked={formData.is_weekly_off}
@@ -685,7 +372,7 @@ const RosterListingPage: React.FC = () => {
             <div className="min-w-0 space-y-1.5">
               <label htmlFor="assignment-template" className="text-sm font-medium">Template</label>
               <SearchableSelect
-                id="assignment-template"
+                id="assignment-template" icon={CalendarDays}
                 options={templateOptions.some(option => option.value === formData.template_id) || !formData.template_id ? templateOptions : [...templateOptions, { value: formData.template_id, label: selectedItem?.template?.name ?? `Saved template (${formData.template_id})` }]}
                 value={formData.template_id}
                 onChange={(v) =>
@@ -702,7 +389,7 @@ const RosterListingPage: React.FC = () => {
             {/* Notes */}
             <div className="min-w-0 space-y-1.5 sm:col-span-2">
               <label htmlFor="assignment-notes" className="text-sm font-medium">Notes</label>
-              <textarea id="assignment-notes" className="min-h-24 w-full rounded-md border border-input px-3 py-2 text-sm"
+              <textarea id="assignment-notes" className="min-h-24 w-full rounded-none border border-input px-3 py-2 text-sm"
                 value={formData.notes}
                 onChange={(e) =>
                   setFormData((p) => ({ ...p, notes: e.target.value }))
@@ -712,6 +399,7 @@ const RosterListingPage: React.FC = () => {
               />
             </div>
           </fieldset>
+          {modalMode!=="view"&&(createMutation.error||updateMutation.error)&&<div className="px-6 pb-4"><ApiErrorState error={modalMode==="create"?createMutation.error:updateMutation.error}/></div>}
           <DialogFooter className="shrink-0 border-t bg-muted/30 px-6 py-4">
             {modalMode !== "view" ? (
               <>
@@ -744,20 +432,21 @@ const RosterListingPage: React.FC = () => {
         open={!!deleteUuid}
         onOpenChange={open => { if (!open && !deleteMutation.isPending) setDeleteUuid(null); }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-none border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Assignment?</AlertDialogTitle>
             <AlertDialogDescription>
               This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteMutation.error&&<ApiErrorState error={deleteMutation.error}/>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteMutation.isPending}>
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={event => { event.preventDefault(); confirmDelete(); }}
-              className="bg-red-600 hover:bg-red-700"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={deleteMutation.isPending}
             >
               {deleteMutation.isPending && (

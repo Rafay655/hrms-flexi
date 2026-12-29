@@ -5,11 +5,11 @@ import { ApiErrorState } from "@/components/ui/api-error-state";
 import { AppLoader } from "@/components/ui/app-loader";
 import React, { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {ListingPage,ListingToolbar,ListingTable,ListingPagination,listingButton} from "@/components/shared/listing-ui";
+import {Popover,PopoverContent,PopoverTrigger} from "@/components/ui/popover";
+import {Label} from "@/components/ui/label";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import SearchableSelect from "@/components/ui/searchable-select";
-import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,28 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  MoreVertical,
-  RefreshCw,
-  SearchIcon,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Loader2,
-  PlusIcon,
-  Eye,
-  Pencil,
-  Trash2,
-} from "lucide-react";
-import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-  type ColumnDef,
-  type SortingState,
-} from "@tanstack/react-table";
+import {MoreVertical,RefreshCw,PlusIcon,Eye,Pencil,Trash2,SlidersHorizontal,ChevronDown,ListFilter,CalendarDays} from 'lucide-react';
 
 import {
   useRosterTemplates,
@@ -72,10 +51,6 @@ function useDebounced<T>(value: T, delay = 400) {
   return debounced;
 }
 
-function cx(...classes: Array<string | false | null | undefined>) {
-  return classes.filter(Boolean).join(" ");
-}
-
 function formatTemplateType(value?: string) {
   if (!value) return "-";
   return value
@@ -91,7 +66,6 @@ export default function RosterTemplateListingPage() {
   const debouncedSearch = useDebounced(search, 400);
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [activeFilter, setActiveFilter] = useState<string>("all");
-  const [sorting, setSorting] = useState<SortingState>([]);
 
   const isActiveParam =
     activeFilter === "all" ? undefined : activeFilter === "active" ? 1 : 0;
@@ -141,364 +115,55 @@ export default function RosterTemplateListingPage() {
     });
   };
 
-  const rows = useMemo(() => {
-    const startSr = (page - 1) * perPage;
-    return templates.map((template, index: number) => ({
-      ...template,
-      sr: startSr + index + 1,
-    }));
-  }, [templates, page, perPage]);
-
-  const columns: ColumnDef<RosterTemplate & { sr: number }>[] = useMemo(
-    () => [
-      {
-        accessorKey: "sr",
-        header: () => <div className="text-center">#</div>,
-        cell: ({ row }) => (
-          <div className="text-center text-sm font-semibold text-slate-700">
-            {row.original.sr}
-          </div>
-        ),
-      },
-      {
-        accessorKey: "name",
-        header: "Template Name",
-        cell: ({ row }) => (
-          <div className="min-w-[180px]">
-            <p className="text-sm font-semibold text-slate-900">{row.original.name}</p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              {row.original.pattern_data?.length ?? 0} pattern rows configured
-            </p>
-          </div>
-        ),
-      },
-      {
-        accessorKey: "template_type",
-        header: () => <div className="text-center">Type</div>,
-        cell: ({ row }) => (
-          <div className="flex justify-center">
-            <Badge
-              variant="outline"
-              className="rounded-full border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800"
-            >
-              {formatTemplateType(row.original.template_type)}
-            </Badge>
-          </div>
-        ),
-      },
-      {
-        id: "working_days",
-        header: "Working Days",
-        cell: ({ row }) => (
-          <div className="max-w-[180px] text-xs capitalize leading-5 text-muted-foreground">
-            {row.original.working_days?.map(day => day.slice(0, 3)).join(', ') || 'None'}
-          </div>
-        ),
-      },
-      {
-        id: "pattern_count",
-        header: () => <div className="text-center">Patterns</div>,
-        cell: ({ row }) => (
-          <div className="text-center text-sm font-medium text-slate-700">
-            {row.original.pattern_data?.length ?? 0}
-          </div>
-        ),
-      },
-      {
-        accessorKey: "auto_generate",
-        header: () => <div className="text-center">Auto</div>,
-        cell: ({ row }) => (
-          <div className="flex justify-center">
-            {row.original.auto_generate ? (
-              <Badge className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">
-                Yes
-              </Badge>
-            ) : (
-              <span className="text-sm text-slate-400">-</span>
-            )}
-          </div>
-        ),
-      },
-      {
-        accessorKey: "is_active",
-        header: () => <div className="text-center">Status</div>,
-        cell: ({ row }) => (
-          <div className="flex justify-center">
-            <Badge
-              className={cx(
-                "rounded-full px-2.5 py-1 text-xs font-semibold",
-                row.original.is_active
-                  ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-50"
-                  : "bg-rose-50 text-rose-700 hover:bg-rose-50"
-              )}
-            >
-              {row.original.is_active ? "Active" : "Inactive"}
-            </Badge>
-          </div>
-        ),
-      },
-      {
-        id: "actions",
-        header: () => <div className="text-right">Actions</div>,
-        cell: ({ row }) => (
-          <div className="flex justify-end">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${row.original.name}`}>
-                  <MoreVertical className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuItem onSelect={() => handleView(row.original)}><Eye className="mr-2 h-4 w-4" />View details</DropdownMenuItem>
-                <DropdownMenuItem permission="roster_template.edit" onSelect={() => handleEdit(row.original)}><Pencil className="mr-2 h-4 w-4" />Edit</DropdownMenuItem>
-                <DropdownMenuItem permission="roster_template.delete" className="text-destructive" onSelect={() => setDeleteUuid(row.original.id)}><Trash2 className="mr-2 h-4 w-4" />Delete</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ),
-      },
-    ],
-    []
-  );
-
-  const table = useReactTable({
-    data: rows,
-    columns,
-    state: { sorting },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    manualPagination: true,
-  });
-
-  const showingFrom = totalEntries > 0 ? (page - 1) * perPage + 1 : 0;
-  const showingTo = totalEntries > 0 ? Math.min(page * perPage, totalEntries) : 0;
-
   return (
-    <div className="p-3">
-      <div className="space-y-4">
-        <Card className="overflow-hidden border border-gray-100 bg-white shadow-sm">
-          <CardHeader className="border-b border-slate-100 bg-white px-5 py-5 sm:px-6">
-            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-              <div>
-                <CardTitle className="text-2xl font-semibold text-gray-900">Roster Templates Directory</CardTitle>
-                <p className="mt-1 text-sm text-slate-500">
-                  {totalEntries.toLocaleString()} templates • Real-time data
-                  {isFetching && !isLoading ? " • Refreshing..." : ""}
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <Button variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}><RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />Refresh</Button>
-
-                <Button permission="roster_template.create"
-                  className="h-9 gap-2 rounded-lg bg-brand-900 px-4 text-white hover:bg-brand-800"
-                  onClick={handleCreate}
-                >
-                  <PlusIcon className="h-4 w-4" />
-                  Create template
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent className="p-5 sm:p-6">
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-              <div className="relative min-w-[200px] flex-1">
-                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input aria-label="Search roster templates" placeholder="Search roster templates…" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} className="pl-10" />
-              </div>
-              <SearchableSelect aria-label="Filter by template type" widthClass="w-full sm:w-40" value={typeFilter === "all" ? "" : typeFilter} options={TEMPLATE_TYPES} allLabel="All types" onChange={value => { setTypeFilter(value || "all"); setPage(1); }} />
-              <SearchableSelect aria-label="Filter by status" widthClass="w-full sm:w-40" value={activeFilter === "all" ? "" : activeFilter} options={[{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }]} allLabel="All statuses" onChange={value => { setActiveFilter(value || "all"); setPage(1); }} />
-              <div className="flex items-center gap-2 text-sm text-gray-600">
-                <span>Show</span>
-                <SearchableSelect aria-label="Templates per page" widthClass="w-28" allowAll={false} value={String(perPage)} options={[10, 25, 50, 100].map(value => ({ value: String(value), label: String(value) }))} onChange={value => { setPerPage(Number(value)); setPage(1); }} />
-                <span>entries</span>
-              </div>
-              {(search || typeFilter !== "all" || activeFilter !== "all") && <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setTypeFilter("all"); setActiveFilter("all"); setPage(1); }}>Clear filters</Button>}
-            </div>
-
-            <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-gray-600">
-              <span>Showing <strong className="text-gray-900">{showingFrom}</strong> to <strong className="text-gray-900">{showingTo}</strong> of <strong className="text-gray-900">{totalEntries.toLocaleString()}</strong> entries</span>
-              {isFetching && <AppLoader variant="inline" label="Loading…" />}
-            </div>
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white" aria-busy={isFetching}>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px]">
-                  <caption className="sr-only">Roster templates</caption>
-                  <thead className="bg-slate-50">
-                    {table.getHeaderGroups().map((hg) => (
-                      <tr key={hg.id} className="border-b border-slate-200">
-                        {hg.headers.map((h) => (
-                          <th
-                            key={h.id}
-                            scope="col"
-                            aria-sort={h.column.getIsSorted() === "asc" ? "ascending" : h.column.getIsSorted() === "desc" ? "descending" : "none"}
-                            className={`whitespace-nowrap px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-700 ${h.column.id === "actions" ? "w-20 text-right" : h.column.id === "working_days" ? "w-[180px]" : ""}`}
-
-                          >
-                            <button type="button" disabled={!h.column.getCanSort()} onClick={h.column.getToggleSortingHandler()} className={`flex items-center gap-1.5 text-left ${h.column.id === "actions" ? "ml-auto" : ""}`}>
-                              {flexRender(h.column.columnDef.header, h.getContext())}
-                              {h.column.getIsSorted() === "asc" ? (
-                                <ChevronRight className="h-3.5 w-3.5 rotate-90" />
-                              ) : h.column.getIsSorted() === "desc" ? (
-                                <ChevronRight className="h-3.5 w-3.5 -rotate-90" />
-                              ) : null}
-                            </button>
-                          </th>
-                        ))}
-                      </tr>
-                    ))}
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
-                    {isLoading ? (
-                      <tr>
-                        <td colSpan={columns.length} className="px-4 py-16 text-center">
-                          <div className="flex flex-col items-center justify-center gap-3 text-slate-500">
-                            <AppLoader label="Loading roster templates…" />
-                          </div>
-                        </td>
-                      </tr>
-                    ) : error ? (<tr><td colSpan={columns.length} className="p-6"><ApiErrorState error={error} onRetry={() => void refetch()} /></td></tr>) : rows.length === 0 ? (
-                      <tr>
-                        <td colSpan={columns.length} className="px-4 py-16 text-center">
-                          <div className="mx-auto max-w-sm rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-8">
-                            <p className="text-sm font-semibold text-slate-800">No templates found</p>
-                            <p className="mt-1 text-sm text-slate-500">
-                              Try changing filters or create a new roster template.
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      table.getRowModel().rows.map((row) => (
-                        <tr key={row.id} className="transition hover:bg-slate-50/80">
-                          {row.getVisibleCells().map((cell) => (
-                            <td key={cell.id} className={`px-6 py-4 align-middle text-sm text-slate-700 ${cell.column.id === "working_days" ? "w-[180px]" : ""}`}>
-                              {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {!isLoading && rows.length > 0 && (
-              <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm text-slate-500">
-                  Page <span className="font-semibold text-slate-900">{page}</span> of{" "}
-                  <span className="font-semibold text-slate-900">{totalPages}</span>
-                </p>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage(1)}
-                    disabled={isFetching || page === 1}
-                    className="h-9 w-9 rounded-lg border-slate-200 p-0"
-                  >
-                    <ChevronsLeft className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
-                    disabled={page === 1}
-                    className="h-9 w-9 rounded-lg border-slate-200 p-0"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-
-                  {Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
-                    let pageNumber: number;
-
-                    if (totalPages <= 5) pageNumber = index + 1;
-                    else if (page <= 3) pageNumber = index + 1;
-                    else if (page >= totalPages - 2) pageNumber = totalPages - 4 + index;
-                    else pageNumber = page - 2 + index;
-
-                    return (
-                      <Button
-                        key={pageNumber}
-                        type="button"
-                        variant={page === pageNumber ? "default" : "outline"}
-                        size="sm"
-                        onClick={() => setPage(pageNumber)}
-                        className={cx(
-                          "h-9 min-w-9 rounded-lg px-3 text-sm font-semibold",
-                          page === pageNumber
-                            ? "bg-brand-900 text-white hover:bg-brand-800"
-                            : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                        )}
-                      >
-                        {pageNumber}
-                      </Button>
-                    );
-                  })}
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                    disabled={isFetching || page === totalPages}
-                    className="h-9 w-9 rounded-lg border-slate-200 p-0"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage(totalPages)}
-                    disabled={page === totalPages}
-                    className="h-9 w-9 rounded-lg border-slate-200 p-0"
-                  >
-                    <ChevronsRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+    <ListingPage title="Roster Templates" search={search} onSearch={value=>{setSearch(value);setPage(1);}} searchPlaceholder="Search roster templates…">
+      <p className="text-sm text-muted-foreground">Build reusable shift patterns for your team’s rosters.</p>
+      <section aria-label="Roster templates" className="min-w-0 overflow-hidden border border-border bg-background">
+        <ListingToolbar filters={<><Popover><PopoverTrigger asChild><Button variant="outline" className={listingButton+' bg-brand-500/30'}><SlidersHorizontal className="size-3.5"/>Filter{typeFilter!=='all'||activeFilter!=='all'?' (active)':''}<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-72 space-y-4 rounded-none font-sidebar"><h2 className="text-sm font-semibold text-primary">Filter templates</h2><div className="space-y-2"><Label htmlFor="roster-filter-type">Template type</Label><SearchableSelect id="roster-filter-type" icon={CalendarDays} aria-label="Filter by template type" widthClass="w-full" value={typeFilter==='all'?'':typeFilter} options={TEMPLATE_TYPES} allLabel="All types" onChange={value=>{setTypeFilter(value||'all');setPage(1);}}/></div><div className="space-y-2"><Label htmlFor="roster-filter-status">Status</Label><SearchableSelect id="roster-filter-status" icon={ListFilter} aria-label="Filter by status" widthClass="w-full" value={activeFilter==='all'?'':activeFilter} options={[{value:'active',label:'Active'},{value:'inactive',label:'Inactive'}]} allLabel="All statuses" onChange={value=>{setActiveFilter(value||'all');setPage(1);}}/></div><Button variant="outline" className={listingButton} onClick={()=>{setTypeFilter('all');setActiveFilter('all');setPage(1);}}>Clear filters</Button></PopoverContent></Popover><Button variant="outline" size="icon" className={listingButton} aria-label="Refresh roster templates" disabled={isFetching} onClick={()=>void refetch()}><RefreshCw className="size-3.5"/></Button></>} actions={<Button permission="roster_template.create" className={listingButton} onClick={handleCreate}><PlusIcon className="size-3.5"/>Create template</Button>}/>
+        {error?<div className="p-5"><ApiErrorState error={error} onRetry={()=>void refetch()}/></div>:<ListingTable rows={templates} rowKey={row=>row.id} loading={isLoading?<AppLoader label="Loading roster templates…"/>:undefined} empty={search||typeFilter!=='all'||activeFilter!=='all'?'No templates match your search or filters.':'No roster templates yet.'} columns={[
+          {key:'sr',label:'Sr.',className:'w-14',render:(_row,index)=>(page-1)*perPage+index+1},
+          {key:'name',label:'Template',render:row=><button type="button" className="max-w-64 truncate text-left font-medium text-primary hover:underline" title={row.name} onClick={()=>handleView(row)}>{row.name}</button>},
+          {key:'type',label:'Type',render:row=>formatTemplateType(row.template_type)},
+          {key:'days',label:'Working days',className:'capitalize',render:row=>row.working_days?.map(day=>day.slice(0,3)).join(', ')||'Not configured'},
+          {key:'patterns',label:'Pattern days',className:'text-right tabular-nums',render:row=>row.pattern_data?.length??0},
+          {key:'auto',label:'Auto-generate',render:row=>row.auto_generate?'Enabled':'Disabled'},
+          {key:'status',label:'Status',className:'w-28',render:row=><span className={'inline-block whitespace-nowrap border px-2 py-1 text-xs '+(row.is_active?'border-primary/15 bg-primary/5 text-primary':'border-destructive/20 bg-destructive/5 text-destructive')}>{row.is_active?'Active':'Inactive'}</span>},
+          {key:'actions',label:'Actions',className:'w-20 text-right',render:row=><DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8" aria-label={`Actions for ${row.name}`}><MoreVertical className="size-4"/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-44 rounded-none font-sidebar [&_[role=menuitem]]:rounded-none"><DropdownMenuItem onSelect={()=>handleView(row)}><Eye className="size-3.5"/>View details</DropdownMenuItem><DropdownMenuItem permission="roster_template.edit" onSelect={()=>handleEdit(row)}><Pencil className="size-3.5"/>Edit</DropdownMenuItem><DropdownMenuItem permission="roster_template.delete" className="text-destructive" onSelect={()=>setDeleteUuid(row.id)}><Trash2 className="size-3.5"/>Delete</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}
+        ]}/>}
+        <ListingPagination page={data?.meta?.current_page??page} pages={totalPages} total={totalEntries} count={templates.length} size={data?.meta?.per_page??perPage} onPage={setPage} onSize={value=>{setPerPage(value);setPage(1);}} disabled={isFetching||search!==debouncedSearch}/>
+      </section>
 
       {isModalOpen && <RosterTemplateModal mode={modalMode} item={selectedItem ?? undefined} onClose={() => setIsModalOpen(false)} />}
 
       <AlertDialog open={!!deleteUuid} onOpenChange={(open) => { if (!open && !deleteMutation.isPending) setDeleteUuid(null); }}>
-        <AlertDialogContent className="rounded-2xl border-slate-200 bg-white">
+        <AlertDialogContent className="rounded-none border-border bg-background font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-lg font-bold text-slate-950">
+            <AlertDialogTitle className="text-lg font-bold text-primary">
               Delete Template?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-sm text-slate-500">
+            <AlertDialogDescription className="text-sm text-muted-foreground">
               This action cannot be undone. The selected roster template will be permanently removed.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteMutation.error&&<ApiErrorState error={deleteMutation.error}/>}
           <AlertDialogFooter>
             <AlertDialogCancel
               disabled={deleteMutation.isPending}
-              className="rounded-xl border-slate-200"
+              className="rounded-none border-border"
             >
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(event) => { event.preventDefault(); confirmDelete(); }}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
+              className="rounded-none bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={deleteMutation.isPending}
             >
-              {deleteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {deleteMutation.isPending && <AppLoader variant="inline" label="Deleting…"/>}
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </ListingPage>
   );
 }

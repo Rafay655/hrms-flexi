@@ -6,7 +6,7 @@ import { RosterTemplateModal } from './roster-template-modal';
 import { rosterTemplateService } from '@/services/roster-template.service';
 import type { RosterTemplate } from '@/types/roster-template';
 
-vi.mock('@/services/shift.service', () => ({ shiftService: { getAll: vi.fn(async () => ({ data: { data: [{ id: 'shift-1', name: 'Morning', code: 'AM' }], meta: { last_page: 1 } } })) } }));
+vi.mock('@/services/shift.service', () => ({ shiftService: { lookup: vi.fn(async () => [{ id: 'shift-1', name: 'Morning', code: 'AM' }]) } }));
 vi.mock('@/services/roster-template.service', () => ({ rosterTemplateService: { create: vi.fn(async () => ({})), update: vi.fn(async () => ({})) } }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 // Keep interaction tests focused on the form rather than the shared popover implementation.

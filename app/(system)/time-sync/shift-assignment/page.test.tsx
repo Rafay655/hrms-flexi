@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Page from './page';
+vi.mock('@/hooks/use-permissions',()=>({usePermissions:()=>({can:()=>true,canVisit:()=>true})}));
 const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }));
 vi.mock('@/hooks/useEmployees', () => ({ useEmployees: () => ({ data: [{ uuid: 'emp-1', employee_code: 'E01', name: 'Alex' }], isLoading: false }) }));
 vi.mock('@/hooks/useShifts', () => ({ useShifts: () => ({ data: { data: { data: [{ id: 7, name: 'Morning', code: 'AM' }] } }, isLoading: false }) }));

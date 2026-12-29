@@ -5,12 +5,11 @@ import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { 
-  Plus, Eye, Pencil, X, ChevronLeft, ChevronRight, 
-  ChevronsLeft, ChevronsRight, FileClock, MoreVertical, 
-  RefreshCw, Search, Users, User, CheckCircle2, XCircle
+  Plus, Eye, Pencil, X, MoreVertical, RefreshCw, CheckCircle2, XCircle, FileClock, SlidersHorizontal, ChevronDown, ListFilter
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ListingPage, ListingTable, ListingToolbar, ListingPagination, listingButton } from '@/components/shared/listing-ui';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import SearchableSelect from '@/components/ui/searchable-select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
@@ -139,147 +138,28 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
   const rows = list.data?.data ?? [];
   const meta = list.data?.meta;
   const pages = Math.max(1, meta?.last_page ?? 1);
-  const first = rows.length ? (page - 1) * perPage + 1 : 0;
-  const numbers = Array.from({ length: Math.min(5, pages) }, (_, index) => Math.max(1, Math.min(page - 2, pages - 4)) + index);
-  const columnCount = scope === 'team' ? 8 : 7;
-
-  return <div className="p-3">
-    <Card className="border border-gray-100 shadow-sm">
-      <CardHeader className="border-b pb-0">
-        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-          <div>
-            <CardTitle className="text-2xl font-semibold text-gray-900">Regularizations Directory</CardTitle>
-            <p className="mt-1 text-sm text-gray-500">{(meta?.total ?? 0).toLocaleString()} requests • Real-time data</p>
-          </div>
-          <div className="flex items-center gap-2 mb-4 md:mb-0">
-            <Button variant="outline" size="sm" disabled={list.isFetching} onClick={() => void list.refetch()}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${list.isFetching ? 'animate-spin' : ''}`} />Refresh
-            </Button>
-            <Button permission="regularization.create" size="sm" className="bg-[#1E1B4B] hover:bg-[#2A2675]" disabled={!profile.data?.data?.employee.uuid} onClick={() => setEditor('new')}>
-              <Plus className="mr-2 h-4 w-4" />Create request
-            </Button>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex space-x-1 border-b border-gray-200 mt-4">
-          <button
-            onClick={() => { setScope('my'); setPage(1); }}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              scope === 'my' 
-                ? 'border-[#1E1B4B] text-[#1E1B4B]' 
-                : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-            }`}
-          >
-            <User className="h-4 w-4" />
-            My Requests
-          </button>
-          <button
-            onClick={() => { setScope('team'); setPage(1); }}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
-              scope === 'team' 
-                ? 'border-[#1E1B4B] text-[#1E1B4B]' 
-                : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-            }`}
-          >
-            <Users className="h-4 w-4" />
-            Team Requests
-          </button>
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-4 p-6">
-        {profile.isError && <ApiErrorState error={profile.error} onRetry={() => void profile.refetch()} />}
-        
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Search regularizations" placeholder="Search regularizations…" value={search} onChange={event => setSearch(event.target.value)} className="pl-10" />
-          </div>
-          <div className="flex items-center gap-2 text-sm text-gray-600">
-            <span>Show</span>
-            <SearchableSelect aria-label="Requests per page" allowAll={false} widthClass="w-28" value={String(perPage)} options={[10, 25, 50, 100].map(size => ({ value: String(size), label: String(size) }))} onChange={value => { setPerPage(Number(value)); setPage(1); }} />
-            <span>entries</span>
-          </div>
-          <div className="basis-full" />
-          <SearchableSelect aria-label="Filter by status" allLabel="All statuses" value={status} onChange={value => { setStatus(value); setPage(1); }} options={['pending', 'approved', 'rejected', 'escalated'].map(value => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))} widthClass="w-full sm:w-56" />
-          <SearchableSelect aria-label="Filter by correction type" allLabel="All correction types" value={correction} onChange={value => { setCorrection(value); setPage(1); }} options={correctionOptions} widthClass="w-full sm:w-56" />
-          {(search || status || correction) && (
-            <Button variant="ghost" size="sm" onClick={() => { setSearch(''); setDebouncedSearch(''); setStatus(''); setCorrection(''); setPage(1); }}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-gray-600">
-          <span>Showing <strong className="text-gray-900">{first}</strong> to <strong className="text-gray-900">{rows.length ? first + rows.length - 1 : 0}</strong> of <strong className="text-gray-900">{(meta?.total ?? 0).toLocaleString()}</strong> entries</span>
-          {list.isFetching && <AppLoader variant="inline" label="Loading…" />}
-        </div>
-
-        <div className="overflow-hidden rounded-lg border border-gray-200" aria-busy={list.isFetching}>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-left">
-              <caption className="sr-only">Attendance regularizations</caption>
-              <thead className="border-b border-gray-200 bg-gray-50">
-                <tr>
-                  <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">SR. NO.</th>
-                  {scope === 'team' && (
-                    <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">Employee</th>
-                  )}
-                  <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">Attendance date</th>
-                  <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">Correction</th>
-                  <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">Requested times</th>
-                  <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">Reason</th>
-                  <th scope="col" className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-700">Status</th>
-                  <th scope="col" className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wider text-gray-700">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 bg-white">
-                {list.isPending ? (
-                  <tr><td colSpan={columnCount} className="py-12"><AppLoader label="Loading regularizations…" /></td></tr>
-                ) : list.isError ? (
-                  <tr><td colSpan={columnCount} className="px-6 py-12"><ApiErrorState error={list.error} onRetry={() => void list.refetch()} /></td></tr>
-                ) : !rows.length ? (
-                  <tr>
-                    <td colSpan={columnCount} className="py-12 text-center">
-                      <FileClock className="mx-auto h-8 w-8 text-muted-foreground" />
-                      <p className="mt-2 font-medium">No requests found</p>
-                      <p className="text-sm text-muted-foreground">{search || status || correction ? 'Try another search or clear your filters.' : 'No regularization requests to show.'}</p>
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((row, index) => {
-                    const isPending = row.status === 'pending';
-
-                    return (
-                      <tr key={row.id} className="group text-sm transition-colors hover:bg-gray-50">
-                        <td className="px-6 py-4 font-medium text-muted-foreground">{first + index}</td>
-                        
-                        {scope === 'team' && (
-                          <td className="px-6 py-4 align-top">
-                            <p className="font-semibold text-gray-900">{row.employee?.name ?? 'Unknown'}</p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">{row.employee?.employee_code ?? ''}</p>
-                          </td>
-                        )}
-
-                        <td className="px-6 py-4">
-                          <p className="font-semibold text-gray-900">{attendanceDate(row.attendance_date, 'short')}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">{row.attendance_date.slice(0, 4)}</p>
-                        </td>
-                        <td className="px-6 py-4 align-top">{typeLabel(row.correction_type)}</td>
-                        <td className="whitespace-nowrap px-6 py-4 text-sm tabular-nums text-muted-foreground">
-                          <p>In: {attendanceTime(row.requested_in, timeZone)}</p>
-                          <p className="mt-1">Out: {attendanceTime(row.requested_out, timeZone)}</p>
-                        </td>
-                        <td className="px-6 py-4 align-top">
-                          <p className="line-clamp-2 max-w-[240px] break-words text-muted-foreground" title={row.reason}>{row.reason}</p>
-                        </td>
-                        <td className="px-6 py-4 align-top">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium capitalize ${statusTone(row.status)}`}>
-                            {row.status.replaceAll('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-right">
+  return <ListingPage title="My Regularizations" search={search} onSearch={setSearch} searchPlaceholder="Search regularizations…">
+    <p className="text-sm text-muted-foreground">Request attendance corrections and track their progress.</p>
+    <div className="flex border-b border-border" role="group" aria-label="Regularization scope">{([{value:'my',label:'My Requests'},{value:'team',label:'Team Requests'}] as const).map(tab=><Button key={tab.value} variant="ghost" aria-pressed={scope===tab.value} className={listingButton + ` h-10 border-b-2 px-4 ${scope===tab.value?'border-primary bg-primary/5 text-primary':'border-transparent text-muted-foreground'}`} onClick={()=>{setScope(tab.value);setPage(1);}}>{tab.label}</Button>)}</div>
+    {profile.isError && <ApiErrorState error={profile.error} onRetry={()=>void profile.refetch()}/>}
+    <section className="min-w-0 overflow-hidden border border-border bg-background" aria-label="Attendance regularizations">
+      <ListingToolbar filters={<>
+        <Popover><PopoverTrigger asChild><Button variant="outline" className={listingButton + ' bg-brand-500/30'}><SlidersHorizontal className="size-3.5"/>Filter{status||correction?' (active)':''}<ChevronDown className="size-3.5"/></Button></PopoverTrigger><PopoverContent align="start" className="w-80 space-y-4 rounded-none font-sidebar"><h2 className="text-sm font-semibold text-primary">Filter requests</h2>
+          <div className="space-y-2"><Label>Status</Label><SearchableSelect icon={ListFilter} aria-label="Filter by status" allLabel="All statuses" value={status} onChange={value=>{setStatus(value);setPage(1);}} options={['pending','approved','rejected','escalated'].map(value=>({value,label:value.charAt(0).toUpperCase()+value.slice(1)}))} widthClass="w-full"/></div>
+          <div className="space-y-2"><Label>Correction type</Label><SearchableSelect icon={FileClock} aria-label="Filter by correction type" allLabel="All correction types" value={correction} onChange={value=>{setCorrection(value);setPage(1);}} options={correctionOptions} widthClass="w-full"/></div>
+          <Button variant="outline" className={listingButton} onClick={()=>{setSearch('');setDebouncedSearch('');setStatus('');setCorrection('');setPage(1);}}>Clear filters</Button>
+        </PopoverContent></Popover>
+        <Button variant="outline" size="icon" className={listingButton} aria-label="Refresh regularizations" disabled={list.isFetching} onClick={()=>void list.refetch()}><RefreshCw className="size-3.5"/></Button>
+      </>} actions={<Button permission="regularization.create" className={listingButton} disabled={!profile.data?.data?.employee.uuid} onClick={()=>setEditor('new')}><Plus className="size-3.5"/>Create request</Button>}/>
+      {list.isError?<div className="p-5"><ApiErrorState error={list.error} onRetry={()=>void list.refetch()}/></div>:<ListingTable rows={rows} rowKey={row=>row.id} loading={list.isPending?<AppLoader label="Loading regularizations…"/>:undefined} empty={search||status||correction?'No requests match your filters.':'No regularization requests yet.'} columns={[
+        {key:'sr',label:'Sr.',className:'w-14',render:(_row,index)=>(page-1)*perPage+index+1},
+        ...(scope==='team'?[{key:'employee',label:'Employee',render:(row:MyRegularization)=><div><p className="font-medium">{row.employee?.name??'—'}</p><p className="text-xs text-muted-foreground">{row.employee?.employee_code??'—'}</p></div>}]:[]),
+        {key:'date',label:'Attendance date',className:'whitespace-nowrap',render:row=>attendanceDate(row.attendance_date)},
+        {key:'correction',label:'Correction',render:row=>typeLabel(row.correction_type)},
+        {key:'times',label:'Requested times',className:'whitespace-nowrap tabular-nums',render:row=><div><p>In: {attendanceTime(row.requested_in,timeZone)}</p><p className="text-xs text-muted-foreground">Out: {attendanceTime(row.requested_out,timeZone)}</p></div>},
+        {key:'reason',label:'Reason',render:row=><p className="max-w-60 truncate" title={row.reason}>{row.reason}</p>},
+        {key:'status',label:'Status',render:row=><span title={row.status.replaceAll('_',' ')} className={'inline-block max-w-36 truncate whitespace-nowrap border px-2 py-1 text-xs capitalize '+statusTone(row.status)}>{row.status.replaceAll('_',' ')}</span>},
+        {key:'actions',label:'Actions',className:'w-20 text-right',render:row=>(
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Actions for ${row.attendance_date}`}>
@@ -292,7 +172,7 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
                               </DropdownMenuItem>
                               
                               {/* "My" tab actions (Edit / Cancel) */}
-                              {isPending && scope === 'my' && (
+                              {row.status === 'pending' && scope === 'my' && (
                                 <>
                                   <DropdownMenuItem permission="regularization.edit" onSelect={() => setEditor(row)}>
                                     <Pencil className="mr-2 h-4 w-4" />Edit
@@ -304,7 +184,7 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
                               )}
 
                               {/* "Team" tab actions (Approve / Reject) */}
-                              {isPending && scope === 'team' && (
+                              {row.status === 'pending' && scope === 'team' && (
                                 <>
                                   <DropdownMenuItem permission="regularization.approve" onSelect={() => approveMutation.mutate(row.id)} disabled={approveMutation.isPending}>
                                     <CheckCircle2 className="mr-2 h-4 w-4 text-emerald-600" />Approve
@@ -316,40 +196,10 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
                               )}
                             </DropdownMenuContent>
                           </DropdownMenu>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <footer data-table-pagination className="flex flex-col items-center justify-between gap-4 rounded-b-lg border-t border-gray-200 bg-gray-50 px-6 py-4 text-sm text-gray-600 md:flex-row">
-          <span>Page <strong className="text-gray-900">{page}</strong> of <strong className="text-gray-900">{pages}</strong></span>
-          <nav aria-label="Regularization pagination" className="flex flex-wrap items-center justify-center gap-2">
-            {[{ label: 'First page', target: 1, icon: ChevronsLeft }, { label: 'Previous page', target: page - 1, icon: ChevronLeft }].map(item => (
-              <Button key={item.label} variant="outline" size="sm" aria-label={item.label} disabled={!meta || list.isFetching || page <= 1} onClick={() => setPage(item.target)}>
-                <item.icon className="h-4 w-4" />
-              </Button>
-            ))}
-            {numbers.map(number => (
-              <Button key={number} size="sm" variant={number === page ? 'default' : 'outline'} className={`${number === page ? 'border-[#1E1B4B] bg-[#1E1B4B] text-white hover:bg-[#2A2675] hover:text-white' : ''}`} aria-current={number === page ? 'page' : undefined} disabled={!meta || list.isFetching} onClick={() => setPage(number)}>
-                {number}
-              </Button>
-            ))}
-            {[{ label: 'Next page', target: page + 1, icon: ChevronRight }, { label: 'Last page', target: pages, icon: ChevronsRight }].map(item => (
-              <Button key={item.label} variant="outline" size="sm" aria-label={item.label} disabled={!meta || list.isFetching || page >= pages} onClick={() => setPage(item.target)}>
-                <item.icon className="h-4 w-4" />
-              </Button>
-            ))}
-          </nav>
-          <span>{first} – {rows.length ? first + rows.length - 1 : 0} of {(meta?.total ?? 0).toLocaleString()} entries</span>
-        </footer>
-      </CardContent>
-    </Card>
-
+        )}
+      ]}/>}
+      <ListingPagination page={meta?.current_page??page} pages={pages} total={meta?.total??0} count={rows.length} size={meta?.per_page??perPage} onPage={setPage} onSize={value=>{setPerPage(value);setPage(1);}} disabled={list.isFetching||!meta}/>
+    </section>
     {/* Editor Modal (My Tab) */}
     {editor && (
       <RequestEditor 
@@ -364,7 +214,7 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
 
     {/* Detail Modal */}
     <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetail(null); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="rounded-none border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="text-brand-900">Request details</DialogTitle>
           <DialogDescription>{detail ? attendanceDate(detail.attendance_date) : ''}</DialogDescription>
@@ -372,24 +222,24 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
         {detail && (
           <div className="space-y-4 text-sm">
             {scope === 'team' && detail.employee && (
-              <div className="rounded-lg bg-blue-50 p-3">
-                <p className="text-xs text-blue-600 mb-1">Employee</p>
-                <p className="font-semibold text-blue-900">{detail.employee.name}</p>
-                <p className="text-xs text-blue-700">{detail.employee.employee_code}</p>
+              <div className="rounded-none bg-primary/5 p-3">
+                <p className="text-xs text-muted-foreground mb-1">Employee</p>
+                <p className="font-semibold text-primary">{detail.employee.name}</p>
+                <p className="text-xs text-primary">{detail.employee.employee_code}</p>
               </div>
             )}
             <div className="flex items-center justify-between gap-2">
               <span>{typeLabel(detail.correction_type)}</span>
-              <span className={`rounded-full px-2 py-1 text-xs capitalize ${statusTone(detail.status)}`}>{detail.status}</span>
+              <span className={`rounded-none px-2 py-1 text-xs capitalize ${statusTone(detail.status)}`}>{detail.status}</span>
             </div>
-            <div className="grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3">
+            <div className="grid grid-cols-2 gap-3 rounded-none bg-gray-50 p-3">
               <div><p className="text-xs text-gray-500">Requested in</p><p className="mt-1">{detail.requested_in || '—'}</p></div>
               <div><p className="text-xs text-gray-500">Requested out</p><p className="mt-1">{detail.requested_out || '—'}</p></div>
             </div>
             <div><p className="mb-1 text-xs text-gray-500">Reason</p><p className="whitespace-pre-wrap break-words">{detail.reason}</p></div>
             {detail.supporting_doc_path && <div><p className="text-xs text-gray-500">Supporting document path</p><p className="mt-1 break-all">{detail.supporting_doc_path}</p></div>}
             {detail.decided_by_user && <p>Decision by {detail.decided_by_user.name}{detail.decided_at ? ` · ${detail.decided_at}` : ''}</p>}
-            {detail.rejection_reason && <p className="rounded-lg bg-rose-50 p-3 text-rose-800">{detail.rejection_reason}</p>}
+            {detail.rejection_reason && <p className="rounded-none bg-rose-50 p-3 text-rose-800">{detail.rejection_reason}</p>}
           </div>
         )}
       </DialogContent>
@@ -397,7 +247,7 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
 
     {/* Cancel Modal (My Tab) */}
     <Dialog open={Boolean(cancel)} onOpenChange={open => { if (!open && !cancelMutation.isPending) setCancel(null); }}>
-      <DialogContent>
+      <DialogContent className="rounded-none border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_textarea]:rounded-none">
         <DialogHeader>
           <DialogTitle>Cancel request?</DialogTitle>
           <DialogDescription>This will remove your pending correction request for {cancel?.attendance_date}.</DialogDescription>
@@ -406,9 +256,10 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
           <Label htmlFor="cancel-reason">Cancellation reason (optional)</Label>
           <Textarea id="cancel-reason" maxLength={2000} value={cancelReason} onChange={event => setCancelReason(event.target.value)} disabled={cancelMutation.isPending} />
         </div>
+        {cancelMutation.error&&<ApiErrorState error={cancelMutation.error}/>}
         <DialogFooter>
           <Button variant="outline" disabled={cancelMutation.isPending} onClick={() => setCancel(null)}>Keep request</Button>
-          <Button className="bg-rose-600 text-white hover:bg-rose-700" disabled={cancelMutation.isPending} onClick={() => cancel && cancelMutation.mutate({ id: cancel.id, reason: cancelReason })}>
+          <Button className="bg-destructive text-destructive-foreground hover:bg-destructive/90" disabled={cancelMutation.isPending} onClick={() => cancel && cancelMutation.mutate({ id: cancel.id, reason: cancelReason })}>
             {cancelMutation.isPending ? <AppLoader variant="inline" label="Cancelling…" /> : 'Cancel request'}
           </Button>
         </DialogFooter>
@@ -417,7 +268,7 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
 
     {/* Reject Modal (Team Tab) */}
     <Dialog open={Boolean(rejectRow)} onOpenChange={open => { if (!open && !rejectMutation.isPending) setRejectRow(null); }}>
-      <DialogContent>
+      <DialogContent className="rounded-none border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_textarea]:rounded-none">
         <DialogHeader>
           <DialogTitle>Reject request?</DialogTitle>
           <DialogDescription>This will reject the correction request for {rejectRow?.attendance_date}.</DialogDescription>
@@ -434,10 +285,11 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
             placeholder="Explain why this request is being rejected..."
           />
         </div>
+        {rejectMutation.error&&<ApiErrorState error={rejectMutation.error}/>}
         <DialogFooter>
           <Button variant="outline" disabled={rejectMutation.isPending} onClick={() => setRejectRow(null)}>Cancel</Button>
           <Button 
-            className="bg-rose-600 text-white hover:bg-rose-700" 
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90" 
             disabled={rejectMutation.isPending || !rejectReason.trim()} 
             onClick={() => rejectRow && rejectMutation.mutate({ id: rejectRow.id, reason: rejectReason })}
           >
@@ -446,10 +298,12 @@ function Directory({ company, user, timeZone, initialScope }: { initialScope:'my
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  </div>;
+  </ListingPage>;
 }
 
 function RequestEditor({ row, employeeId, timeZone, onClose, onSaved }: { row: MyRegularization | null; employeeId: string; timeZone: string; onClose: () => void; onSaved: () => void }) {
+  const company=useAppSelector(state=>state.auth.company?.id);
+  const user=useAppSelector(state=>state.auth.user?.id);
   const [date, setDate] = useState(row?.attendance_date.slice(0, 10) ?? companyDate(timeZone));
   const [type, setType] = useState(row?.correction_type ?? 'add_in');
   
@@ -463,8 +317,8 @@ function RequestEditor({ row, employeeId, timeZone, onClose, onSaved }: { row: M
   const needsOut = ['add_out', 'modify_out', 'full_replacement'].includes(type);
 
   // Fetch the day snapshot when the date changes
-  const { data: dayData, isLoading: isLoadingDay } = useQuery({
-    queryKey: ['time-sync', 'attendance-day', date],
+  const { data: dayData, isLoading: isLoadingDay, error:dayError,refetch:refetchDay } = useQuery({
+    queryKey: ['time-sync', 'attendance-day',company,user,date],
     queryFn: ({ signal }) => service.getAttendanceDay(date, signal),
     enabled: !!date,
   });
@@ -511,7 +365,7 @@ function RequestEditor({ row, employeeId, timeZone, onClose, onSaved }: { row: M
   
   return (
     <Dialog open onOpenChange={open => { if (!open && !mutation.isPending) onClose(); }}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto gap-0 p-0 sm:max-w-3xl">
+      <DialogContent className="rounded-none border-border font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none [&_input]:rounded-none [&_textarea]:rounded-none max-h-[92vh] overflow-y-auto gap-0 p-0 sm:max-w-3xl">
         <DialogHeader className="space-y-0 border-b bg-muted/30 px-6 py-5 pr-14 text-left">
           <DialogTitle className="text-brand-900">{row ? 'Edit regularization' : 'New regularization'}</DialogTitle>
           <DialogDescription>Request a correction to attendance.</DialogDescription>
@@ -533,17 +387,17 @@ function RequestEditor({ row, employeeId, timeZone, onClose, onSaved }: { row: M
             </div>
 
             {/* System Snapshot Info */}
-            <div className="rounded-md border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+            <div className="rounded-md border border-primary/15 bg-primary/5 p-3 text-sm text-primary">
               <p className="font-semibold mb-1">System Record for {date}</p>
               {isLoadingDay ? (
-                <p className="text-blue-600">Loading system times…</p>
-              ) : snapshot?.found ? (
+                <AppLoader variant="inline" label="Loading system times…"/>
+              ) : dayError ? <ApiErrorState error={dayError} onRetry={()=>void refetchDay()}/> : snapshot?.found ? (
                 <div className="flex gap-4">
-                  <p><span className="text-blue-600">Clock In:</span> {extractTime(snapshot.first_in) || '—'}</p>
-                  <p><span className="text-blue-600">Clock Out:</span> {extractTime(snapshot.last_out) || '—'}</p>
+                  <p><span className="text-muted-foreground">Clock In:</span> {extractTime(snapshot.first_in) || '—'}</p>
+                  <p><span className="text-muted-foreground">Clock Out:</span> {extractTime(snapshot.last_out) || '—'}</p>
                 </div>
               ) : (
-                <p className="text-blue-600">No system record found for this date.</p>
+                <p className="text-muted-foreground">No system record found for this date.</p>
               )}
             </div>
             
@@ -576,9 +430,10 @@ function RequestEditor({ row, employeeId, timeZone, onClose, onSaved }: { row: M
             </div>
           </fieldset>
           
+          {mutation.error&&<div className="px-6 pb-4"><ApiErrorState error={mutation.error}/></div>}
           <DialogFooter className="border-t bg-muted/30 px-6 py-4">
             <Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={mutation.isPending} className="bg-[#1E1B4B] text-white hover:bg-[#2A2675]">
+            <Button type="submit" disabled={mutation.isPending} className="bg-primary text-white hover:bg-primary/90">
               {mutation.isPending ? <AppLoader variant="inline" label="Saving…" /> : row ? 'Save changes' : 'Submit request'}
             </Button>
           </DialogFooter>

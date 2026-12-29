@@ -25,9 +25,9 @@ export interface TeamAttendance {
   status: string | null;
   first_in: string | null;
   last_out: string | null;
-  work_minutes: number;
-  overtime_minutes: number;
-  late_minutes: number;
+  work_minutes: number | null;
+  overtime_minutes: number | null;
+  late_minutes: number | null;
   is_geofence_valid: boolean | null;
   geofence_violation_meters: number | null;
   is_regularized: boolean;
@@ -40,15 +40,12 @@ export interface TeamManager extends TeamPerson {
 }
 
 export interface TeamEnvelope<T> { success: boolean; message: string; data: T }
+export interface TeamPagination {current_page:number;last_page:number;per_page:number;total:number;from:number|null;to:number|null}
+export interface TeamScopeMeta {date:string;timezone?:string;recursive:boolean;viewing_team_of?:TeamPerson|null;drill_path?:TeamPerson[]}
+export interface TeamManagersResponse extends TeamEnvelope<TeamManager[]> {meta:TeamPagination}
 export interface TeamAttendanceResponse extends TeamEnvelope<TeamAttendance[]> {
-  meta: {
-    date: string;
-    recursive: boolean;
-    team_size: number;
-    viewing_team_of: TeamPerson | null;
-    drill_path: TeamPerson[];
-  };
-  available_managers: TeamManager[];
+  meta: TeamPagination & TeamScopeMeta & {team_size:number};
+  available_managers?: TeamManager[];
 }
 export interface TeamSummary {
   date: string;
@@ -62,7 +59,7 @@ export interface TeamSummary {
 }
 export interface TeamLocation { employee: TeamPerson; last_punch: TeamPunch | null }
 export interface TeamLocationsResponse extends TeamEnvelope<TeamLocation[]> {
-  meta: { date: string; recursive: boolean; pins_count: number };
+  meta: TeamPagination & TeamScopeMeta & {pins_count:number};
 }
 export interface TeamMemberDetail {
   employee: TeamPerson;
@@ -70,9 +67,9 @@ export interface TeamMemberDetail {
   status: string | null;
   first_in: string | null;
   last_out: string | null;
-  work_minutes: number;
-  late_minutes: number;
+  work_minutes: number | null;
+  late_minutes: number | null;
   is_geofence_valid: boolean | null;
   punches: TeamPunch[];
 }
-export interface TeamFilters { date: string; recursive: boolean; employee_uuid?: string }
+export interface TeamFilters { date: string; recursive: boolean; employee_uuid?: string;page?:number;per_page?:number;search?:string;status?:string }

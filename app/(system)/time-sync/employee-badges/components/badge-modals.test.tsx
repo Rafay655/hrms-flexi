@@ -34,13 +34,13 @@ it('loads lightweight employees and requires review before submitting a single z
   await render(); expect(useEmployees).toHaveBeenCalledWith({ per_page: 1000, detailed: 0 });
   await input('Assignment 1 employee', 'EMP-1'); await input('Assignment 1 badge ID', '0042'); await click('Review assignments');
   expect(api.post).not.toHaveBeenCalled(); expect(document.body.textContent).toContain('0042'); await click('Apply 1 change');
-  expect(api.post).toHaveBeenCalledExactlyOnceWith('/employee-badges/bulk', { assignments: [{ employee_code: 'EMP-1', device_badge_id: '0042' }] }); expect(close).toHaveBeenCalledOnce();
+  expect(api.post).toHaveBeenCalledExactlyOnceWith('/time-sync/employee-badges/bulk', { assignments: [{ employee_code: 'EMP-1', device_badge_id: '0042' }] }); expect(close).toHaveBeenCalledOnce();
 });
 it('submits mixed assignments and explicit removals atomically after review', async () => {
   vi.mocked(api.post).mockResolvedValue({ data: { success: true, message: 'Saved' } }); await render();
   await input('Assignment 1 employee', 'EMP-1'); await input('Assignment 1 badge ID', '0042'); await click('Add employee'); await input('Assignment 2 employee', 'EMP-2'); await input('Assignment 2 action', 'remove'); await click('Review assignments');
   expect(document.body.textContent).toContain('1 will remove'); expect(api.post).not.toHaveBeenCalled(); await click('Apply 2 changes');
-  expect(api.post).toHaveBeenCalledWith('/employee-badges/bulk', { assignments: [{ employee_code: 'EMP-1', device_badge_id: '0042' }, { employee_code: 'EMP-2', device_badge_id: null }] });
+  expect(api.post).toHaveBeenCalledWith('/time-sync/employee-badges/bulk', { assignments: [{ employee_code: 'EMP-1', device_badge_id: '0042' }, { employee_code: 'EMP-2', device_badge_id: null }] });
 });
 it('keeps a row-indexed server conflict visible without closing or retrying', async () => {
   vi.mocked(api.post).mockRejectedValue({ response: { status: 422, data: { errors: { 'assignments.0.device_badge_id': ['Badge already assigned.'] } } } }); await render();
