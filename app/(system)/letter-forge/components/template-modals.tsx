@@ -1201,7 +1201,7 @@ export function TemplateActionModal({ template, action, onClose, onSaved }: {
             {template.name}{action === "preview" ? " — saved template rendered with its sample values." : ""}
           </DialogDescription>
         </DialogHeader>
-        {error&&<div role="alert" className="border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{getLetterForgeError(error).message}</div>}
+        {!!error&&<div role="alert" className="border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{getLetterForgeError(error).message}</div>}
         {action === "preview" ? (
           <div className="space-y-4">
             {preview.isFetching && <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Loading preview…</p>}
