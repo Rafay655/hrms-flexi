@@ -796,37 +796,6 @@ export const modules: ModuleItem[] = [
             title: "Comp Off",
             pathname: "/leave-ease/comp-off",
           },
-        ],
-      },
-      {
-        id: 70300,
-        icon: "ClipboardCheck",
-        title: "Approvals",
-        subMenu: [
-          {
-            id: 70301,
-            icon: "ClipboardCheck",
-            title: "Approvals Inbox",
-            pathname: "/leave-ease/approvals-inbox",
-          },
-          {
-            id: 70302,
-            icon: "CheckSquare",
-            title: "Comp-Off Approvals",
-            pathname: "/leave-ease/co-approvals",
-          },
-          {
-            id: 70303,
-            icon: "Coins",
-            title: "Encashment Approvals",
-            pathname: "/leave-ease/encashment-approvals",
-          },
-          {
-            id: 70304,
-            icon: "ShieldCheck",
-            title: "Adjustment Approvals",
-            pathname: "/leave-ease/adjustment-approvals",
-          },
           {
             id: 70305,
             icon: "UserCheck",

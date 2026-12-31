@@ -1,5 +1,5 @@
 import { api } from '@/lib/api';
-import type { LeaveRequest, LeaveRequestFormData, LeaveRequestFilters, LeaveRequestList, LeaveRequestMeta, LeaveNominee, LeaveRequestAction, LeaveRequestOptions, LeavePreview, LeaveDelegation, DelegatedLeaveTask, LeaveDecisionResponse, LeaveBulkResponse } from '@/types/leave-request';
+import type { LeaveRequest, LeaveRequestFormData, LeaveRequestFilters, LeaveRequestList, LeaveRequestMeta, LeaveNominee, LeaveRequestAction, LeaveRequestOptions, LeavePreview, LeaveDelegation, DelegatedLeaveTask, LeaveDecisionResponse, LeaveBulkResponse, LeaveCalendarData } from '@/types/leave-request';
 const BASE='/leave-ease/requests';const PORTAL='/leave-ease';
 type Envelope<T>={success:boolean;message?:string;data:T;workflow?:LeaveDecisionResponse['workflow']};
 function checked<T extends {success?:boolean;message?:string;workflow?:{failed?:boolean}}>(body:T):T {if(body.success===false||body.workflow?.failed)throw Object.assign(new Error(body.message||'The workflow could not complete this decision. Refresh the request before trying again.'),{workflowFailed:body.workflow?.failed===true});return body;}
@@ -25,6 +25,12 @@ export function buildLeaveRequestFormData(data:LeaveRequestFormData,edit=false){
 function upload(data:LeaveRequestFormData,edit=false){return data.attachment?{body:buildLeaveRequestFormData(data,edit),headers:{'Content-Type':undefined}}:{body:leaveRequestValues(data,edit),headers:{'Content-Type':'application/json'}};}
 function idem(key?:string){return key?{'Idempotency-Key':key}:{};}
 export const leaveRequestService={
+ calendar:async(params:{month:string;status?:string;event_type?:string},signal?:AbortSignal):Promise<LeaveCalendarData>=>{
+  const {data}=await api.get<Envelope<LeaveCalendarData>>(`${PORTAL}/my/calendar`,{params,signal});const result=checked(data).data;
+  if(result?.month!==params.month||!Array.isArray(result.events)||!result.filters||!/^\d{4}-\d{2}-\d{2}$/.test(result.today))throw new Error('Invalid monthly leave calendar response.');
+  return result;
+ },
+
  getAll:async(params?:LeaveRequestFilters,signal?:AbortSignal)=>{const {data}=await api.get(`${PORTAL}/my/requests`,{params,signal});return normalizeList(data);},
  getPending:async(params:LeaveRequestFilters={},signal?:AbortSignal):Promise<LeaveRequestList>=>{
   const hasLocalFilters=!!params.search||!!params.leave_type_id;const fetch=async(page:number,per:number)=>{const {data}=await api.get(`${PORTAL}/team/approvals`,{params:{type:'leave',status:params.status||'pending',page,per_page:per},signal});return normalizeList(data);};
@@ -36,7 +42,7 @@ export const leaveRequestService={
   const size=params.per_page||10;const last=Math.max(1,Math.ceil(result.length/size));const current=Math.min(params.page||1,last);const start=(current-1)*size;
   return {success:true,message:'',data:{data:result.slice(start,start+size),meta:{current_page:current,last_page:last,per_page:size,total:result.length,from:result.length?start+1:0,to:Math.min(start+size,result.length)}}};
  },
- options:async(signal?:AbortSignal)=>{const {data}=await api.get<Envelope<LeaveRequestOptions>>(`${PORTAL}/my/request-options`,{signal});return checked(data).data;},
+ options:async(signal?:AbortSignal,date?:string)=>{const {data}=await api.get<Envelope<LeaveRequestOptions>>(`${PORTAL}/my/request-options`,{signal,...(date?{params:{date}}:{})});return checked(data).data;},
  lookupBalances:async(signal?:AbortSignal)=>{const {data}=await api.get<Envelope<Record<string,unknown>[]>>(`${PORTAL}/leave-types/lookup`,{params:{include_balance:true},signal});return checked(data).data;},
  balances:async(year:number,signal?:AbortSignal)=>{const {data}=await api.get<Envelope<{items:Record<string,unknown>[];summary?:unknown}>>(`${PORTAL}/my/balances`,{params:{year},signal});return checked(data).data;},
  preview:async(payload:LeaveRequestFormData,signal?:AbortSignal)=>{const request=upload(payload);const {data}=await api.post<Envelope<LeavePreview>>(`${PORTAL}/my/requests/preview`,request.body,{headers:request.headers,signal});return checked(data).data;},

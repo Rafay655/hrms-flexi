@@ -1,2 +1,2 @@
 import { redirect } from 'next/navigation';
-export default function Page() { redirect('/leave-ease/approvals-inbox?type=Comp%20off'); }
+export default function Page(){redirect('/leave-ease/comp-off?view=all');}

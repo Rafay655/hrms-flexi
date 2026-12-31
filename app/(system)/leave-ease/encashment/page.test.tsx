@@ -96,12 +96,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   context.permissions = ["encashment.create"];
   context.view = "";
-  vi.mocked(service.getAll).mockResolvedValue({
+  vi.mocked(service.getAll).mockImplementation(async params=>({
     success: true,
     message: "OK",
     data: [],
-    meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 },
-  });
+    meta: { current_page: 1, last_page: 1, per_page: 20, total: 0, scope:params.scope },
+  }));
   vi.mocked(leaveTypeService.getAll).mockResolvedValue({
     success: true,
     data: {
@@ -136,16 +136,16 @@ afterEach(() => {
 });
 it("loads real data using the active company, applies supported filters, and exposes bottom pagination", async () => {
   mount();
-  await screen.findByText("No encashment records found.");
+  await screen.findByText("No encashment records match your search or filters.");
   expect(service.getAll).toHaveBeenCalledWith(
-    expect.objectContaining({ per_page: 15 }),
+    expect.objectContaining({ per_page: 20 }),
     expect.anything(),
   );
   expect(
-    screen.getByRole("navigation", { name: "Encashment pagination" }),
+    screen.getByRole("navigation", { name: "Listing pagination" }),
   ).toBeInTheDocument();
   expect(screen.queryByLabelText('Payroll inclusion')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button',{name:'More filters'}));
+  fireEvent.click(screen.getByRole('button',{name:'Filter'}));
   fireEvent.change(screen.getByLabelText("Payroll inclusion"), {
     target: { value: "0" },
   });
@@ -155,14 +155,14 @@ it("loads real data using the active company, applies supported filters, and exp
       expect.anything(),
     ),
   );
-  fireEvent.click(screen.getByRole('button',{name:/Hide filters/}));
+  fireEvent.click(screen.getByRole('button',{name:'Filter'}));
   expect(screen.queryByLabelText('Payroll inclusion')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button',{name:/More filters/}));
+  fireEvent.click(screen.getByRole('button',{name:'Filter'}));
   expect(screen.getByLabelText('Payroll inclusion')).toHaveValue('0');
 });
 it("creates with an encashable leave type UUID and allows an explicit zero rate", async () => {
   mount();
-  await screen.findByText("No encashment records found.");
+  await screen.findByText("No encashment records match your search or filters.");
   fireEvent.click(screen.getByRole("button", { name: "Create encashment" }));
   const dialog = screen.getByRole("dialog");
   await waitFor(() =>
@@ -201,15 +201,23 @@ it("creates with an encashable leave type UUID and allows an explicit zero rate"
     }),
   );
 });
-it("opens the approvals link with pending records and shows create disabled for approval-only users", async () => {
+it("opens the approvals link with pending records and hides create for approval-only users", async () => {
   context.permissions = ["encashment.approve"];
   context.view = "view=approvals";
   mount();
-  await screen.findByText("No encashment records found.");
-  expect(screen.getByText("Encashment Approvals")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Create encashment" })).toBeDisabled();
+  await screen.findByText("No encashment records match your search or filters.");
+  expect(screen.getByRole("tab",{name:"Team Requests"})).toHaveAttribute("aria-selected","true");
+  expect(screen.queryByRole("button", { name: "Create encashment" })).not.toBeInTheDocument();
   expect(service.getAll).toHaveBeenCalledWith(
     expect.objectContaining({ status: "pending" }),
     expect.anything(),
   );
+});
+
+it('switches My and Team scopes without reusing the other listing',async()=>{
+ mount();await screen.findByText('No encashment records match your search or filters.');
+ expect(service.getAll).toHaveBeenLastCalledWith(expect.objectContaining({scope:'mine',page:1}),expect.anything());
+ fireEvent.click(screen.getByRole('tab',{name:'Team Requests'}));
+ await waitFor(()=>expect(service.getAll).toHaveBeenLastCalledWith(expect.objectContaining({scope:'team',page:1}),expect.anything()));
+ expect(screen.getByRole('tab',{name:'Team Requests'})).toHaveAttribute('aria-selected','true');
 });

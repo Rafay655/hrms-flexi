@@ -73,3 +73,22 @@ it('uses the workflow revision rather than the editable row version for a decisi
 it('honors minute-based cancellation boundaries and server approval permissions',()=>{
  const minute={...row,status:'approved',request_unit:'minutes',from_date:'2026-11-02',start_time:'10:00'} as LeaveRequest;expect(leaveRowActions(minute,'my',false,'2026-11-02','09:59')).toContain('cancel');expect(leaveRowActions(minute,'my',false,'2026-11-02','10:00')).not.toContain('cancel');expect(leaveRowActions({...row,can_approve:false,can_reject:false},'team',false,'2026-11-02')).toEqual([]);
 });
+
+it('reads the complete monthly self calendar and forwards filters and cancellation',async()=>{
+ const signal=new AbortController().signal;
+ const calendar={month:'2026-12',today:'2026-12-14',filters:{statuses:[],event_types:[]},events:[]};
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:calendar}});
+ expect(await leaveRequestService.calendar({month:'2026-12',event_type:'leave',status:'pending'},signal)).toEqual(calendar);
+ expect(api.get).toHaveBeenCalledWith('/leave-ease/my/calendar',{params:{month:'2026-12',event_type:'leave',status:'pending'},signal});
+});
+it('rejects the obsolete calendar response and a different month',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:{data:[],meta:{}}}});
+ await expect(leaveRequestService.calendar({month:'2026-12'})).rejects.toThrow('Invalid monthly');
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:{month:'2026-11',today:'2026-12-14',filters:{},events:[]}}});
+ await expect(leaveRequestService.calendar({month:'2026-12'})).rejects.toThrow('Invalid monthly');
+});
+
+it('sends the selected company-local Start Date for request options',async()=>{
+ const signal=new AbortController().signal;vi.mocked(api.get).mockResolvedValue({data:{success:true,data:{leave_types:[]}}});
+ await leaveRequestService.options(signal,'2027-01-01');expect(api.get).toHaveBeenCalledWith('/leave-ease/my/request-options',{signal,params:{date:'2027-01-01'}});
+});

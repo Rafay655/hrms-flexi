@@ -64,3 +64,14 @@ it.each(["create", "edit"] as const)("makes toggles mutually exclusive in %s wit
   expect(toggle("Requires approval").getAttribute("aria-checked")).toBe("true");
   expect(toggle("Series tracking").getAttribute("aria-checked")).toBe("true");
 });
+
+it('customizes a default using its saved policy and retains the returned company UUID',async()=>{
+ const onSaved=vi.fn();
+ const saved={uuid:'template',template_key:'confirmation_letter',name:'Confirmation',language:'en',engine:'legacy',body_html:'<p>Hello</p>',is_active:true,is_system_default:true,capabilities:{can_edit:false,can_customize:true,can_delete:false},requires_approval:true,series_tracking:true,signature_policy:'employee_acknowledgement',sample_values:{employee_name:'Example'},variables:['employee_name']};
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:saved}});vi.mocked(api.put).mockResolvedValue({status:201,data:{success:true,data:{...saved,uuid:'company-override',is_system_default:false,publish_status:'draft'}}});
+ await act(async()=>root.render(createElement(QueryClientProvider,{client},createElement(TemplateFormModal,{mode:'edit',uuid:'template',onClose:vi.fn(),onSaved}))));
+ await vi.waitFor(async()=>{await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10));});expect(toggle('Employee acknowledgement')).toBeTruthy();});
+ await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('button')].find(item=>item.textContent==='Save company customization')!.click());
+ expect(api.put).toHaveBeenCalledTimes(1);const payload=vi.mocked(api.put).mock.calls[0][1];expect(payload).not.toHaveProperty('engine');expect(payload).not.toHaveProperty('template_key');expect(payload).toMatchObject({signature_policy:'employee_acknowledgement',sample_values:{employee_name:'Example'}});
+ expect(onSaved).toHaveBeenCalledWith(expect.stringContaining('draft'),'company-override');expect(client.getQueryData(['letter-forge','templates','detail','company-override',undefined,undefined])).toMatchObject({data:{uuid:'company-override'}});
+});

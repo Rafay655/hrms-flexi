@@ -47,3 +47,15 @@ export interface LeaveWorkflow {completed?:boolean;failed?:boolean;state?:string
 export interface LeaveDecisionResponse {success:boolean;message?:string;data?:LeaveRequest;workflow?:LeaveWorkflow}
 export interface LeaveBulkItemResult {id?:string;type?:string;success:boolean;http_status?:number;result?:unknown;error?:unknown;message?:string}
 export interface LeaveBulkResponse {success:boolean;message?:string;data:{items:LeaveBulkItemResult[];failed:number}}
+
+export interface LeaveCalendarEvent {
+ id:string;uuid:string;event_type:'leave'|'holiday';title:string;
+ leave_type:{uuid:string;name:string;code:string}|null;status:string|null;status_label:string;
+ start_date:string;end_date:string;visible_dates:string[];request_unit:'days'|'minutes'|null;
+ quantity:string|null;is_half_day:boolean;half_day_session:string|null;start_time:string|null;end_time:string|null;
+ reason:string|null;note:string|null;can_view_request:boolean;
+}
+export interface LeaveCalendarData {
+ employee:{uuid:string;name:string;employee_code:string};month:string;from:string;to:string;today:string;timezone:string;generated_at:string;
+ filters:{statuses:{value:string;label:string}[];event_types:{value:string;label:string}[]};events:LeaveCalendarEvent[];
+}

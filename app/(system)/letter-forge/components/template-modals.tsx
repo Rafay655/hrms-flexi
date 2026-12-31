@@ -1,4 +1,7 @@
 "use client";
+import {useQueryClient} from "@tanstack/react-query";
+import {ApiErrorState} from "@/components/ui/api-error-state";
+import {AppLoader} from "@/components/ui/app-loader";
 import { ApiFieldErrors } from "@/components/api-field-errors";
 import { showApiError } from "@/lib/error-toast";
 import { getLetterForgeError } from "@/services/letter-forge";
@@ -766,11 +769,15 @@ export function TemplateFormModal({
   mode: "create" | "edit";
   uuid?: string;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string,uuid?:string) => void;
 }) {
   const isEdit = mode === "edit";
-  const { data, isPending: loadingTemplate } = useLetterTemplate(isEdit ? uuid! : null);
+  const detail=useLetterTemplate(isEdit ? uuid! : null);
+  const { data, isPending: loadingTemplate }=detail;
+  const client=useQueryClient();
+  const [savedUuid,setSavedUuid]=useState(uuid);
   const template = data?.data;
+  const denied=isEdit&&!!template?.capabilities&&(template.is_system_default?!template.capabilities.can_customize:!template.capabilities.can_edit);
 
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [form, setFormState] = useState<FormState>(DEFAULT_FORM);
@@ -826,6 +833,7 @@ export function TemplateFormModal({
   const submitting = createMut.isPending || updateMut.isPending;
 
   const handleSubmit = async () => {
+    if(submitting||denied||isEdit&&(!hydrated||detail.isError))return;
     if (!form.name.trim() || !form.body_html.trim()) {
       toast.error("Name and body are required.");
       return;
@@ -846,7 +854,7 @@ export function TemplateFormModal({
     }
 
     const base = {
-      template_key: form.template_key.trim(),
+      ...(isEdit?{}:{template_key:form.template_key.trim()}),
       name: form.name.trim(),
       language: form.language,
       body_html: form.body_html,
@@ -874,19 +882,25 @@ export function TemplateFormModal({
     try {
       setSubmitError(null);
       if (isEdit) {
-        await updateMut.mutateAsync({ uuid: uuid!, payload: payload as UpdateLetterTemplatePayload });
-        onSaved("Template updated successfully.");
+        const {engine:_engine,template_key:_key,...mutable}=payload as UpdateLetterTemplatePayload;
+        void _engine;void _key;
+        const response=await updateMut.mutateAsync({uuid:savedUuid!,payload:{...mutable,paper_size:form.paper_size,orientation:form.orientation,variables:finalSchema.variables.map(variable=>variable.name),variable_schema:finalSchema,...(template?.sample_values?{sample_values:template.sample_values}:{}),is_active:template?.is_active}});
+        const result=response.data;
+        if(!result?.uuid)throw new Error('The saved template response is missing its UUID. Refresh the template list before saving again.');
+        setSavedUuid(result.uuid);
+        onSaved(`${template?.is_system_default?'Company customization saved.':'Template saved.'} ${result.publish_status==='published'?'Published for new letters.':result.publish_status?`Status: ${result.publish_status.replaceAll('_',' ')}.`:'Publication status has not been confirmed.'}`,result.uuid);
       } else {
-        await createMut.mutateAsync(payload as CreateLetterTemplatePayload);
-        onSaved("Template created successfully.");
+        const response=await createMut.mutateAsync(payload as CreateLetterTemplatePayload);
+        onSaved(response.data?.publish_status==='published'?"Template created and published.":"Template saved. Publication has not been confirmed.",response.data?.uuid);
       }
     } catch (err) {
       setSubmitError(err);
+      if(getLetterForgeError(err).status===404)void client.invalidateQueries({queryKey:["letter-forge","templates","list"]});
       showApiError(err);
     }
   };
 
-  const busy = isEdit && (loadingTemplate || !hydrated);
+  const busy = isEdit && (loadingTemplate || !hydrated || detail.isError);
   const dir = dirFor(form.language);
 
   const flags: Array<{
@@ -929,12 +943,12 @@ export function TemplateFormModal({
           </div>
         </DialogHeader>
         <ApiFieldErrors error={submitError} />
+        {!!submitError&&<div className="px-6 py-3"><ApiErrorState error={submitError}/></div>}
+        {denied&&<p role="alert" className="px-6 py-3 text-sm text-destructive">This template is unavailable for editing or company customization.</p>}
 
         {/* body */}
-        {busy ? (
-          <div className="flex flex-1 items-center justify-center py-24">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
+        {isEdit&&detail.isError?<div className="p-6"><ApiErrorState error={detail.error} onRetry={()=>void detail.refetch()}/></div>:busy ? (
+          <AppLoader label="Loading saved template…"/>
         ) : (
           <div className="flex-1 overflow-y-auto px-6 py-6">
             <div className="divide-y">
@@ -1073,9 +1087,9 @@ export function TemplateFormModal({
           </p>
           <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
             <Button variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>
-            <Button onClick={handleSubmit} disabled={submitting || busy} className="min-w-32">
+            <Button onClick={handleSubmit} disabled={submitting || busy || denied} className="min-w-32">
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {isEdit ? "Save changes" : "Create template"}
+              {isEdit ? template?.is_system_default?"Save company customization":"Save changes" : "Create template"}
             </Button>
           </div>
         </DialogFooter>
@@ -1141,8 +1155,9 @@ export function TemplateActionModal({ template, action, onClose, onSaved }: {
   template: LetterTemplate;
   action: TemplateAction;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string,uuid?:string) => void;
 }) {
+  const [confirmError,setConfirmError]=useState<unknown>(null);
   const preview = usePreviewLetterTemplate(action === "preview" ? template.uuid : null);
   const activate = useActivateLetterTemplate();
   const deactivate = useDeactivateLetterTemplate();
@@ -1151,23 +1166,28 @@ export function TemplateActionModal({ template, action, onClose, onSaved }: {
 
   const mutation = action === "activate" ? activate : action === "deactivate" ? deactivate : remove;
   const saving = action === "publish" ? publish.isPending : action !== "preview" && mutation.isPending;
-  const error = action === "preview" ? preview.error : action === "publish" ? publish.error : mutation.error;
+  const error = (action === "preview" ? preview.error : action === "publish" ? publish.error : mutation.error)||confirmError;
   useEffect(() => {
     if (error) showApiError(error, { id: `template-${action}-${template.uuid}` });
   }, [error, action, template.uuid]);
-  const title = { preview: "Preview template", activate: "Activate template", deactivate: "Deactivate template", delete: "Delete template", publish: "Publish template" }[action];
+  const title = { preview: "Preview template", activate: "Activate template", deactivate: "Deactivate template", delete: `Delete “${template.name}”`, publish: "Publish template" }[action];
 
   async function confirm() {
     if (saving) return;
+    setConfirmError(null);
     try {
       if (action === "publish") {
         const response = await publish.mutateAsync();
-        onSaved(response.routedToReview ? "Submitted for review. The server requires approval before publication." : "Template published successfully.");
+        if(response.result.success===false)throw new Error(response.result.message||"Publication failed.");
+        onSaved(response.routedToReview ? "Submitted for review. The server requires approval before publication." : response.result.data?.status==='published'?"Template published successfully.":"Publication request saved. Live status has not been confirmed.");
         return;
       }
+      if(action==='delete'&&(template.is_system_default||template.capabilities?.can_delete!==true))return;
       await mutation.mutateAsync(template.uuid);
       onSaved(action === "delete" ? "Template deleted successfully." : action === "activate" ? "Template activated successfully." : "Template deactivated successfully.");
-    } catch {
+    } catch (failure) {
+      setConfirmError(failure);
+      if(getLetterForgeError(failure).status===404){onClose();}
       // The error toast is handled above; keep the dialog open for retry.
     }
   }
@@ -1181,6 +1201,7 @@ export function TemplateActionModal({ template, action, onClose, onSaved }: {
             {template.name}{action === "preview" ? " — saved template rendered with its sample values." : ""}
           </DialogDescription>
         </DialogHeader>
+        {error&&<div role="alert" className="border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{getLetterForgeError(error).message}</div>}
         {action === "preview" ? (
           <div className="space-y-4">
             {preview.isFetching && <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Loading preview…</p>}

@@ -53,7 +53,7 @@ async function settle(assertion: () => void) {
 it.each([false, true])("publishes only after confirmation and reports review routing: %s", async (reviewRequired) => {
   const onSaved = vi.fn();
   if (reviewRequired) vi.mocked(api.post).mockRejectedValueOnce({ response: { status: 409 } });
-  vi.mocked(api.post).mockResolvedValue({ data: { success: true, data: { version: 2 } } });
+  vi.mocked(api.post).mockResolvedValue({ data: { success: true, data: { version: 2, status: "published" } } });
   await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(TemplateActionModal, { template, action: "publish", onClose: vi.fn(), onSaved }))));
   expect(api.post).not.toHaveBeenCalled();
   const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "Publish template")!;

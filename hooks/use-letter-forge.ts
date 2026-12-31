@@ -1,4 +1,5 @@
 "use client";
+import {parseApiError} from "@/lib/api-error";
 import {hasPermission} from "@/lib/access-control";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,20 +32,25 @@ export const letterTemplateKeys = {
 };
 
 export function useLetterTemplates(filters: LetterTemplateFilters) {
+  const company=useAppSelector(state=>state.auth.company?.id),user=useAppSelector(state=>state.auth.user?.id);
   return useQuery({
-    queryKey: letterTemplateKeys.list(filters),
+    queryKey: [...letterTemplateKeys.list(filters),company,user],
     queryFn: ({ signal }) => getLetterTemplates(filters, signal),
     staleTime: 60_000,
-    placeholderData: (prev) => prev,
+
   });
 }
 
 export function useLetterTemplate(uuid: string | null) {
+  const qc=useQueryClient();
+  const company=useAppSelector(state=>state.auth.company?.id),user=useAppSelector(state=>state.auth.user?.id);
   return useQuery({
     queryKey: uuid
-      ? letterTemplateKeys.detail(uuid)
+      ? [...letterTemplateKeys.detail(uuid),company,user]
       : (["letter-forge", "templates", "detail", "none"] as const),
-    queryFn: () => getLetterTemplate(uuid as string),
+    queryFn: async ({signal}) => {try{return await getLetterTemplate(uuid as string,signal);}catch(error){if(parseApiError(error).status===404)void qc.invalidateQueries({queryKey:[...letterTemplateKeys.all,"list"]});throw error;}},
+    retry:false,
+    refetchOnWindowFocus:false,
     enabled: Boolean(uuid),
   });
 }
@@ -59,10 +65,13 @@ export function useCreateLetterTemplate() {
 
 export function useUpdateLetterTemplate() {
   const qc = useQueryClient();
+  const company=useAppSelector(state=>state.auth.company?.id),user=useAppSelector(state=>state.auth.user?.id);
   return useMutation({
     mutationFn: ({ uuid, payload }: { uuid: string; payload: UpdateLetterTemplatePayload }) =>
       updateLetterTemplate(uuid, payload),
+    retry:false,
     onSuccess: (_data, { uuid }) => {
+      if(_data.data?.uuid)qc.setQueryData([...letterTemplateKeys.detail(_data.data.uuid),company,user],_data);
       qc.invalidateQueries({ queryKey: letterTemplateKeys.all });
       qc.invalidateQueries({ queryKey: letterTemplateKeys.detail(uuid) });
     },
@@ -75,6 +84,7 @@ export function useDeleteLetterTemplate() {
     mutationFn: (uuid: string) => deleteLetterTemplate(uuid),
     retry: false,
     onSuccess: () => qc.invalidateQueries({ queryKey: letterTemplateKeys.all }),
+    onError:(error)=>{if(parseApiError(error).status===404)void qc.invalidateQueries({queryKey:[...letterTemplateKeys.all,"list"]});},
   });
 }
 

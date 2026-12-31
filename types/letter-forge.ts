@@ -44,6 +44,7 @@ export interface VariableSchema {
 
 /* ---------- Template ---------- */
 export interface LetterTemplate {
+  capabilities?: {can_edit:boolean;can_customize:boolean;can_delete:boolean};
   uuid: string;
   company_id: number | null;
   template_key: string;
@@ -120,9 +121,7 @@ export type CreateLetterTemplatePayload =
   | LegacyTemplatePayload
   | MustacheTemplatePayload;
 
-export type UpdateLetterTemplatePayload = Partial<
-  LegacyTemplatePayload | MustacheTemplatePayload
->;
+export type UpdateLetterTemplatePayload = Partial<LegacyTemplatePayload | MustacheTemplatePayload> & {is_active?:boolean;sample_values?:Record<string,string>;variable_schema?:VariableSchema;paper_size?:string;orientation?:string};
 
 export interface LetterTemplatePreview {
   html: string;

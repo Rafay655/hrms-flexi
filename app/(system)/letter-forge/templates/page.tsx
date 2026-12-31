@@ -1,4 +1,5 @@
 "use client";
+import {useAppSelector} from "@/store/hooks";
 import { showApiError } from "@/lib/error-toast";
 
 import { useEffect, useState } from "react";
@@ -27,7 +28,11 @@ import {
   TemplateFormModal, TemplateActionModal, type TemplateAction, LANGUAGES,
 } from "../components/template-modals";
 
-export default function LetterTemplatesPage() {
+export default function LetterTemplatesPage(){
+ const company=useAppSelector(state=>state.auth.company?.id),user=useAppSelector(state=>state.auth.user?.id);
+ return <TemplateDirectory key={`${company}-${user}`}/>;
+}
+function TemplateDirectory() {
   const access = useLetterAccess();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -243,9 +248,9 @@ export default function LetterTemplatesPage() {
                           <DropdownMenuContent align="end" className="w-44">
                             {access.canGenerateLetters && template.is_active && template.publish_status === "published" && <DropdownMenuItem onSelect={() => setGenerateTemplate(template)}><Sparkles className="mr-2 h-4 w-4" />Generate letter</DropdownMenuItem>}
                             {!template.is_system_default && access.canManageTemplates && template.publish_status !== "published" && <DropdownMenuItem onSelect={() => setTemplateAction({ template, action: "publish" })}><Upload className="mr-2 h-4 w-4" />Publish</DropdownMenuItem>}
-                            {!template.is_system_default && access.can("manage-letter-templates") && (
+                            {access.canManageTemplates && (template.is_system_default?template.capabilities?.can_customize===true:template.capabilities?.can_edit===true) && (
                               <DropdownMenuItem onSelect={() => setEditUuid(template.uuid)}>
-                                <Pencil className="mr-2 h-4 w-4" />Edit
+                                <Pencil className="mr-2 h-4 w-4" />{template.is_system_default?"Customize for company":"Edit"}
                               </DropdownMenuItem>
                             )}
                             {access.canManageTemplates && (
@@ -258,9 +263,9 @@ export default function LetterTemplatesPage() {
                                 <DropdownMenuItem onSelect={() => { setTemplateAction({ template, action: template.is_active ? "deactivate" : "activate" }); }}>
                                   <Power className="mr-2 h-4 w-4" />{template.is_active ? "Deactivate" : "Activate"}
                                 </DropdownMenuItem>
-                                <DropdownMenuItem className="text-destructive" onSelect={() => { setTemplateAction({ template, action: "delete" }); }}>
+                                {template.capabilities?.can_delete===true&&<DropdownMenuItem className="text-destructive" onSelect={() => { setTemplateAction({ template, action: "delete" }); }}>
                                   <Trash2 className="mr-2 h-4 w-4" />Delete
-                                </DropdownMenuItem>
+                                </DropdownMenuItem>}
                               </>
                             )}
                           </DropdownMenuContent>
@@ -315,6 +320,7 @@ export default function LetterTemplatesPage() {
 
       {editUuid && (
         <TemplateFormModal
+          key={editUuid}
           mode="edit"
           uuid={editUuid}
           onClose={() => setEditUuid(null)}

@@ -9,3 +9,18 @@ it('uses header scoping and sends only the decision fields',async()=>{vi.mocked(
 it('fails closed on unsuccessful envelopes',async()=>{vi.mocked(api.post).mockResolvedValue({data:{success:false,message:'Already paid'}});await expect(service.decide('record','approve')).rejects.toThrow('Already paid');});
 it('strips a stale company ID supplied by a caller from query parameters and create bodies',async()=>{vi.mocked(api.get).mockResolvedValue({data:{success:true,data:[],meta:{current_page:1,last_page:1,per_page:15,total:0}}});await service.getAll({company_id:'old-company',page:1} as Parameters<typeof service.getAll>[0]);expect(vi.mocked(api.get).mock.calls[0][1]?.params).not.toHaveProperty('company_id');vi.mocked(api.post).mockResolvedValue({data:{success:true}});await service.create({company_id:'old-company',employee_id:'employee',leave_type_id:'type',year:2026,days_encashed:1,rate_per_day:''} as Parameters<typeof service.create>[0]);expect(vi.mocked(api.post).mock.calls[0][1]).not.toHaveProperty('company_id');});
 it('searches all filtered pages and returns accurate local pagination without sending unsupported search parameters',async()=>{vi.mocked(api.get).mockImplementation(async(_url,config)=>{const page=(config?.params as {page:number}|undefined)?.page||1;return {data:{success:true,data:[{uuid:'record-'+page,employee:{name:page===2?'Target Employee':'Other Employee'},leave_type:{name:'Annual',code:'AL'},status:'pending',year:2026}],meta:{current_page:page,last_page:2,per_page:100,total:2}}};});const result=await service.getAll({search:'Target',page:1,per_page:15,status:'pending'});expect(result.data.map(row=>row.uuid)).toEqual(['record-2']);expect(result.meta.total).toBe(1);expect(api.get).toHaveBeenCalledTimes(2);for(const call of vi.mocked(api.get).mock.calls){expect(call[1]?.params).not.toHaveProperty('search');expect(call[1]?.params).toMatchObject({status:'pending',per_page:100});}});
+
+it('fetches one scoped search page and rejects an unconfirmed backend scope',async()=>{
+ const signal=new AbortController().signal;
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:[],meta:{scope:'team',current_page:2,last_page:2,per_page:20,total:21}}});
+ const result=await service.getAll({scope:'team',page:2,per_page:20,search:'ali'},signal);
+ expect(result.meta.scope).toBe('team');expect(api.get).toHaveBeenCalledTimes(1);expect(api.get).toHaveBeenCalledWith('/leave-ease/encashment',expect.objectContaining({params:expect.objectContaining({scope:'team',page:2,search:'ali'}),signal}));
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:[],meta:{current_page:1,last_page:1,total:0}}});
+ await expect(service.getAll({scope:'mine'})).rejects.toThrow('has not confirmed');
+});
+
+it('defaults scoped pagination and never sends an employee override on mine',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:{success:true,data:[],meta:{scope:'mine',current_page:1,last_page:1,per_page:20,total:0,from:null,to:null}}});
+ await service.getAll({scope:'mine',employee_id:'foreign'});
+ const params=vi.mocked(api.get).mock.calls[0][1]?.params;expect(params).toMatchObject({scope:'mine',page:1,per_page:20});expect(params).not.toHaveProperty('employee_id');
+});

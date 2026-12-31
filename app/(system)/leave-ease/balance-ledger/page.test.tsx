@@ -1,0 +1,21 @@
+import React from 'react';
+import {it,expect,vi,afterEach} from 'vitest';
+import {render,screen,fireEvent,within} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {cleanup} from '@testing-library/react';
+import Page,{ledgerQuantity} from './page';
+import {leaveBalanceLedgerService as service} from '@/services/leave-balance-ledger.service';
+import type {LeaveLedgerEntry} from '@/types/leave-balance-ledger';
+vi.mock('@/store/hooks',()=>({useAppSelector:(select:(state:unknown)=>unknown)=>select({auth:{company:{id:'company'},user:{id:'user'}}})}));
+vi.mock('@/services/leave-balance-ledger.service',()=>({leaveBalanceLedgerService:{list:vi.fn(),detail:vi.fn()}}));
+let client:QueryClient;
+afterEach(()=>{cleanup();client?.clear();vi.clearAllMocks();});
+it('loads server history and fetches stored movement details on demand',async()=>{
+ const row:LeaveLedgerEntry={uuid:'entry',effective_date:'2026-12-10',recorded_at:'2026-12-10T10:00:00+05:00',leave_type:{uuid:'annual',name:'Annual leave',code:'AL'},balance_year:2026,event_key:'adjust',event_label:'Manual adjustment',movement:'debit',unit:'days',change:'-1.00',balance_after:'0.00',reference:null,can_view_details:true};
+ vi.mocked(service.list).mockResolvedValue({success:true,message:'OK',data:[row],meta:{current_page:1,last_page:2,per_page:20,total:21,from:1,to:1,timezone:'Asia/Karachi'},filters:{leave_types:[],movements:[]},coverage:{complete_history:false,available_from:'2026-12-01',note:'Earlier history unavailable.'}});
+ vi.mocked(service.detail).mockResolvedValue({...row,balance_before:null,reason:null,source:null,reverses_entry_uuid:null});
+ client=new QueryClient({defaultOptions:{queries:{retry:false}}});render(<QueryClientProvider client={client}><Page/></QueryClientProvider>);
+ expect(await screen.findByText('Manual adjustment')).toBeInTheDocument();expect(screen.getByRole('note')).toHaveTextContent('Earlier history unavailable.');expect(service.detail).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Annual leave'}));const dialog=await screen.findByRole('dialog');expect(await within(dialog).findByText('No employee-visible reason recorded.')).toBeInTheDocument();expect(within(dialog).getByText('0.00')).toBeInTheDocument();expect(service.detail).toHaveBeenCalledWith('entry',expect.any(AbortSignal));
+});
+it('keeps unknown and recorded zero distinct',()=>{expect(ledgerQuantity(null)).toBe('—');expect(ledgerQuantity('0.00')).toBe('0.00');expect(ledgerQuantity('-2.50')).toBe('-2.50');});

@@ -48,3 +48,13 @@ describe("Letter Forge template API contract", () => {
     expect(getLetterForgeError(error).message).toBe("Unknown variable.");
   });
 });
+
+it('accepts company override creation through PUT and a JSON 200 delete response',async()=>{
+ const result={success:true,message:'Company customization saved.',data:{uuid:'company-override',publish_status:'draft'}};
+ vi.mocked(api.put).mockResolvedValue({status:201,data:result});expect(await updateLetterTemplate('system-default',{name:'Custom name'})).toEqual(result);
+ const deleted={success:true,message:'Template deleted.'};vi.mocked(api.delete).mockResolvedValue({status:200,data:deleted});expect(await deleteLetterTemplate('company-override')).toEqual(deleted);
+});
+it('preserves the template-in-use conflict for the confirmation dialog',async()=>{
+ const error={response:{status:409,data:{success:false,error:{code:'LETTERFORGE_TEMPLATE_IN_USE',message:'A pending signature letter references this template.'}}}};
+ vi.mocked(api.delete).mockRejectedValue(error);await expect(deleteLetterTemplate('company')).rejects.toBe(error);expect(getLetterForgeError(error).message).toContain('pending signature');
+});

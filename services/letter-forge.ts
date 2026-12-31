@@ -34,8 +34,11 @@ export async function getLetterTemplates(
 
 export async function getLetterTemplate(
   uuid: string,
+  signal?: AbortSignal,
 ): Promise<ApiEnvelope<LetterTemplate>> {
-  const { data } = await api.get<ApiEnvelope<LetterTemplate>>(`/letter-forge/templates/${uuid}`);
+  const { data } = await api.get<ApiEnvelope<LetterTemplate>>(`/letter-forge/templates/${uuid}`,{signal});
+  if(data.success===false)throw new Error(data.message||"Could not load template.");
+  if(data.data?.uuid!==uuid)throw new Error("The template detail does not match the selected template.");
   return data;
 }
 
@@ -54,6 +57,7 @@ export async function updateLetterTemplate(
     `/letter-forge/templates/${uuid}`,
     payload,
   );
+  if(data.success===false)throw new Error(data.message||"Could not save template.");
   return data;
 }
 
@@ -61,6 +65,7 @@ export async function deleteLetterTemplate(
   uuid: string,
 ): Promise<ApiEnvelope<null> | undefined> {
   const { data } = await api.delete<ApiEnvelope<null> | undefined>(`/letter-forge/templates/${uuid}`);
+  if(data?.success===false)throw new Error(data.message||"Could not delete template.");
   return data;
 }
 
