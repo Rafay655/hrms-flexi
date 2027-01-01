@@ -73,3 +73,8 @@ it('uses the destination schema lookup and preserves spreadsheet values separate
  expect(api.get).toHaveBeenCalledWith('/flexi-import/schemas/flexi_meta_departments/lookups/division_id',{params:{q:'admin',page:2,parent_id:'3'},signal:undefined});
  expect(result.options[0]).toEqual({id:7,label:'Administration',value:'ADM'});
 });
+
+it('uploads salary revisions review-first without rewriting employee codes or selecting a salary approval',async()=>{
+ vi.mocked(api.post).mockResolvedValue({status:201,data:{success:true,data:{uuid:'salary-batch',status:'validating'}}});const file=new File(['Employee Code,Salary Structure,Effective From,Basic Salary,Gross Salary,Revision Reason\n000123,QA structure,2027-02-01,50000,,annual_revision'],'qa.csv');
+ const result=await service.upload(file,'salary_structures','detailed',undefined,vi.fn());const body=vi.mocked(api.post).mock.calls[0][1] as FormData;expect(body.get('file')).toBe(file);expect(body.get('import_type')).toBe('salary_structures');expect(body.get('auto_process')).toBe('0');expect(body.get('review_before_approval')).toBe('1');expect(body.has('send_welcome_email')).toBe(false);expect(result.uuid).toBe('salary-batch');
+});

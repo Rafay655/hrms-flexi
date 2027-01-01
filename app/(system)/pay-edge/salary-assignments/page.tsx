@@ -1,5 +1,6 @@
 "use client";
 
+import {SalaryRevisionImportEntry} from "@/components/pay-edge/salary-import-entry";
 import { showApiError } from "@/lib/error-toast";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -405,9 +406,9 @@ export default function SalaryAssignmentsPage() {
               <CardTitle className="text-2xl font-bold text-gray-900">Salary Assignments</CardTitle>
               <p className="text-sm text-gray-500 mt-1">{totalEntries.toLocaleString()} assignments</p>
             </div>
-            <Button onClick={openAddDialog}>
+            <div className="flex flex-wrap items-center gap-2"><SalaryRevisionImportEntry/><Button onClick={openAddDialog}>
               <PlusIcon className="mr-2 h-4 w-4" /> Add Assignment
-            </Button>
+            </Button></div>
           </div>
         </CardHeader>
         <CardContent className="p-6">
