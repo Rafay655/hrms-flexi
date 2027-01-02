@@ -420,6 +420,12 @@ export const modules: ModuleItem[] = [
         pathname: "/flexi-hq/org-chart",
       },
       {
+        id: 10301,
+        icon: "Users",
+        title: "Employee Hierarchy",
+        pathname: "/flexi-hq/employee-hierarchy",
+      },
+      {
         id: 10400,
         icon: "FormInput",
         title: "Form Builder",

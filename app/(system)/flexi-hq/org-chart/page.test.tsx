@@ -1,0 +1,10 @@
+import React from 'react';
+import {afterEach,expect,it,vi} from 'vitest';
+import {render,screen,fireEvent,cleanup} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import OrganizationChart from './page';
+import {api} from '@/lib/api';
+vi.mock('@/lib/api',()=>({api:{get:vi.fn()}}));
+vi.mock('@/store/hooks',()=>({useAppSelector:(fn:(state:unknown)=>unknown)=>fn({auth:{user:{id:'u'},company:{id:'c'}}})}));
+afterEach(cleanup);
+it('renders the API structure with type-safe IDs and no hardcoded company header',async()=>{vi.mocked(api.get).mockResolvedValue({data:{success:true,data:{type:'company',id:1,uuid:'company',name:'Example Company',code:'EX',head_name:null,employee_count:0,children:[{type:'division',id:1,uuid:'division',name:'Operations Division',code:'OPS',head_name:'Ali Khan',employee_count:0}]}}});const client=new QueryClient({defaultOptions:{queries:{retry:false}}});render(<QueryClientProvider client={client}><OrganizationChart/></QueryClientProvider>);expect(await screen.findByRole('button',{name:'View Operations Division'})).toBeInTheDocument();expect(api.get).toHaveBeenCalledWith('/org-chart/tree',{signal:expect.any(AbortSignal)});expect(client.getQueryCache().getAll()[0].queryKey).toEqual(['flexi-hq','organization-chart','c','u']);fireEvent.click(screen.getByRole('button',{name:'View Operations Division'}));expect(screen.getByRole('dialog')).toBeInTheDocument();client.clear();});

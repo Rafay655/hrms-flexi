@@ -47,6 +47,7 @@ export const routePermissions: Record<string, readonly string[]> = {
  '/flexi-import/batches':['view-import-history'],
  '/letter-forge/templates':['view-letter-templates'],
  '/people-hub/onboarding':['manage-employees','employees.create'],
+ '/flexi-hq/employee-hierarchy':['employees.view'],
  '/flexi-hq/form-builder':['manage-onboarding-form','onboard_settings.view'],
 };
 export function canVisit(path: string, grants: readonly string[]): boolean {
