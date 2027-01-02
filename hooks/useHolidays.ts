@@ -27,6 +27,7 @@ export function useCreateHoliday() {
     mutationFn: (data: HolidayFormData) => holidayService.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: holidayKeys.all });
+      void queryClient.invalidateQueries({queryKey:['leave-ease','team-calendar']});
       toast.success('Holiday created');
     },
     onError: (error: unknown) => showApiError(error, { fallbackMessage: 'Failed to create' }),
@@ -40,6 +41,7 @@ export function useUpdateHoliday() {
       holidayService.update(uuid, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: holidayKeys.all });
+      void queryClient.invalidateQueries({queryKey:['leave-ease','team-calendar']});
       toast.success('Holiday updated');
     },
     onError: (error: unknown) => showApiError(error, { fallbackMessage: 'Failed to update' }),
@@ -52,6 +54,7 @@ export function useDeleteHoliday() {
     mutationFn: (uuid: string) => holidayService.delete(uuid),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: holidayKeys.all });
+      void queryClient.invalidateQueries({queryKey:['leave-ease','team-calendar']});
       toast.success('Holiday deleted');
     },
     onError: (error: unknown) => showApiError(error, { fallbackMessage: 'Failed to delete' }),

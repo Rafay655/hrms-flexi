@@ -5,13 +5,13 @@ import {Button} from '@/components/ui/button';
 import {AppLoader} from '@/components/ui/app-loader';
 export function cameraErrorMessage(error:unknown){
  const name=error instanceof Error?error.name:(error as {name?:string})?.name;
- if(name==='NotFoundError'||name==='DevicesNotFoundError')return 'No camera was found. Connect a camera to clock in.';
- if(name==='NotAllowedError'||name==='PermissionDeniedError')return 'Camera access was denied. Allow camera access in your browser to clock in.';
+ if(name==='NotFoundError'||name==='DevicesNotFoundError')return 'No camera was found. Connect a camera to record attendance.';
+ if(name==='NotAllowedError'||name==='PermissionDeniedError')return 'Camera access was denied. Allow camera access in your browser to record attendance.';
  if(name==='NotReadableError'||name==='TrackStartError')return 'Your camera is unavailable or being used by another application. Close it and try again.';
  if(name==='SecurityError')return 'Camera access is blocked by your browser or company policy.';
  return 'Unable to open your camera. Check the camera connection and browser permissions, then try again.';
 }
-export function CameraCapture({onCapture,onCancel}:{onCapture:(file:File)=>void;onCancel:()=>void}){
+export function CameraCapture({onCapture,onCancel,actionLabel="clock in"}:{onCapture:(file:File)=>void;onCancel:()=>void;actionLabel?:string}){
  const video=useRef<HTMLVideoElement>(null),streamRef=useRef<MediaStream|null>(null),captureLock=useRef(false);
  const [ready,setReady]=useState(false),[error,setError]=useState(''),[capturing,setCapturing]=useState(false);
  useEffect(()=>{
@@ -38,8 +38,8 @@ export function CameraCapture({onCapture,onCancel}:{onCapture:(file:File)=>void;
    onCapture(new File([blob],`clock-in-${Date.now()}.jpg`,{type:'image/jpeg'}));
   },'image/jpeg',0.85);
  }
- return <Dialog open onOpenChange={open=>{if(!open)onCancel();}}><DialogContent className="rounded-none font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none sm:max-w-xl"><DialogHeader><DialogTitle>Clock-in photo</DialogTitle><DialogDescription>Position your face in the frame, then capture your photo to continue clock-in.</DialogDescription></DialogHeader>
+ return <Dialog open onOpenChange={open=>{if(!open)onCancel();}}><DialogContent className="rounded-none font-sidebar data-[state=open]:animate-none data-[state=closed]:animate-none [&_button]:rounded-none sm:max-w-xl"><DialogHeader><DialogTitle>Attendance photo</DialogTitle><DialogDescription>Position your face in the frame, then capture your photo to continue {actionLabel}.</DialogDescription></DialogHeader>
  <div className="relative overflow-hidden border border-border bg-muted"><video ref={video} autoPlay muted playsInline onLoadedData={()=>setReady(true)} className="aspect-video w-full -scale-x-100 object-cover"/>{!ready&&!error&&<div className="absolute inset-0 flex items-center justify-center bg-background"><AppLoader label="Opening camera…"/></div>}</div>
  {error&&<p role="alert" className="border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
- <DialogFooter><Button variant="outline" onClick={onCancel}>Cancel</Button><Button disabled={!ready||!!error||capturing} onClick={capture}>{capturing?'Capturing…':'Capture & clock in'}</Button></DialogFooter></DialogContent></Dialog>;
+ <DialogFooter><Button variant="outline" onClick={onCancel}>Cancel</Button><Button disabled={!ready||!!error||capturing} onClick={capture}>{capturing?'Capturing…':`Capture & ${actionLabel}`}</Button></DialogFooter></DialogContent></Dialog>;
 }

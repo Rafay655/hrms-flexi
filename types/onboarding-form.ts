@@ -22,6 +22,7 @@ export type ApiFieldValueObject = {
 };
 
 export type ApiField = {
+  image_preview_url?: string | null;
   visibility_condition?: VisibilityCondition | null;
   is_core?: boolean;
   id: number;
@@ -111,6 +112,7 @@ export type FormResponse = {
 };
 
 export type EmployeeProfileField = {
+  image_preview_url?: string | null;
   label: string;
   type: string;
   tags?: ComplianceTag[];

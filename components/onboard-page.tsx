@@ -3,7 +3,7 @@ import { useEmployeeFilePreview } from "@/hooks/use-employee-file-preview";
 import { AppLoader } from "@/components/ui/app-loader";
 import { cn } from "@/lib/utils";
 
-import { Fragment, useEffect, useState, type MouseEvent } from "react";
+import { Fragment, createContext, useContext, useRef, useEffect, useState, type MouseEvent } from "react";
 import {
   Briefcase,
   Check,
@@ -248,6 +248,9 @@ function useFilePreviewUrl(value: unknown, existingUrl: string) {
   return existingUrl ? buildStorageSrc(existingUrl) : "";
 }
 
+const RefreshImageContext=createContext<(()=>Promise<void>)|null>(null);
+function useSavedImageError(){const refresh=useContext(RefreshImageContext);const attempted=useRef(new Set<string>());const [error,setError]=useState('');return {error,onError:(source:string)=>{if(attempted.current.has(source)){setError('The saved image could not be loaded. Reopen the employee profile to try again.');return;}attempted.current.add(source);if(refresh)void refresh().catch(()=>setError('Unable to renew the photo preview. Please reopen the employee profile.'));else setError('Unable to load the saved image.');}};}
+
 function PreviewFieldValue({
   field,
   value,
@@ -258,10 +261,12 @@ function PreviewFieldValue({
   options?: { value: unknown; label: unknown }[] | null;
 }) {
   const isFileField = field.type === "file" || field.type === "upload";
+  const savedImage=useSavedImageError();
+  const signedImage=!(value instanceof File)&&value!=null?field.image_preview_url:undefined;
   const existingUrl = getExistingFileUrl(value);
   const localUrl = useFilePreviewUrl(isFileField ? value : null, existingUrl);
-  const remotePreview = useEmployeeFilePreview(isFileField && !(value instanceof File) && existingUrl ? buildStorageSrc(existingUrl) : "");
-  const previewUrl = value instanceof File ? localUrl : remotePreview.url;
+  const remotePreview = useEmployeeFilePreview(isFileField && !signedImage && !(value instanceof File) && existingUrl ? buildStorageSrc(existingUrl) : "");
+  const previewUrl = value instanceof File ? localUrl : signedImage||remotePreview.url;
 
   if (isFileField) {
     const existingName = getExistingFileName(value);
@@ -271,13 +276,13 @@ function PreviewFieldValue({
       value instanceof File
         ? isImageFile(value)
         : previewUrl
-          ? isImageUrl(existingUrl || previewUrl)
+          ? !!signedImage||isImageUrl(existingUrl || previewUrl)
           : false;
 
     if (!previewUrl) {
       return (
         <p className="text-sm font-medium text-muted-foreground/60">
-          {remotePreview.error || (existingUrl ? "Loading file…" : "Not provided")}
+          {savedImage.error||remotePreview.error || (existingUrl ? "Loading file…" : "Not provided")}
         </p>
       );
     }
@@ -292,9 +297,11 @@ function PreviewFieldValue({
         >
           <img
             src={previewUrl}
+            onError={signedImage?()=>savedImage.onError(signedImage):undefined}
             alt={`${field.label} preview`}
             className="h-24 w-24 object-cover transition-transform duration-300 ease-out group-hover/img:scale-110"
           />
+          {savedImage.error&&<span role="alert" className="block p-2 text-xs text-destructive">{savedImage.error}</span>}
 
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all duration-200 group-hover/img:bg-black/30 group-hover/img:opacity-100">
             <Eye className="h-4 w-4 text-white drop-shadow" />
@@ -676,11 +683,13 @@ function FileUploadField({
     };
   }, [localPreviewUrl]);
 
+  const savedImage=useSavedImageError();
+  const signedImage=!(value instanceof File)&&value!=null?field.image_preview_url:undefined;
   const existingUrl = getExistingFileUrl(value);
   const existingName = getExistingFileName(value);
 
-  const remotePreview = useEmployeeFilePreview(!(value instanceof File) && existingUrl ? buildStorageSrc(existingUrl) : "");
-  const previewUrl = value instanceof File ? localPreviewUrl : remotePreview.url;
+  const remotePreview = useEmployeeFilePreview(!signedImage && !(value instanceof File) && existingUrl ? buildStorageSrc(existingUrl) : "");
+  const previewUrl = value instanceof File ? localPreviewUrl : signedImage||remotePreview.url;
 
   const fileName =
     value instanceof File ? value.name : existingName || "Uploaded file";
@@ -689,7 +698,7 @@ function FileUploadField({
     value instanceof File
       ? isImageFile(value)
       : previewUrl
-        ? isImageUrl(existingUrl || previewUrl)
+        ? !!signedImage||isImageUrl(existingUrl || previewUrl)
         : false;
 
   function handleFileChange(file: File | null) {
@@ -722,6 +731,7 @@ function FileUploadField({
           : "rounded-xl border border-dashed border-border bg-muted/40 p-4"
       }
     >
+      {savedImage.error&&<p role="alert" className="mb-3 text-xs text-destructive">{savedImage.error}</p>}
       {remotePreview.error && <p role="alert" className="mb-3 text-xs text-destructive">{remotePreview.error}</p>}
       {previewUrl ? (
         <div className="flex flex-col items-center justify-center text-center">
@@ -729,6 +739,7 @@ function FileUploadField({
             <div className="relative h-28 w-28 rounded-xl border bg-background p-1 shadow-sm">
               <img
                 src={previewUrl}
+            onError={signedImage?()=>savedImage.onError(signedImage):undefined}
                 alt={`${field.label} preview`}
                 className="h-full w-full rounded-lg object-contain"
               />
@@ -868,6 +879,7 @@ export default function OnboardPage() {
     goToStep,
     submitFinalStep,
     publishEmployee,
+    refreshImagePreviews,
   } = useOnboardingForm();
 
   const companyId = useAppSelector(state => state.auth.company?.id);
@@ -1106,7 +1118,7 @@ export default function OnboardPage() {
   }
 
   return (
-    <div className="space-y-4 bg-white py-2 font-sidebar [&_input]:rounded-none [&_textarea]:rounded-none [&_button:not([role=switch])]:rounded-none [&_[role=combobox]]:rounded-none">
+    <RefreshImageContext.Provider value={refreshImagePreviews}><div className="space-y-4 bg-white py-2 font-sidebar [&_input]:rounded-none [&_textarea]:rounded-none [&_button:not([role=switch])]:rounded-none [&_[role=combobox]]:rounded-none">
       <Dialog open={readinessModalOpen} onOpenChange={open => { if (!open) setDismissedReadiness(readinessKey); }}>
         <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <DialogHeader className="border-b bg-muted/50 px-6 py-4">
@@ -1452,6 +1464,6 @@ export default function OnboardPage() {
           ) : null}
         </div>
       </div>
-    </div>
+    </div></RefreshImageContext.Provider>
   );
 }

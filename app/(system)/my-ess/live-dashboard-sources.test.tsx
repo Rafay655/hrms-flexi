@@ -4,6 +4,8 @@ import {render,screen,within,cleanup,fireEvent,waitFor} from '@testing-library/r
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {LiveEssDashboard} from './live-dashboard';
 const svc=vi.hoisted(()=>({get:vi.fn(),live:vi.fn()}));
+vi.mock('@/components/people-hub/CelebrationCards',()=>({CelebrationCards:({fallback}:{fallback?:ReactNode})=><>{fallback}</>}));
+vi.mock('../time-sync/punch-attendance/components/camera-capture',()=>({CameraCapture:({onCapture,onCancel}:{onCapture:(file:File)=>void;onCancel:()=>void})=><div role="dialog"><button onClick={()=>onCapture(new File(['photo'],'camera.jpg',{type:'image/jpeg'}))}>Capture photo</button><button onClick={onCancel}>Cancel camera</button></div>}));
 const punch=vi.hoisted(()=>({submit:vi.fn(),locate:vi.fn()}));
 vi.mock('@/services/web-punch.service',()=>({webPunchService:{submit:punch.submit}}));
 vi.mock('@/lib/web-punch',async original=>({...await original<typeof import('@/lib/web-punch')>(),acquireLocation:punch.locate}));
@@ -28,18 +30,13 @@ it('shows the dashboard employee name, code and photo in the welcome card',async
  expect(card.getByRole('img',{name:'Majid Noor'})).toHaveAttribute('src',photo);
  expect(within(screen.getByRole('banner')).queryByText('Employee ID HRPSP/RD/0044')).not.toBeInTheDocument();
 });
-it('prompts for a required selfie and submits the selected file from My ESS',async()=>{
- svc.get.mockResolvedValue({attendance:{live_endpoint:'/today'}});
- svc.live.mockResolvedValue({actions:{can_punch_in:true}});
- punch.locate.mockResolvedValue({lat:24.8,lng:67,accuracy_meters:10});
- punch.submit.mockRejectedValueOnce(new Error('A selfie is required for this punch. Either upload a file or send selfie_path.')).mockResolvedValueOnce({});
- render(<QueryClientProvider client={new QueryClient()}><LiveEssDashboard/></QueryClientProvider>);
- fireEvent.click(await screen.findByRole('button',{name:'Clock in'}));
- expect(await screen.findByText('Attach an attendance selfie, then try again.')).toBeInTheDocument();
- const picker=screen.getByLabelText('Attendance selfie');
- const selfie=new File(['photo'],'selfie.jpg',{type:'image/jpeg'});
- fireEvent.change(picker,{target:{files:[selfie]}});
- fireEvent.click(screen.getByRole('button',{name:'Clock in'}));
- await waitFor(()=>expect(punch.submit).toHaveBeenLastCalledWith(expect.objectContaining({selfie,punch_type:'in'})));
- expect(screen.queryByText(/selfie_path/)).not.toBeInTheDocument();
+it('opens the camera before clock in and submits only a captured image',async()=>{
+ svc.get.mockResolvedValue({attendance:{live_endpoint:'/today'}});svc.live.mockResolvedValue({actions:{can_punch_in:true}});punch.locate.mockResolvedValue({lat:24.8,lng:67,accuracy_meters:10});punch.submit.mockResolvedValue({});
+ const view=render(<QueryClientProvider client={new QueryClient()}><LiveEssDashboard/></QueryClientProvider>);
+ fireEvent.click(await screen.findByRole('button',{name:'Clock in'}));expect(screen.getByRole('dialog')).toBeInTheDocument();expect(punch.submit).not.toHaveBeenCalled();expect(view.container.querySelector('input[type=file]')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Capture photo'}));await waitFor(()=>expect(punch.submit).toHaveBeenCalledWith(expect.objectContaining({selfie:expect.any(File),punch_type:'in'})));
+});
+it('cancelling the clock out camera does not send an attendance punch',async()=>{
+ svc.get.mockResolvedValue({attendance:{live_endpoint:'/today'}});svc.live.mockResolvedValue({actions:{can_punch_out:true}});
+ render(<QueryClientProvider client={new QueryClient()}><LiveEssDashboard/></QueryClientProvider>);fireEvent.click(await screen.findByRole('button',{name:'Clock out'}));fireEvent.click(screen.getByRole('button',{name:'Cancel camera'}));expect(punch.submit).not.toHaveBeenCalled();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {act,cleanup,renderHook,waitFor} from '@testing-library/react';
-import {useOnboardingForm} from './useOnboardingForm';
+import {useOnboardingForm,withEmployeeImagePreviews} from './useOnboardingForm';
 import {onboardingService as service} from '@/services/onboarding-form.service';
 vi.mock('next/navigation',()=>({useParams:()=>({})}));
 vi.mock('@/services/onboarding-form.service',async(importOriginal)=>{const actual=await importOriginal<typeof import('@/services/onboarding-form.service')>();return {...actual,onboardingService:{...actual.onboardingService,getForm:vi.fn(),submitStep:vi.fn()}};});
@@ -22,3 +22,6 @@ it('keeps cross-step parents, removes hidden errors and applies independent mode
  act(()=>result.current.setFieldValue('marital','42'));
  expect(result.current.currentFields[0].label).toBe('Spouse');expect(result.current.fieldErrors).toEqual({});
 });
+
+it('maps signed preview metadata by the configured key without replacing the saved file reference',()=>{const field={id:8,system_key:'custom_portrait',label:'Photo',type:'file',is_required:false,is_login_email:false,value:'original-document-uuid'};const step={id:1,name:'Personal',icon:null,order:1,fields_count:1,required_count:0,fields:[field]};const result=withEmployeeImagePreviews([step],{success:true,message:'ok',data:{profile:{steps:[{step_id:1,step_name:'Personal',icon:null,order:1,fields:{custom_portrait:{label:'Photo',type:'file',value:'original-document-uuid',image_preview_url:'https://files.example/preview?signature=abc'}}}]}}});expect(result[0].fields[0].image_preview_url).toBe('https://files.example/preview?signature=abc');expect(result[0].fields[0].value).toBe('original-document-uuid');expect(field).not.toHaveProperty('image_preview_url');});
+it('clears missing preview metadata for ordinary fields',()=>{const step={id:1,name:'Docs',icon:null,order:1,fields_count:1,required_count:0,fields:[{id:2,system_key:'contract',label:'Contract',type:'file',is_required:false,is_login_email:false,image_preview_url:'old-url'}]};expect(withEmployeeImagePreviews([step],{success:true,message:'ok',data:{profile:{steps:[]}}})[0].fields[0].image_preview_url).toBeNull();});

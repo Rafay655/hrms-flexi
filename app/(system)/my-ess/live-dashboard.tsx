@@ -1,5 +1,5 @@
 "use client";
-import {useCallback,useEffect,useId,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {CalendarDays,Clock3,Bell,FileText,Wallet,Package,Sparkles,Plus,Files,CalendarClock,Briefcase,Eye,EyeOff,Download,CheckCircle2,Link2,LockKeyhole} from 'lucide-react';
 import {useAppSelector} from '@/store/hooks';
@@ -17,6 +17,8 @@ import {EmployeeServices,QuickShortcuts} from './employee-services';
 import {useModuleScope} from '@/hooks/use-module-visibility';
 import {LeaveBalanceDetails,AnnouncementDetails} from './dashboard-details';
 import {AttentionWidget,MoneyWidget,AssetsTicketsWidget} from './connected-widgets';
+import {CelebrationCards} from '@/components/people-hub/CelebrationCards';
+import {CameraCapture} from '../time-sync/punch-attendance/components/camera-capture';
 import {AttendanceSummary} from './attendance-summary';
 export function LiveEssDashboard(){const {scope}=useModuleScope();return <Content key={scope} scope={scope}/>;}
 function Content({scope}:{scope:string}){
@@ -28,23 +30,15 @@ function Content({scope}:{scope:string}){
  const employeeName=employee?.name?.trim() || authUser?.name || 'My profile';
  const live=useQuery({queryKey:['ess-dashboard-live',scope,data?.attendance?.live_endpoint],queryFn:({signal})=>essDashboardService.live(data!.attendance!.live_endpoint!,signal),enabled:!!data?.attendance?.live_endpoint,retry:false,refetchInterval:60000});
  const [amount,setAmount]=useState<{net_pay:number;currency?:string}|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
- const [selfie,setSelfie]=useState<File>();
+ const [cameraAction,setCameraAction]=useState<PunchType|null>(null);
  const [punchError,setPunchError]=useState('');
- const [selfieRequired,setSelfieRequired]=useState(false);
- const selfieId=useId();
- const selfieInput=useRef<HTMLInputElement>(null);
  const punching=useRef(false);
  const abort=useRef<AbortController|null>(null);const generation=useRef(0);
  useEffect(()=>()=>{generation.current++;abort.current?.abort();},[]);
  async function reveal(){generation.current++;abort.current?.abort();if(amount){setAmount(null);return;}if(!data?.payslip?.uuid)return;const revision=generation.current;const controller=new AbortController();abort.current=controller;setBusy(true);setError('');try{const value=await essDashboardService.amounts(data.payslip.uuid,controller.signal);if(revision===generation.current)setAmount(value);}catch(e){if(!controller.signal.aborted)setError(parseApiError(e).message);}finally{if(revision===generation.current)setBusy(false);}}
  async function download(){if(!data?.payslip?.uuid)return;setBusy(true);setError('');const controller=new AbortController();abort.current=controller;try{const result=await essDashboardService.download(data.payslip.uuid,controller.signal);if(controller.signal.aborted)return;const url=URL.createObjectURL(result.blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=result.filename;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){if(!controller.signal.aborted)setError(parseApiError(e).message);}finally{if(!controller.signal.aborted)setBusy(false);}}
- async function punch(type:PunchType){
+ async function punch(type:PunchType,selfie:File){
   if(busy||punching.current)return;
-  if(selfieRequired&&!selfie){
-   setPunchError('Attach an attendance selfie to record your punch.');
-   selfieInput.current?.focus();
-   return;
-  }
   const revision=generation.current;
   punching.current=true;
   setBusy(true);
@@ -58,15 +52,11 @@ function Content({scope}:{scope:string}){
     device_info:{user_agent:navigator.userAgent,timezone:data?.timezone??Intl.DateTimeFormat().resolvedOptions().timeZone},
    });
    if(revision!==generation.current)return;
-   setSelfie(undefined);
-   if(selfieInput.current)selfieInput.current.value='';
    await Promise.all([query.refetch(),live.refetch()]);
   }catch(error){
    if(revision!==generation.current)return;
    const issue=parseApiError(error);
-   const missingSelfie=!selfie&&/selfie.*required|required.*selfie/i.test(issue.message);
-   if(missingSelfie)setSelfieRequired(true);
-   setPunchError(missingSelfie?'Attach an attendance selfie, then try again.':issue.fieldErrors.file?.[0]??issue.message);
+   setPunchError(issue.fieldErrors.file?.[0]??issue.message);
   }finally{
    punching.current=false;
    if(revision===generation.current)setBusy(false);
@@ -82,12 +72,7 @@ function Content({scope}:{scope:string}){
  const punchActions=([{type:"in",flag:"can_punch_in"},{type:"out",flag:"can_punch_out"},{type:"break_start",flag:"can_break_start"},{type:"break_end",flag:"can_break_end"}] as const).filter(action=>live.data?.actions?.[action.flag]===true);
  const widgets=[
  {id:'Attendance today',content:<Panel title="Attendance today" icon={Clock3}>{disabled('attendance_today')?empty(unavailable('attendance_today')):<AttendanceSummary attendance={attendance} live={live.data} date={data?.reporting_date} timeZone={data?.timezone}>{live.isFetching&&<AppLoader variant="inline" label="Updating attendance…"/>}{live.isError&&<p className="text-xs text-destructive">Live attendance: {parseApiError(live.error).message}</p>}{punchActions.length>0&&<div className="space-y-2">
- <label htmlFor={selfieId} className="block text-xs font-medium">Attendance selfie</label>
- <input ref={selfieInput} id={selfieId} type="file" accept="image/jpeg,image/png,image/webp" capture="user"
-  disabled={busy||live.isFetching} aria-required={selfieRequired} aria-describedby={selfieId+'-help'}
-  onChange={event=>{setSelfie(event.currentTarget.files?.[0]);setPunchError('');}} className="block w-full text-xs"/>
- <p id={selfieId+'-help'} className="text-xs text-muted-foreground">{selfieRequired?'Attach a selfie before punching.':'Attach a selfie if your company requires one.'}</p>
- <div className="flex flex-wrap gap-2">{punchActions.map((action,index)=><Button className={`h-9 min-w-28 flex-1 rounded-md text-xs ${index===0?'':'border border-primary/15 bg-primary/5 text-primary hover:bg-primary/10'}`} key={action.type} disabled={busy||live.isFetching} onClick={()=>void punch(action.type)}>{PUNCH_LABELS[action.type]}</Button>)}</div>
+ <div className="flex flex-wrap gap-2">{punchActions.map((action,index)=><Button className={`h-9 min-w-28 flex-1 rounded-md text-xs ${index===0?'':'border border-primary/15 bg-primary/5 text-primary hover:bg-primary/10'}`} key={action.type} disabled={busy||live.isFetching} onClick={()=>{setPunchError('');setCameraAction(action.type);}}>{PUNCH_LABELS[action.type]}</Button>)}</div>
  </div>}
  {punchError&&<p role="alert" className="text-xs text-destructive">{punchError}</p>}</AttendanceSummary>}</Panel>},
  {id:'Leave balances',content:<Panel title="My leave balances" icon={CalendarDays} action={<span className="rounded border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground">{data?.leave?.year??'—'}</span>}>{disabled('leave_balances')?empty(unavailable('leave_balances')):<LeaveBalanceDetails leave={data?.leave}/>}</Panel>},
@@ -116,12 +101,11 @@ function Content({scope}:{scope:string}){
    <EmployeeAvatar key={employee?.uuid} name={employeeName} photo={employee?.avatar_url} className="size-14 shrink-0 border border-brand-500/40 shadow-sm ring-4 ring-brand-contrast/5" />
    <div className="min-w-0">
      <p className="mb-2 flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.18em] text-brand-500"><span className="h-px w-5 bg-brand-500/60"/>Your personal workspace</p>
-     <h2 className="break-words text-lg font-semibold tracking-tight sm:text-2xl">Welcome back{employee?.name || authUser?.name ? `, ${employeeName}` : ''}</h2>
-     {employee?.employee_code && <p className="mt-1 break-words text-xs text-brand-contrast/80">Employee ID {employee.employee_code}</p>}
-     <p className="mt-2 text-xs leading-5 text-brand-contrast/65">Your workday, requests and updates — all in one place.</p>
+     <CelebrationCards name={employeeName} photo={employee?.avatar_url} employeeCode={employee?.employee_code??undefined} embedded fallback={<><h2 className="break-words text-lg font-semibold tracking-tight sm:text-2xl">Welcome back{employee?.name || authUser?.name ? `, ${employeeName}` : ''}</h2>{employee?.employee_code&&<p className="mt-1 break-words text-xs text-brand-contrast/80">Employee ID {employee.employee_code}</p>}<p className="mt-2 text-xs leading-5 text-brand-contrast/65">Your workday, requests and updates — all in one place.</p></>}/>
+
    </div>
  </div>
  {data?.reporting_date&&<div className="flex items-center gap-3 border-t border-brand-contrast/10 pt-4 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0"><span className="flex size-10 items-center justify-center rounded-xl border border-brand-contrast/10 bg-brand-contrast/5 text-brand-500"><CalendarDays className="size-5"/></span><div><p className="text-[11px] text-brand-contrast/60">{new Intl.DateTimeFormat('en-GB',{weekday:'long',timeZone:'UTC'}).format(new Date(`${data.reporting_date}T12:00:00Z`))}</p><p className="mt-1 text-sm font-semibold">{new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(`${data.reporting_date}T12:00:00Z`))}</p>{data.company?.name&&<p className="mt-1 text-[10px] text-brand-contrast/60">{data.company.name}</p>}</div></div>}
  </div>
- </section><EssLayout widgets={widgets}/></div></EssLayoutProvider>;
+ </section><EssLayout widgets={widgets}/>{cameraAction&&<CameraCapture actionLabel={PUNCH_LABELS[cameraAction].toLowerCase()} onCancel={()=>setCameraAction(null)} onCapture={file=>{const action=cameraAction;setCameraAction(null);void punch(action,file);}}/>}</div></EssLayoutProvider>;
 }

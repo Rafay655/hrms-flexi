@@ -147,6 +147,8 @@ function buildFormConfigInitialValues(steps: ApiStep[]) {
   return initialValues;
 }
 
+export function withEmployeeImagePreviews(steps:ApiStep[],employee:EmployeeDraftResponse):ApiStep[]{const previews=new Map<string,string|null>();for(const step of employee.data?.profile?.steps||[])for(const [key,field] of Object.entries(step.fields||{}))previews.set(key,field.image_preview_url??null);return steps.map(step=>({...step,fields:step.fields.map(field=>({...field,image_preview_url:previews.get(field.system_key||field.field_key||'')??null}))}));}
+
 function buildEmployeePrefillValues(employeeResponse: EmployeeDraftResponse) {
   const prefillValues: FormValues = {};
 
@@ -366,7 +368,7 @@ export function useOnboardingForm() {
         throw new Error(formJson.message || "Failed to load onboarding form.");
       }
 
-      const normalizedSteps = (formJson.data || []).map(normalizeStep);
+      let normalizedSteps = (formJson.data || []).map(normalizeStep);
 
       let finalValues = buildFormConfigInitialValues(normalizedSteps);
 
@@ -382,6 +384,7 @@ export function useOnboardingForm() {
           );
         }
 
+        normalizedSteps=withEmployeeImagePreviews(normalizedSteps,employeeJson);
         const employeeValues = buildEmployeePrefillValues(employeeJson);
 
         finalValues = mergeValues(finalValues, employeeValues);
@@ -638,11 +641,14 @@ const cacheKey = `${fieldKey}:${sourceKey}:${"parent_value"}:${parentValue}`;
     }
   }
 
+  async function refreshImagePreviews(){if(!routeEmployeeUuid)return;const employee=await onboardingService.getEmployee(routeEmployeeUuid,companyUuid);if(!employee.success)throw new Error('Unable to refresh the saved photo preview.');setSteps(previous=>withEmployeeImagePreviews(previous,employee));}
+
   return {
     mode,
     setMode,
 
     steps,
+    refreshImagePreviews,
     meta,
     visibleSteps,
     currentStep,
